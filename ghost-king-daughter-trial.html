@@ -1,0 +1,737 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>詭王之女的試煉</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@700;900&family=Noto+Sans+TC:wght@500;700&display=swap">
+<style>
+/* 版面:標題 → 遊戲畫面 → 操作提示,由上往下排(單一暗色世界) */
+:root{
+  color-scheme: dark;
+  --bg:#0d0b1f; --fg:#efe9ff; --muted:#a79fc7; --line:#2b2550; --accent:#d42a3c;
+  --display:"Noto Serif TC","Songti TC",serif; --body:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+}
+html,body{background:var(--bg);color:var(--fg)}
+body{font-family:var(--body);padding-block:8px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:800px;margin:0 auto;display:flex;flex-direction:column;align-items:center;gap:8px}
+h1{font-family:var(--display);font-weight:900;font-size:1.35rem;letter-spacing:.15em;margin:0;text-wrap:balance}
+canvas{display:block;width:100%;max-width:800px;height:auto;aspect-ratio:800/560;border:1px solid var(--line);border-radius:10px;touch-action:manipulation;outline:none}
+canvas:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tip{margin:0;color:var(--muted);font-size:13px;text-align:center}
+</style>
+
+<div class="wrap">
+  <h1>詭王之女的試煉</h1>
+  <canvas id="cv" width="800" height="560" tabindex="0" aria-label="詭王之女的試煉 遊戲畫面"></canvas>
+  <p class="tip">👆 先點一下畫面 ・ 滑鼠點選 或 按數字鍵 1、2、3 ・ R 看規則 ・ H 用提示</p>
+</div>
+
+<script>
+// ===== 可以調整的設定 =====
+const SETTINGS = {
+  生命: 3,            // 每個場景的命(進新場景補滿)
+  每場景事件: 6,       // 每個場景有幾個事件
+  要闖幾個場景: 2,     // 隨機抽幾個場景
+  關鍵提示次數: 2,     // 每個場景可用幾次「關鍵提示」
+  答對停留: 1100,      // 答對訊息停多久(毫秒)
+  答錯停留: 1300,      // 答錯訊息停多久(毫秒)
+  抽籤動畫: 1600,      // 抽場景動畫多久(毫秒)
+  走路速度: 4.5,       // 每秒走幾步
+};
+
+// ===== 場景資料:rules = 規則,events = 事件 =====
+// r = 跟第幾條規則有關;say = 普通版;hard = 第二場景「更像真的」版本;ok = 正確選項的編號
+const SCENES = [
+ { name:'夜晚的學校', icon:'🏫', theme:'school', rules:[
+   '鐘聲響「一次」,要回教室坐好。響「兩次」是假的,待在原地不要動。',
+   '有藍色名牌的老師可以相信。沒有名牌的「老師」跟你說話,不要回答。',
+   '走廊地上的東西都不要撿,不管看起來多漂亮。'],
+  events:[
+   {r:0, who:'🔔', say:'噹~(鐘聲只響了一次)', hard:'噹~ 遠遠傳來一聲鐘響,走廊安靜下來了。', opts:['回教室坐好','待在走廊不動','跑去找鐘在哪裡'], ok:0},
+   {r:0, who:'👻', whoHard:'🧒', say:'噹~噹~ 鐘響第二次囉!快回教室嘛~', hard:'同學!第二次鐘響了,大家都回教室了,你也快回來!', opts:['回教室','待在原地不動','跟著他走'], ok:1},
+   {r:1, who:'😃', whoHard:'🧑‍🏫', say:'(沒有名牌的老師一直笑)跟我來辦公室嘛~', hard:'我是新來的老師,名牌忘了戴。你叫什麼名字呀?', opts:['跟他去辦公室','不回答,繼續往前走','告訴他名字'], ok:1},
+   {r:1, who:'👩‍🏫', prop:{t:'badge'}, say:'(胸前有藍色名牌)走廊很暗,走左邊樓梯比較安全喔。', opts:['照她說的走左邊樓梯','不理她','往反方向跑'], ok:0},
+   {r:2, who:'🍬', whoHard:'✏️', say:'地上有一顆閃亮亮的糖果,寫著「撿我」!', hard:'地上有一個鉛筆盒,跟你的一模一樣,是你掉的嗎?', opts:['撿起來','跨過去,不撿','用寶劍挑起來看看'], ok:1},
+   {r:2, who:'🏅', say:'走廊地上有一面金光閃閃的獎牌!', hard:'地上的獎牌刻著你的名字:「第一名 恭喜你」', opts:['收進口袋','不撿,繼續走','拿起來看看再放回去'], ok:1},
+ ]},
+ { name:'奇怪的旅館', icon:'🏨', theme:'hotel', rules:[
+   '真的員工都穿綠色背心。穿其他顏色的不是員工。',
+   '這間旅館沒有 4 樓。電梯停在 4 樓,不要走出去。',
+   '半夜有人敲門,先看門縫下有沒有影子。有影子才開門,沒有影子不要開。'],
+  events:[
+   {r:0, who:'🙂', prop:{t:'vest',c:'#d23a3a'}, say:'(穿紅色背心)幫你免費升級豪華房,跟我來~', hard:'(穿紅色背心)我是值班經理,綠背心送洗了。房卡給我,幫你換房間。', opts:['跟他去','去找穿綠背心的櫃台','把房卡給他'], ok:1},
+   {r:0, who:'😊', prop:{t:'vest',c:'#2f9a5a'}, say:'(穿綠色背心)你的房間在 3 樓,請搭電梯。', opts:['謝謝,去搭電梯','不相信她','躲到沙發後面'], ok:0},
+   {r:1, who:'🎉', whoHard:'🚪', prop:{t:'sign',text:'4F'}, say:'叮!電梯停在 4 樓:「歡迎來 4 樓派對~」', hard:'叮!門打開,外面是普通的走廊,看起來好像就是你的樓層。', opts:['走出去','留在電梯,按自己的樓層','探頭出去看一眼'], ok:1},
+   {r:1, who:'🍰', say:'樓梯間的牌子:「4 樓 免費蛋糕吃到飽」', hard:'香香的味道從樓梯飄上來,牌子寫著「4F 早餐廳」。', opts:['去 4 樓吃','不去,這裡沒有 4 樓','只去看一下下'], ok:1},
+   {r:2, who:'', prop:{t:'door',shadow:false}, say:'叩叩!客房服務~(門縫下沒有影子)', hard:'叩叩!是我啊,媽媽,快開門~(門縫下沒有影子)', opts:['開門','不開門,繼續睡','開一條小縫看看'], ok:1},
+   {r:2, who:'', prop:{t:'door',shadow:true}, say:'叩叩!送熱牛奶來了。(門縫下有影子)', opts:['開門收下','拿寶劍擋住門','躲到床底下'], ok:0},
+ ]},
+ { name:'最後一班地鐵', icon:'🚇', theme:'subway', rules:[
+   '車廂燈是白色的才能上車。紅色燈的車不要上。',
+   '真的廣播一定會說「下一站」。沒說「下一站」的廣播是假的,不要下車。',
+   '有人要跟你換座位,一定要說「不用了,謝謝」。'],
+  events:[
+   {r:0, who:'👻', whoHard:'', prop:{t:'train',c:'#ff4a5c'}, say:'紅燈車廂暖呼呼的,快上來嘛~', hard:'車門打開了,燈光有一點點偏紅,裡面還有好多空位。', opts:['上車','等下一班白燈的車','先踏一隻腳進去'], ok:1},
+   {r:0, who:'', prop:{t:'train',c:'#fff8dc'}, say:'白燈的車廂進站了,裡面很安靜。', opts:['上車','不敢上車','躲到柱子後面'], ok:0},
+   {r:2, who:'👵', say:'小朋友,跟奶奶換位子好不好?嘻嘻~', hard:'小朋友,我腳好痠,可以跟你換個位子嗎?拜託~', opts:['好啊,換','「不用了,謝謝」','不說話,低頭'], ok:1},
+   {r:2, who:'🍫', whoHard:'🧑', say:'換位子的話,這盒巧克力送你喔!', hard:'我只是想坐窗邊。換位子的話,這盒巧克力送你。', opts:['收下巧克力,換位子','「不用了,謝謝」','先吃一顆再說'], ok:1},
+   {r:1, who:'📢', say:'「終點站到了~所有人請下車~」', hard:'「各位乘客,本列車到此為止,請下車轉乘。」', opts:['下車','坐著不動','跑去敲司機的門'], ok:1},
+   {r:1, who:'📢', say:'「下一站,回家站。要下車的乘客請準備。」', opts:['準備下車','一直坐著不下車','躲到座位底下'], ok:0},
+ ]},
+ { name:'關門後的遊樂園', icon:'🎡', theme:'park', rules:[
+   '旋轉木馬「自己」轉起來的時候,不要坐上去。',
+   '園區只有一個出口,在大摩天輪旁邊。其他「出口」牌子都是假的。',
+   '玩偶跟你要東西的時候,什麼都不要給。'],
+  events:[
+   {r:0, who:'🎠', say:'木馬自己轉起來了!「上來玩嘛~」', hard:'音樂響起,木馬轉得好慢好漂亮,還空著一匹你最喜歡的白馬。', opts:['坐上去','搖頭走開','摸摸木馬'], ok:1},
+   {r:2, who:'🧸', say:'你的髮帶好漂亮,送我好不好~', hard:'我是園區工作人員喔!活動期間,給我一樣小東西就能換贈品。', opts:['把髮帶給他','什麼都不給,走開','給他一根頭髮'], ok:1},
+   {r:2, who:'🐰', prop:{t:'emoji',e:'🍭'}, say:'用你的名字換一支大棒棒糖!', hard:'只要把名字寫在這張卡上,就送你棒棒糖,很划算喔~', opts:['說出名字','什麼都不給,離開','寫在卡上給他'], ok:1},
+   {r:1, who:'', prop:{t:'sign',text:'出口 →'}, say:'鬼屋旁邊有一個牌子:「出口 →」', hard:'一個看起來很新的綠色牌子:「緊急出口 →」,指向小巷子。', opts:['跟著牌子走','走去摩天輪旁邊的出口','先走進巷子看看'], ok:1},
+   {r:1, who:'🧒', say:'「是我啦!你的好朋友!出口在後門,跟我走!」', hard:'「我剛從那邊出來的,後門比較近,快點啦!」(聲音跟好朋友一模一樣)', opts:['跟他走後門','走去摩天輪旁邊的出口','叫他先走'], ok:1},
+   {r:1, who:'🎡', say:'大摩天輪旁邊的出口,亮著溫暖的燈。', opts:['走出去','不敢走,留在園區','回頭再玩一下'], ok:0},
+ ]},
+ { name:'古代大宅院', icon:'🏯', theme:'mansion', rules:[
+   '聽到有人叫你的「全名」,不要回頭。',
+   '掛紅色燈籠的房間可以進去。白色燈籠的房間不要進。',
+   '宅院裡的食物,天亮之前都不要吃。'],
+  events:[
+   {r:0, who:'👻', whoHard:'🧔', say:'有人在背後叫你的全名~「回頭看看我嘛~」', hard:'是老爹的聲音:「乖女兒,叫你全名都不理,快回頭!」', opts:['回頭','繼續往前走,不回頭','轉一半偷看'], ok:1},
+   {r:1, who:'👻', whoHard:'', prop:{t:'lantern',c:'#f4f1ea'}, say:'白燈籠房間裡有好多玩具,進來玩~', hard:'白燈籠房間的門開著,裡面有暖暖的火爐。', opts:['進去','不進去,找紅燈籠的房間','伸一隻腳進去'], ok:1},
+   {r:1, who:'', prop:{t:'lantern',c:'#e0303f'}, say:'紅燈籠的房間很安靜,有一張乾淨的床。', opts:['進去休息','不敢進去','拿寶劍打燈籠'], ok:0},
+   {r:2, who:'👵', prop:{t:'emoji',e:'🍡'}, say:'老婆婆端來一盤湯圓:「吃一口嘛~」', hard:'老婆婆:「天快亮了,吃一口熱湯圓暖暖身子吧。」', opts:['吃一口','不吃,等天亮','咬一小口就好'], ok:1},
+   {r:2, who:'🎁', say:'桌上有一盒點心,寫著「給你的獎品」。', hard:'桌上有一盒點心,卡片寫著「辛苦了,這是老爹準備的」。', opts:['打開來吃','不吃,等天亮','聞一聞就好'], ok:1},
+   {r:2, who:'🌅', prop:{t:'emoji',e:'🍙'}, say:'喔喔喔~雞叫了,天亮了!桌上有熱熱的早餐。', opts:['開心吃早餐','還是不敢吃','把早餐丟掉'], ok:0},
+ ]},
+];
+
+// ===== 畫布與狀態 =====
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const W = 800, H = 560;
+const SERIF = '"Noto Serif TC","Songti TC",serif';
+const SANS = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';
+let state = 'title';           // title → draw → intro → play → clear → win / lose
+let picks = [], sceneNo = 0, evNo = 0, lives = 3, hints = 2;
+let opts = [], tried = [false,false,false], hintOn = false, showRules = false;
+let banner = null, mood = 'normal', drawStart = 0, 用過鍵盤 = false, t = 0;
+
+// ===== 3D 走路 =====
+const 三D = {F:300, HOR:200, EYE:1.4, 半寬:2, 段長:2, 視距:44, ZENC:2.5, 第一個:8, 間距:7};
+let 相機Z = 0, met = false, 晃 = 0, 步伐 = 0, 腳步計時 = 0, 按住 = null;
+const 按鍵 = {fwd:false, back:false};
+function 事件Z(i){ return 三D.第一個 + i*三D.間距; }
+function 出口Z(){ return 事件Z(SETTINGS.每場景事件 - 1) + 8; }
+const 前進鈕 = {x:192, y:384, w:400, h:146};
+const 後退鈕 = {x:604, y:384, w:180, h:146};
+
+const 選項框 = [0,1,2].map(i => ({x:192, y:372 + i*56, w:592, h:48}));
+const 規則鈕 = {x:572, y:7, w:104, h:30};
+const 提示鈕 = {x:684, y:7, w:104, h:30};
+
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function scene(){ return SCENES[picks[sceneNo]]; }
+function cur(){ return scene().events[evNo]; }
+function 是困難(){ return sceneNo >= 1; }   // 第二個場景:誘惑更像真的
+function 說的話(ev){ return (是困難() && ev.hard) ? ev.hard : ev.say; }
+function 誰(ev){ return (是困難() && ev.whoHard !== undefined) ? ev.whoHard : ev.who; }
+
+function 重新開始(){
+  picks = shuffle([0,1,2,3,4]).slice(0, SETTINGS.要闖幾個場景);
+  sceneNo = 0; banner = null; showRules = false; mood = 'normal';
+  state = 'draw'; drawStart = performance.now();
+}
+function 進入場景(){ lives = SETTINGS.生命; hints = SETTINGS.關鍵提示次數; evNo = 0; mood = 'normal'; 相機Z = 0; met = false; 按住 = null; 按鍵.fwd = 按鍵.back = false; state = 'intro'; }
+function 開始事件(){
+  met = false;   // 還沒走到誘惑面前
+  if (evNo >= SETTINGS.每場景事件) return;
+  const ev = cur();
+  opts = shuffle(ev.opts.map((s,i) => ({text:s, good:i === ev.ok})));
+  tried = [false,false,false]; hintOn = false; mood = 'normal';
+}
+// 走到誘惑面前:播放事件音效
+function 遇到(){
+  met = true; 按住 = null;
+  let s = 事件音效[picks[sceneNo]][evNo];
+  if (是困難() && s === 'ghost') s = 'voice';   // 困難版:鬼聲變成像真人說話
+  事件聲(s);
+}
+// 每一格畫面更新走路
+function 更新(dt){
+  if (state !== 'play' || banner || showRules || met) return;
+  let v = 0;
+  if (按鍵.fwd || 按住 === 'fwd') v += 1;
+  if (按鍵.back || 按住 === 'back') v -= 1;
+  const done = evNo >= SETTINGS.每場景事件;
+  const limit = done ? 出口Z() - 1.3 : 事件Z(evNo) - 三D.ZENC;
+  相機Z = Math.max(0, Math.min(limit, 相機Z + v * SETTINGS.走路速度 * dt));
+  if (v){
+    步伐 += dt; 晃 = Math.sin(步伐 * 9) * 0.05;
+    腳步計時 -= dt; if (腳步計時 <= 0){ 腳步計時 = 0.38; 事件聲('step'); }
+  } else 晃 *= 0.85;
+  if (相機Z >= limit - 0.001){
+    if (!done) 遇到();
+    else if (sceneNo + 1 >= picks.length){ state = 'win'; 音效('win'); }
+    else state = 'clear';
+  }
+}
+
+// 選擇選項
+function 選(i){
+  if (state !== 'play' || banner || showRules || !met || tried[i]) return;
+  if (opts[i].good){
+    mood = 'happy'; 音效('ok');
+    banner = {text:'✔ 遵守規則!', color:'#5fd39a', until:performance.now()+SETTINGS.答對停留, after(){
+      evNo++; mood = 'normal';
+      開始事件();   // 誘惑消失,繼續往前走(6 個都過了就走向出口)
+    }};
+  } else {
+    tried[i] = true; lives--; mood = 'sad'; 音效('bad');
+    if (lives <= 0){
+      banner = {text:'✘ 上當了…', color:'#ff6b7a', until:performance.now()+SETTINGS.答錯停留, after(){ state = 'lose'; }};
+    } else {
+      banner = {text:'✘ 上當了!少一條命,再選一次', color:'#ff6b7a', until:performance.now()+SETTINGS.答錯停留, after(){ mood = 'normal'; }};
+    }
+  }
+}
+function 用提示(){ if (state === 'play' && met && !banner && !showRules && !hintOn && hints > 0){ hints--; hintOn = true; 音效('hint'); } }
+function 切換規則(){ if (state === 'play' && !banner) showRules = !showRules; }
+
+// 非遊戲中:點一下 / 空白鍵 就往下一步
+function 下一步(){
+  if (state === 'title') 重新開始();
+  else if (state === 'draw'){ if (performance.now() - drawStart > SETTINGS.抽籤動畫) 進入場景(); }
+  else if (state === 'intro'){ state = 'play'; 開始事件(); }
+  else if (state === 'clear'){ sceneNo++; 進入場景(); }
+  else if (state === 'win' || state === 'lose') 重新開始();
+}
+
+// ===== 每個事件出現時的音效(順序跟 SCENES 一樣) =====
+const 事件音效 = [
+  ['bell1','bell2','voice','voice','sparkle','sparkle'],   // 學校
+  ['voice','voice','ding','sparkle','knock','knock'],      // 旅館
+  ['train','train','voice','sparkle','ding','ding'],       // 地鐵
+  ['musicbox','voice','sparkle','wind','voice','ding'],    // 遊樂園
+  ['ghost','wind','wind','voice','sparkle','rooster'],     // 大宅院
+];
+
+// ===== 音效(Web Audio 產生,不用音檔) =====
+let ac = null, 雜訊 = null;
+function 音(f, start, dur, type='sine', vol=0.12, f2){
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, start);
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, start + dur);
+  g.gain.setValueAtTime(0.0001, start); g.gain.exponentialRampToValueAtTime(vol, start + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  o.connect(g).connect(ac.destination); o.start(start); o.stop(start + dur + 0.05);
+  return o;
+}
+function 沙沙(start, dur, freq, vol, kind='lowpass'){
+  if (!雜訊){ 雜訊 = ac.createBuffer(1, ac.sampleRate*2, ac.sampleRate); const d = 雜訊.getChannelData(0); for (let i=0;i<d.length;i++) d[i] = Math.random()*2-1; }
+  const src = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = 雜訊; fl.type = kind; fl.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, start); g.gain.exponentialRampToValueAtTime(vol, start + dur*0.3); g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  src.connect(fl).connect(g).connect(ac.destination); src.start(start); src.stop(start + dur + 0.05);
+}
+function 事件聲(kind){
+  try {
+    if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') ac.resume();
+    const n = ac.currentTime;
+    const 鐘 = s => { 音(523, s, 1.6, 'sine', 0.14); 音(1046, s, 1.0, 'sine', 0.05); 音(1568, s, 0.6, 'sine', 0.03); };
+    if (kind === 'bell1') 鐘(n);                                   // 噹~
+    if (kind === 'bell2'){ 鐘(n); 鐘(n + 0.9); }                    // 噹~噹~
+    if (kind === 'knock') [0, 0.22].forEach(d => { 音(170, n+d, 0.12, 'triangle', 0.3, 90); 沙沙(n+d, 0.06, 900, 0.15); });   // 叩叩
+    if (kind === 'ding'){ 音(784, n, 0.7, 'sine', 0.12); 音(622, n + 0.35, 0.9, 'sine', 0.12); }                          // 叮咚
+    if (kind === 'ghost'){ const o = 音(420, n, 1.4, 'sine', 0.09, 260); const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = 6; lg.gain.value = 18; l.connect(lg).connect(o.frequency); l.start(n); l.stop(n + 1.4); }   // 嗚~
+    if (kind === 'musicbox') [784,659,523,659,784,1046,988,784].forEach((f,k) => 音(f, n + k*0.18, 0.35, 'triangle', 0.08));     // 音樂盒
+    if (kind === 'train'){ 沙沙(n, 1.6, 220, 0.25); 音(70, n, 1.4, 'sawtooth', 0.04, 55); }                             // 轟隆隆
+    if (kind === 'sparkle') [1320,1568,1760,2093].forEach((f,k) => 音(f, n + k*0.07, 0.25, 'sine', 0.06));              // 閃亮亮
+    if (kind === 'voice') [330,392,349,294].forEach((f,k) => 音(f, n + k*0.11, 0.09, 'square', 0.035));                 // 嘰哩咕嚕說話聲
+    if (kind === 'wind') 沙沙(n, 1.8, 600, 0.12, 'bandpass');                                                          // 呼~風聲
+    if (kind === 'step') 音(95, n, 0.07, 'triangle', 0.06, 60);                                                          // 腳步聲
+    if (kind === 'rooster') [[500,900],[600,1000],[700,1200]].forEach(([a,b],k) => 音(a, n + k*0.28, 0.25, 'sawtooth', 0.05, b));   // 喔喔喔
+  } catch(e){}
+}
+function 音效(kind){
+  try {
+    if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+    const notes = {ok:[660,880], bad:[300,200], hint:[520,780], win:[523,659,784,1046]}[kind];
+    notes.forEach((f,k) => {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = kind === 'bad' ? 'square' : 'triangle'; o.frequency.value = f;
+      const s = ac.currentTime + k*0.11;
+      g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.12, s+0.02); g.gain.exponentialRampToValueAtTime(0.0001, s+0.18);
+      o.connect(g).connect(ac.destination); o.start(s); o.stop(s+0.2);
+    });
+  } catch(e){}
+}
+
+// ===== 輸入:鍵盤(用 e.code,中文輸入法也能用)=====
+function 取得焦點(){ try { window.focus(); cv.focus(); } catch(e){} }
+function 鍵名(e){
+  const c = e.code || '';
+  if (c.indexOf('Digit') === 0) return c.slice(5);
+  if (c.indexOf('Numpad') === 0 && c.length === 7) return c.slice(6);
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c === 'Space') return ' ';
+  if (c === 'Enter' || c === 'NumpadEnter') return 'Enter';
+  if (c === 'Escape') return 'Escape';
+  if (c.indexOf('Arrow') === 0) return c;
+  const k = e.key || '';
+  return k.length === 1 ? k.toLowerCase() : k;
+}
+const 遊戲鍵 = ['1','2','3','r','h',' ','Enter','Escape','ArrowUp','ArrowDown','w','s'];
+function 方向(k){ return (k === 'ArrowUp' || k === 'w') ? 'fwd' : (k === 'ArrowDown' || k === 's') ? 'back' : null; }
+window.addEventListener('keyup', e => { const d = 方向(鍵名(e)); if (d) 按鍵[d] = false; });
+window.addEventListener('blur', () => { 按鍵.fwd = 按鍵.back = false; 按住 = null; });
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e);
+  if (遊戲鍵.indexOf(k) < 0) return;
+  e.preventDefault(); 用過鍵盤 = true;
+  const d = 方向(k);
+  if (d){ 按鍵[d] = true; return; }
+  if (state === 'play'){
+    if (showRules){ showRules = false; return; }
+    if (k === '1' || k === '2' || k === '3') 選(+k - 1);
+    else if (k === 'r') 切換規則();
+    else if (k === 'h') 用提示();
+  } else if (k === ' ' || k === 'Enter') 下一步();
+});
+
+// ===== 輸入:滑鼠 / 觸控 =====
+function 在裡面(p, b){ return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h; }
+cv.addEventListener('pointerdown', e => {
+  取得焦點();
+  const r = cv.getBoundingClientRect();
+  const p = {x:(e.clientX - r.left) * W / r.width, y:(e.clientY - r.top) * H / r.height};
+  if (state !== 'play'){ 下一步(); return; }
+  if (showRules){ showRules = false; return; }
+  if (在裡面(p, 規則鈕)) return 切換規則();
+  if (在裡面(p, 提示鈕)) return 用提示();
+  if (!met){
+    if (在裡面(p, 前進鈕)) 按住 = 'fwd';
+    else if (在裡面(p, 後退鈕)) 按住 = 'back';
+    return;
+  }
+  for (let i = 0; i < 3; i++) if (在裡面(p, 選項框[i])) return 選(i);
+});
+// 放開滑鼠 / 手指就停下來
+for (const ev of ['pointerup','pointercancel']) window.addEventListener(ev, () => { 按住 = null; });
+cv.addEventListener('pointerleave', () => { 按住 = null; });
+window.addEventListener('pointerdown', 取得焦點);
+取得焦點();
+
+// ===== 繪圖小工具 =====
+function rr(x,y,w,h,r){ ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x,y,w,h,r) : ctx.rect(x,y,w,h); }
+function 換行(str, maxW){
+  const lines = []; let line = '';
+  for (const ch of str){
+    if (ctx.measureText(line + ch).width > maxW && line){ lines.push(line); line = ch; }
+    else line += ch;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+function 字(txt, x, y, size, color, align='center', font=SANS, weight=700){
+  ctx.font = `${weight} ${size}px ${font}`; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle';
+  ctx.fillText(txt, x, y);
+}
+function emoji(e, x, y, size){ ctx.font = `${size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(e, x, y); }
+
+// ===== 主角:白髮紅面罩劍士 =====
+function 劍士(cx, cy, s, m){
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s);
+  const 髮 = '#f4f0e6', 髮邊 = '#cdc4b0';
+  ctx.lineWidth = 1.5; ctx.strokeStyle = 髮邊;
+  // 馬尾
+  ctx.fillStyle = 髮; ctx.beginPath(); ctx.ellipse(36,-46,14,30,0.7,0,Math.PI*2); ctx.fill(); ctx.stroke();
+  // 後面長髮
+  ctx.beginPath(); ctx.moveTo(-44,0); ctx.quadraticCurveTo(-50,-54,0,-54); ctx.quadraticCurveTo(50,-54,44,0); ctx.lineTo(50,56); ctx.lineTo(-50,56); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // 深藍外袍 + 紅邊
+  ctx.fillStyle = '#211d6e'; ctx.beginPath(); ctx.moveTo(-54,74); ctx.quadraticCurveTo(-50,40,-22,34); ctx.lineTo(22,34); ctx.quadraticCurveTo(50,40,54,74); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#c8102e'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(-18,36); ctx.lineTo(-14,74); ctx.moveTo(18,36); ctx.lineTo(14,74); ctx.stroke();
+  // 白色內衫 + 紅色交叉帶
+  ctx.fillStyle = '#f7f5f1'; ctx.fillRect(-14,38,28,36);
+  ctx.beginPath(); ctx.moveTo(-14,42); ctx.lineTo(14,56); ctx.moveTo(14,42); ctx.lineTo(-14,56); ctx.stroke();
+  // 脖子
+  ctx.fillStyle = '#f9dfd2'; ctx.fillRect(-8,24,16,14);
+  // 紫色珠鍊
+  ctx.fillStyle = '#9a7be0'; for (let k=-3;k<=3;k++){ ctx.beginPath(); ctx.arc(k*4, 36 + Math.abs(k)*-0.6, 2, 0, Math.PI*2); ctx.fill(); }
+  // 臉
+  ctx.fillStyle = '#fde8dc'; ctx.beginPath(); ctx.ellipse(0,0,32,35,0,0,Math.PI*2); ctx.fill();
+  // 瀏海
+  ctx.fillStyle = 髮; ctx.strokeStyle = 髮邊; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(-37,-6); ctx.quadraticCurveTo(-35,-48,0,-46); ctx.quadraticCurveTo(35,-48,37,-6);
+  ctx.lineTo(27,-15); ctx.lineTo(19,-3); ctx.lineTo(11,-21); ctx.lineTo(1,-7); ctx.lineTo(-9,-22); ctx.lineTo(-18,-5); ctx.lineTo(-28,-16); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // 兩側髮束
+  ctx.beginPath(); ctx.ellipse(-35,16,7,26,0.08,0,Math.PI*2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(35,16,7,26,-0.08,0,Math.PI*2); ctx.fill(); ctx.stroke();
+  // 眼睛
+  for (const sx of [-13, 13]){
+    if (m === 'happy'){
+      ctx.strokeStyle = '#3d2280'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sx, 0, 7, Math.PI*1.1, Math.PI*1.9); ctx.stroke();
+    } else {
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(sx,-1,8.5,7,0,0,Math.PI*2); ctx.fill();
+      const g = ctx.createLinearGradient(0,-8,0,6); g.addColorStop(0,'#3a1a8c'); g.addColorStop(1,'#8b5cf6');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(sx,0,5.5,6.5,0,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#1a0f3a'; ctx.beginPath(); ctx.arc(sx,0.5,2.2,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sx-2,-2.5,1.6,0,Math.PI*2); ctx.fill();
+      ctx.strokeStyle = '#2a1c3a'; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(sx-9, m==='sad' ? -6 : -7); ctx.quadraticCurveTo(sx, -11, sx+9, m==='sad' ? -8 : -6); ctx.stroke();
+    }
+  }
+  // 紅面罩
+  ctx.fillStyle = '#d42a3c'; ctx.beginPath(); ctx.moveTo(-31,8); ctx.quadraticCurveTo(0,3,31,8); ctx.lineTo(27,23); ctx.quadraticCurveTo(0,40,-27,23); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#9e1526'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.beginPath(); ctx.moveTo(-20,12); ctx.quadraticCurveTo(0,9,20,12); ctx.stroke();
+  // 難過時的汗滴
+  if (m === 'sad'){ ctx.fillStyle = '#7cc4ff'; ctx.beginPath(); ctx.moveTo(30,-26); ctx.quadraticCurveTo(36,-14,30,-12); ctx.quadraticCurveTo(24,-14,30,-26); ctx.fill(); }
+  ctx.restore();
+}
+function 紅劍(x, y, s, ang){
+  ctx.save(); ctx.translate(x,y); ctx.rotate(ang); ctx.scale(s,s);
+  const g = ctx.createLinearGradient(-6,0,6,0); g.addColorStop(0,'#a3122a'); g.addColorStop(.5,'#ff4f62'); g.addColorStop(1,'#a3122a');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-6,0); ctx.lineTo(6,0); ctx.lineTo(6,150); ctx.lineTo(0,166); ctx.lineTo(-6,150); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#e8b33c'; rr(-20,-8,40,9,4); ctx.fill(); rr(-4,-40,8,32,3); ctx.fill();
+  ctx.beginPath(); ctx.arc(0,-44,7,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
+// ===== 場景背景(第一視角) =====
+const VP = {x1:330, x2:470, y1:150, y2:250};   // 走廊盡頭
+function 走廊(c){
+  ctx.fillStyle = c.ceil; ctx.beginPath(); ctx.moveTo(0,44); ctx.lineTo(800,44); ctx.lineTo(VP.x2,VP.y1); ctx.lineTo(VP.x1,VP.y1); ctx.fill();
+  ctx.fillStyle = c.wall; ctx.beginPath(); ctx.moveTo(0,44); ctx.lineTo(VP.x1,VP.y1); ctx.lineTo(VP.x1,VP.y2); ctx.lineTo(0,372); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(800,44); ctx.lineTo(VP.x2,VP.y1); ctx.lineTo(VP.x2,VP.y2); ctx.lineTo(800,372); ctx.fill();
+  ctx.fillStyle = c.floor; ctx.beginPath(); ctx.moveTo(0,372); ctx.lineTo(VP.x1,VP.y2); ctx.lineTo(VP.x2,VP.y2); ctx.lineTo(800,372); ctx.fill();
+  ctx.fillStyle = c.back; ctx.fillRect(VP.x1,VP.y1,VP.x2-VP.x1,VP.y2-VP.y1);
+}
+// 牆上某個位置(f = 0 在天花板, 1 在地板),side = -1 左牆 / 1 右牆,u = 0 靠近 → 1 遠
+function 牆點(side, u, f){
+  const x = side < 0 ? u*VP.x1 : 800 - u*(800-VP.x2);
+  const top = 44 + (VP.y1-44)*u, bot = 372 - (372-VP.y2)*u;
+  return [x, top + (bot-top)*f];
+}
+function 牆框(side, u0, u1, f0, f1, fill){
+  const a = 牆點(side,u0,f0), b = 牆點(side,u1,f0), c = 牆點(side,u1,f1), d = 牆點(side,u0,f1);
+  ctx.fillStyle = fill; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.lineTo(...c); ctx.lineTo(...d); ctx.fill();
+}
+function 背景(theme){
+  ctx.save(); ctx.beginPath(); ctx.rect(0,44,800,328); ctx.clip();
+  if (theme === 'school'){
+    走廊({ceil:'#141b38', wall:'#1d2650', floor:'#18203f', back:'#0a0e22'});
+    for (const u of [0.08, 0.4, 0.68]){ 牆框(-1,u,u+0.18,0.2,0.48,'#3d5a9e'); 牆框(-1,u+0.02,u+0.16,0.24,0.44,'rgba(190,215,255,.35)'); }
+    for (const u of [0.15, 0.55]) 牆框(1,u,u+0.2,0.3,1,'#2b3a6e');
+    ctx.strokeStyle = 'rgba(140,160,220,.15)'; ctx.lineWidth = 1;
+    for (let k=1;k<6;k++){ const y = VP.y2 + (372-VP.y2)*k*k/36; ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(800,y); ctx.stroke(); }
+  } else if (theme === 'hotel'){
+    走廊({ceil:'#2a0f1b', wall:'#4a1a2c', floor:'#6a1d35', back:'#1a0710'});
+    for (const u of [0.1, 0.45, 0.72]){ 牆框(-1,u,u+0.15,0.25,1,'#6b3a1e'); 牆框(1,u,u+0.15,0.25,1,'#6b3a1e'); }
+    ctx.strokeStyle = 'rgba(230,180,90,.35)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(180,372); ctx.lineTo(VP.x1+40,VP.y2); ctx.moveTo(620,372); ctx.lineTo(VP.x2-40,VP.y2); ctx.stroke();
+    for (let k=0;k<3;k++){ const x = 260 + k*140; ctx.fillStyle = `rgba(255,210,140,${0.12+0.05*Math.sin(t*3+k)})`; ctx.beginPath(); ctx.arc(x,60,30,0,Math.PI*2); ctx.fill(); }
+  } else if (theme === 'subway'){
+    const g = ctx.createLinearGradient(0,44,0,240); g.addColorStop(0,'#1b2230'); g.addColorStop(1,'#2a3343'); ctx.fillStyle = g; ctx.fillRect(0,44,800,200);
+    ctx.strokeStyle = 'rgba(255,255,255,.06)'; for (let x=0;x<800;x+=32){ ctx.beginPath(); ctx.moveTo(x,44); ctx.lineTo(x,240); ctx.stroke(); } for (let y=60;y<240;y+=24){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(800,y); ctx.stroke(); }
+    ctx.fillStyle = '#2d6a8f'; rr(300,70,200,34,4); ctx.fill(); 字('回 家 線', 400, 87, 18, '#e6f3ff', 'center', SERIF);
+    ctx.fillStyle = '#0b0d12'; ctx.fillRect(0,240,800,62);
+    ctx.strokeStyle = '#5b6170'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0,262); ctx.lineTo(800,262); ctx.moveTo(0,284); ctx.lineTo(800,284); ctx.stroke();
+    ctx.fillStyle = '#3a404c'; ctx.fillRect(0,302,800,70); ctx.fillStyle = '#e8c547'; ctx.fillRect(0,302,800,6);
+  } else if (theme === 'park'){
+    const g = ctx.createLinearGradient(0,44,0,300); g.addColorStop(0,'#0f0828'); g.addColorStop(1,'#3a1a52'); ctx.fillStyle = g; ctx.fillRect(0,44,800,328);
+    for (let k=0;k<40;k++){ const x=(k*137)%800, y=50+(k*53)%170; ctx.fillStyle=`rgba(255,255,255,${0.3+0.3*Math.sin(t*2+k)})`; ctx.fillRect(x,y,2,2); }
+    // 摩天輪
+    const cx=660, cy=170, R=105; ctx.strokeStyle='#6c5a9e'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.stroke();
+    for (let k=0;k<10;k++){ const a=t*0.3+k*Math.PI/5; ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx+Math.cos(a)*R, cy+Math.sin(a)*R); ctx.stroke();
+      ctx.fillStyle=['#ff6b9a','#ffd166','#6be0ff'][k%3]; ctx.beginPath(); ctx.arc(cx+Math.cos(a)*R, cy+Math.sin(a)*R, 6, 0, Math.PI*2); ctx.fill(); }
+    ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx-50,300); ctx.moveTo(cx,cy); ctx.lineTo(cx+50,300); ctx.stroke();
+    // 旋轉木馬屋頂
+    ctx.fillStyle='#8a2b5e'; ctx.beginPath(); ctx.moveTo(60,200); ctx.lineTo(150,140); ctx.lineTo(240,200); ctx.fill();
+    ctx.fillStyle='#4a1e46'; ctx.fillRect(70,200,160,100);
+    for (let k=0;k<6;k++){ ctx.fillStyle=`rgba(255,220,120,${0.5+0.4*Math.sin(t*4+k)})`; ctx.beginPath(); ctx.arc(70+k*32,200,3,0,Math.PI*2); ctx.fill(); }
+    ctx.fillStyle='#1c1430'; ctx.fillRect(0,300,800,72);
+  } else if (theme === 'mansion'){
+    走廊({ceil:'#1e140c', wall:'#33241a', floor:'#2a1c12', back:'#120b06'});
+    for (const u of [0.05,0.3,0.55,0.8]){ 牆框(-1,u,u+0.04,0,1,'#4a3322'); 牆框(1,u,u+0.04,0,1,'#4a3322'); }
+    ctx.fillStyle='#e9e4cf'; ctx.beginPath(); ctx.arc(400,200,34,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#120b06'; ctx.beginPath(); ctx.arc(388,194,30,0,Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+// 道具
+function 道具(p){
+  if (!p) return;
+  if (p.t === 'emoji') emoji(p.e, 560, 270, 56);
+  if (p.t === 'badge'){ ctx.fillStyle='#2f6fe0'; rr(408,262,40,18,3); ctx.fill(); 字('老師',428,271,11,'#fff'); }
+  if (p.t === 'vest'){ ctx.fillStyle=p.c; ctx.beginPath(); ctx.moveTo(366,282); ctx.lineTo(434,282); ctx.lineTo(450,340); ctx.lineTo(350,340); ctx.closePath(); ctx.fill(); ctx.fillStyle='rgba(255,255,255,.2)'; ctx.fillRect(397,282,6,58); }
+  if (p.t === 'sign'){ ctx.fillStyle='#2f9a5a'; rr(540,180,150,56,6); ctx.fill(); ctx.strokeStyle='#e9fff1'; ctx.lineWidth=2; ctx.stroke(); 字(p.text,615,208,26,'#fff','center',SERIF); }
+  if (p.t === 'door'){
+    ctx.fillStyle='#5a3218'; ctx.fillRect(320,150,160,190); ctx.strokeStyle='#8a5530'; ctx.lineWidth=4; ctx.strokeRect(332,162,136,166);
+    ctx.fillStyle='#e9b949'; ctx.beginPath(); ctx.arc(458,250,6,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#ffd98a'; ctx.fillRect(320,340,160,8);           // 門縫透出的光
+    if (p.shadow){ ctx.fillStyle='#2a1a10'; ctx.fillRect(380,340,22,8); ctx.fillRect(410,340,22,8); }
+  }
+  if (p.t === 'train'){
+    ctx.fillStyle='#b9bec8'; rr(40,110,720,180,16); ctx.fill();
+    for (let k=0;k<5;k++){ const x=70+k*140; ctx.fillStyle=p.c; ctx.shadowColor=p.c; ctx.shadowBlur=24; rr(x,140,100,80,8); ctx.fill(); }
+    ctx.shadowBlur=0; ctx.fillStyle='#7d8492'; ctx.fillRect(40,240,720,8);
+  }
+  if (p.t === 'lantern'){
+    for (const x of [300,500]){
+      ctx.strokeStyle='#2a1a10'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(x,44); ctx.lineTo(x,110); ctx.stroke();
+      ctx.fillStyle=p.c; ctx.shadowColor=p.c; ctx.shadowBlur=30+6*Math.sin(t*5);
+      ctx.beginPath(); ctx.ellipse(x,140,28,34,0,0,Math.PI*2); ctx.fill(); ctx.shadowBlur=0;
+      ctx.fillStyle='#3a2414'; ctx.fillRect(x-14,104,28,6); ctx.fillRect(x-14,170,28,6);
+    }
+  }
+}
+
+// ===== 各畫面 =====
+function 上方列(){
+  ctx.fillStyle = '#100d24'; ctx.fillRect(0,0,800,44);
+  字(`${scene().icon} 第${sceneNo+1}場・${scene().name}`, 16, 22, 17, '#efe9ff', 'left');
+  字(evNo < SETTINGS.每場景事件 ? `誘惑 ${evNo+1}/${SETTINGS.每場景事件}` : '走向出口 🚪', 330, 22, 15, '#a79fc7', 'left', SANS, 500);
+  let hs = ''; for (let i=0;i<SETTINGS.生命;i++) hs += i < lives ? '❤️' : '🖤';
+  emoji(hs, 490, 22, 18);
+  for (const [b, label, on] of [[規則鈕,'📜 規則 R',true],[提示鈕,`💡 提示 ${hints} H`, hints>0 && !hintOn]]){
+    ctx.fillStyle = on ? '#2b2457' : '#1a1735'; rr(b.x,b.y,b.w,b.h,8); ctx.fill();
+    ctx.strokeStyle = on ? '#6d5fc0' : '#2b2550'; ctx.lineWidth = 1; ctx.stroke();
+    字(label, b.x+b.w/2, b.y+b.h/2+1, 14, on ? '#efe9ff' : '#5c5680');
+  }
+}
+function 對話框(text){
+  ctx.font = `700 20px ${SANS}`;
+  const lines = 換行(text, 540), lh = 28, h = lines.length*lh + 26, y = 56;
+  ctx.fillStyle = 'rgba(250,247,255,.95)'; rr(120,y,560,h,14); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(388,y+h); ctx.lineTo(412,y+h); ctx.lineTo(400,y+h+14); ctx.fill();
+  lines.forEach((l,i) => 字(l, 400, y+13+lh/2+i*lh, 20, '#1d1640'));
+}
+// ===== 3D 走廊(自己算透視,不用外部函式庫) =====
+const 外觀 = {
+  school:  {fog:'#070a1a', ceil:['#1c2549','#18203f'], wall:['#26325f','#212c55'], floor:['#1f2849','#19213f'], h:3},
+  hotel:   {fog:'#12050b', ceil:['#30121f','#2a0f1b'], wall:['#57213b','#4c1b33'], floor:['#7a2240','#6a1d38'], h:2.8},
+  subway:  {fog:'#0a0d12', ceil:['#252c38','#1f2530'], wall:['#3c4758','#354153'], floor:['#4c525e','#444a56'], h:3},
+  park:    {fog:'#2a1748', sky:true, wall:['#235e3d','#1d5235'], floor:['#3c3054','#352a4c'], h:1.1},
+  mansion: {fog:'#0c0704', ceil:['#261a0f','#20150c'], wall:['#402c1d','#382619'], floor:['#302115','#2a1c11'], h:3},
+};
+function 投影(X, Y, Z){ return [400 + X*三D.F/Z, 三D.HOR + (三D.EYE + 晃 - Y)*三D.F/Z]; }
+function 轉RGB(h){ const n = parseInt(h.slice(1), 16); return [n>>16, (n>>8)&255, n&255]; }
+function 霧色(hex, Z, fog){
+  const a = 轉RGB(hex), b = 轉RGB(fog), f = Math.min(1, Math.pow(Math.max(Z,0)/三D.視距, 0.7));
+  return `rgb(${a.map((v,i) => Math.round(v + (b[i]-v)*f)).join(',')})`;
+}
+function 四邊(pts, color){ ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(...pts[0]); for (let i=1;i<4;i++) ctx.lineTo(...pts[i]); ctx.closePath(); ctx.fill(); }
+// 世界裡的一塊方形:x 固定的牆面(z0~z1, y0~y1) 或 y 固定的地面(x0~x1, z0~z1)
+function 牆面(X, z0, z1, y0, y1, color){
+  const Z0 = z0 - 相機Z, Z1 = z1 - 相機Z; if (Z1 <= 0.25) return;
+  const a = Math.max(Z0, 0.25);
+  四邊([投影(X,y0,a), 投影(X,y0,Z1), 投影(X,y1,Z1), 投影(X,y1,a)], color);
+}
+function 地面(Y, x0, x1, z0, z1, color){
+  const Z0 = z0 - 相機Z, Z1 = z1 - 相機Z; if (Z1 <= 0.25) return;
+  const a = Math.max(Z0, 0.25);
+  四邊([投影(x0,Y,a), 投影(x1,Y,a), 投影(x1,Y,Z1), 投影(x0,Y,Z1)], color);
+}
+function 畫3D(){
+  const L = 外觀[scene().theme], w = 三D.半寬, end = 出口Z(), fog = L.fog;
+  ctx.save(); ctx.beginPath(); ctx.rect(0,44,800,328); ctx.clip();
+  // 遠方背景
+  if (L.sky){
+    const g = ctx.createLinearGradient(0,44,0,三D.HOR); g.addColorStop(0,'#0f0828'); g.addColorStop(1,fog); ctx.fillStyle = g; ctx.fillRect(0,44,800,328);
+    for (let k=0;k<40;k++){ const x=(k*137)%800, y=50+(k*53)%130; ctx.fillStyle=`rgba(255,255,255,${0.3+0.3*Math.sin(t*2+k)})`; ctx.fillRect(x,y,2,2); }
+    const cx=620, cy=130, R=70; ctx.strokeStyle='#6c5a9e'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.stroke();
+    for (let k=0;k<10;k++){ const an=t*0.3+k*Math.PI/5; ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx+Math.cos(an)*R, cy+Math.sin(an)*R); ctx.stroke();
+      ctx.fillStyle=['#ff6b9a','#ffd166','#6be0ff'][k%3]; ctx.beginPath(); ctx.arc(cx+Math.cos(an)*R, cy+Math.sin(an)*R, 4, 0, Math.PI*2); ctx.fill(); }
+  } else { ctx.fillStyle = fog; ctx.fillRect(0,44,800,328); }
+  // 走廊盡頭的牆和出口門
+  const Ze = end - 相機Z;
+  if (Ze < 三D.視距){
+    四邊([投影(-w,0,Ze), 投影(w,0,Ze), 投影(w,L.h,Ze), 投影(-w,L.h,Ze)], 霧色(L.wall[0], Ze, fog));
+    const 開 = evNo >= SETTINGS.每場景事件, dh = Math.min(2.2, L.h + 1.1);
+    if (開){ ctx.shadowColor = '#ffe9a8'; ctx.shadowBlur = 40; }
+    四邊([投影(-0.7,0,Ze), 投影(0.7,0,Ze), 投影(0.7,dh,Ze), 投影(-0.7,dh,Ze)], 開 ? '#fff1c4' : 霧色('#3a2414', Ze, fog));
+    ctx.shadowBlur = 0;
+    if (開){ const [x,y] = 投影(0, dh + 0.35, Ze); 字('出口', x, y, Math.max(10, 0.5*三D.F/Ze), '#fff1c4', 'center', SERIF, 900); }
+  }
+  // 一段一段走廊,從遠畫到近
+  const 段 = 三D.段長, k0 = Math.floor(相機Z/段), kEnd = Math.ceil(end/段) - 1;
+  for (let k = Math.min(kEnd, k0 + Math.ceil(三D.視距/段)); k >= k0; k--){
+    const z0 = k*段, z1 = Math.min(end, z0+段), Zm = (z0+z1)/2 - 相機Z, p = k % 2;
+    if (z1 - 相機Z <= 0.25) continue;
+    地面(0, -w, w, z0, z1, 霧色(L.floor[p], Zm, fog));
+    if (L.ceil) 地面(L.h, -w, w, z0, z1, 霧色(L.ceil[p], Zm, fog));
+    牆面(-w, z0, z1, 0, L.h, 霧色(L.wall[p], Zm, fog));
+    牆面( w, z0, z1, 0, L.h, 霧色(L.wall[p], Zm, fog));
+    // 每個場景自己的裝飾
+    const th = scene().theme;
+    if (th === 'school'){
+      if (p === 0){ 牆面(-w+0.01, z0+0.3, z0+1.7, 1.3, 2.4, 霧色('#4f6fb5', Zm, fog)); 牆面(-w+0.02, z0+0.4, z0+1.6, 1.4, 2.3, 霧色('#9fbcf0', Zm, fog)); }
+      if (k % 3 === 1) 牆面(w-0.01, z0+0.4, z0+1.5, 0, 2.1, 霧色('#33457f', Zm, fog));
+      地面(0.01, -w, w, z0, z0+0.05, 霧色('#2c3866', Zm, fog));
+    } else if (th === 'hotel'){
+      if (p === 0){ 牆面(-w+0.01, z0+0.5, z0+1.5, 0, 2.1, 霧色('#6b3a1e', Zm, fog)); 牆面(w-0.01, z0+0.5, z0+1.5, 0, 2.1, 霧色('#6b3a1e', Zm, fog)); }
+      地面(0.01, -0.7, -0.6, z0, z1, 霧色('#c89a4a', Zm, fog)); 地面(0.01, 0.6, 0.7, z0, z1, 霧色('#c89a4a', Zm, fog));
+      if (p === 1 && Zm > 0.6){ const [x,y] = 投影(0, L.h-0.05, Zm); ctx.fillStyle = `rgba(255,214,150,${0.5+0.1*Math.sin(t*3+k)})`; ctx.beginPath(); ctx.ellipse(x, y, 0.35*三D.F/Zm, 0.1*三D.F/Zm, 0, 0, Math.PI*2); ctx.fill(); }
+    } else if (th === 'subway'){
+      地面(0.01, 1.3, 1.5, z0, z1, 霧色('#e8c547', Zm, fog));
+      if (k % 3 === 0) 牆面(-w+0.01, z0+0.3, z0+1.7, 1.0, 2.2, 霧色('#2d6a8f', Zm, fog));
+      牆面(w-0.01, z0, z1, 1.45, 1.55, 霧色('#2d6a8f', Zm, fog));
+    } else if (th === 'park'){
+      if (k % 3 === 0 && Zm > 0.6){
+        for (const sx of [-w-0.3, w+0.3]){
+          const [x0,y0] = 投影(sx, 0, Zm), [x1,y1] = 投影(sx, 2.4, Zm);
+          ctx.strokeStyle = 霧色('#4a3a6a', Zm, fog); ctx.lineWidth = Math.max(1, 0.08*三D.F/Zm); ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke();
+          ctx.fillStyle = `rgba(255,220,130,${0.7+0.2*Math.sin(t*4+k)})`; ctx.beginPath(); ctx.arc(x1, y1, Math.max(1.5, 0.15*三D.F/Zm), 0, Math.PI*2); ctx.fill();
+        }
+      }
+    } else if (th === 'mansion'){
+      if (p === 0){ 牆面(-w+0.01, z0, z0+0.35, 0, L.h, 霧色('#5a2a1a', Zm, fog)); 牆面(w-0.01, z0, z0+0.35, 0, L.h, 霧色('#5a2a1a', Zm, fog)); }
+      地面(L.h-0.01, -w, w, z0, z0+0.25, 霧色('#4a3322', Zm, fog));
+    }
+  }
+  // 誘惑:從最遠的開始畫(已經通過的不畫)
+  for (let i = SETTINGS.每場景事件 - 1; i >= evNo; i--){
+    const ev = scene().events[i], Z = 事件Z(i) - 相機Z;
+    if (Z < 0.5 || Z > 三D.視距) continue;
+    const s = 三D.ZENC / Z, sy = 投影(0, 三D.EYE - 0.333, Z)[1];
+    ctx.save(); ctx.globalAlpha = Math.max(0.15, 1 - Z/三D.視距);
+    ctx.translate(400, sy); ctx.scale(s, s); ctx.translate(-400, -240);
+    道具(ev.prop);
+    const who = 誰(ev); if (who) emoji(who, 400, 240 + Math.sin(t*2 + i)*5, 92);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function 遊戲中(){
+  const ev = evNo < SETTINGS.每場景事件 ? cur() : null;
+  畫3D();
+  if (met && ev) 對話框(說的話(ev));
+  else if (!ev) { ctx.fillStyle='rgba(16,13,36,.8)'; rr(250,60,300,40,10); ctx.fill(); 字('✨ 全部闖過了!走向出口 🚪', 400, 80, 17, '#ffd166'); }
+  if (是困難()){ ctx.fillStyle='rgba(212,42,60,.85)'; rr(16,330,150,30,8); ctx.fill(); 字('⚠️ 誘惑更像真的', 91, 345, 13, '#fff'); }
+  // 關鍵提示條
+  if (hintOn && met && ev){
+    const n = ev.r, text = `💡 跟第 ${n+1} 條規則有關:${scene().rules[n]}`;
+    ctx.font = `700 15px ${SANS}`; const lines = 換行(text, 740);
+    const h = lines.length*20 + 12;
+    ctx.fillStyle = 'rgba(255,214,102,.95)'; rr(20,366-h-4,760,h,8); ctx.fill();
+    lines.forEach((l,i) => 字(l, 34, 366-h-4+6+10+i*20, 15, '#3a2600', 'left'));
+  }
+  上方列();
+  // 下方面板
+  ctx.fillStyle = '#100d24'; ctx.fillRect(0,372,800,188);
+  ctx.fillStyle = '#1d1840'; rr(16,380,164,156,12); ctx.fill();
+  ctx.save(); rr(16,380,164,156,12); ctx.clip(); 劍士(98, 452, 1.08, mood); ctx.restore();
+  if (!met){
+    // 走路按鈕(按住才會走)
+    const limit = ev ? 事件Z(evNo) - 三D.ZENC : 出口Z() - 1.3;
+    const 步 = Math.max(0, Math.ceil(limit - 相機Z));
+    for (const [b, big, small, on] of [
+      [前進鈕, ev ? '⬆️ 按住往前走' : '🚪 按住走向出口', ev ? `前面有東西…還有 ${步} 步` : `還有 ${步} 步`, 按住 === 'fwd' || 按鍵.fwd],
+      [後退鈕, '⬇️ 後退', '↓ 或 S', 按住 === 'back' || 按鍵.back]]){
+      ctx.fillStyle = on ? '#3a2f7a' : '#262055'; rr(b.x,b.y,b.w,b.h,14); ctx.fill();
+      ctx.strokeStyle = on ? '#ffd166' : '#5a4fb0'; ctx.lineWidth = 2; ctx.stroke();
+      字(big, b.x+b.w/2, b.y+b.h/2-14, b.w > 300 ? 26 : 20, '#efe9ff');
+      字(small, b.x+b.w/2, b.y+b.h/2+22, 14, '#a79fc7', 'center', SANS, 500);
+    }
+  } else opts.forEach((o,i) => {
+    const b = 選項框[i], dead = tried[i];
+    ctx.fillStyle = dead ? '#1a1630' : '#262055'; rr(b.x,b.y,b.w,b.h,10); ctx.fill();
+    ctx.strokeStyle = dead ? '#3a1a2a' : '#5a4fb0'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = dead ? '#3a1a2a' : '#d42a3c'; rr(b.x+10,b.y+9,30,30,8); ctx.fill();
+    字(dead ? '✘' : String(i+1), b.x+25, b.y+25, 17, '#fff');
+    字(o.text, b.x+54, b.y+25, 19, dead ? '#5c5680' : '#efe9ff', 'left');
+  });
+  字(用過鍵盤 ? (met ? '按 1・2・3 選擇 ・ R 看規則 ・ H 用提示' : '按住 ↑ / W 往前走 ・ ↓ / S 後退 ・ R 看規則') : '👆 鍵盤沒反應?先點一下畫面,或直接用滑鼠按住按鈕', 400, 549, 12, '#8a83ad', 'center', SANS, 500);
+  if (showRules) 規則板(false);
+}
+function 規則板(isIntro){
+  const s = scene();
+  ctx.fillStyle = 'rgba(8,6,20,.82)'; ctx.fillRect(0,0,800,560);
+  ctx.fillStyle = '#f6efdc'; rr(110,60,580,isIntro ? 420 : 380,14); ctx.fill();
+  ctx.strokeStyle = '#8a1a28'; ctx.lineWidth = 3; ctx.strokeRect(124,74,552,(isIntro ? 420 : 380)-28);
+  字(`${s.icon}  ${s.name} 守則`, 400, 112, 28, '#5a0f18', 'center', SERIF, 900);
+  ctx.font = `700 19px ${SANS}`;
+  let y = 160;
+  s.rules.forEach((r,i) => {
+    字(`第${['一','二','三'][i]}條`, 150, y+12, 16, '#8a1a28', 'left');
+    換行(r, 440).forEach((l,k) => { 字(l, 220, y+12+k*28, 19, '#2a1a10', 'left'); });
+    y += 換行(r,440).length*28 + 22;
+  });
+  if (isIntro){
+    if (是困難()) 字('⚠️ 第二場:誘惑會更像真的,要看仔細!', 400, 410, 17, '#b0162c');
+    字(`❤️ × ${SETTINGS.生命}   💡 關鍵提示 × ${SETTINGS.關鍵提示次數}`, 400, 438, 16, '#5a4a3a', 'center', SANS, 500);
+    字('👆 點一下畫面(或按空白鍵)開始闖關', 400, 466, 17, '#2a1a10');
+  } else 字('點一下畫面回到遊戲', 400, 418, 16, '#5a4a3a', 'center', SANS, 500);
+}
+function 封面(){
+  const g = ctx.createRadialGradient(400,250,40,400,280,460); g.addColorStop(0,'#2a1f63'); g.addColorStop(1,'#0b0919'); ctx.fillStyle = g; ctx.fillRect(0,0,800,560);
+  for (const [e,x,y] of [['👻',110,170],['🎭',690,180],['🍬',140,400],['🏮',670,410]]){ ctx.globalAlpha=.5; emoji(e,x,y+Math.sin(t*1.5+x)*6,44); ctx.globalAlpha=1; }
+  字('詭王之女的試煉', 400, 64, 46, '#f6efdc', 'center', SERIF, 900);
+  字('記住規則,不要被詭異的誘惑騙走!', 400, 108, 18, '#c9bff0', 'center', SANS, 500);
+  紅劍(520, 210, 1, 0.12);
+  劍士(400, 268, 2, 'normal');
+  ctx.fillStyle='rgba(16,13,36,.85)'; rr(150,424,500,96,12); ctx.fill();
+  字('隨機抽 2 個場景・每場 6 個事件・先看規則再選擇', 400, 448, 15, '#efe9ff', 'center', SANS, 500);
+  字('選錯少一條命(每場 3 條),選對才能往下走', 400, 472, 15, '#efe9ff', 'center', SANS, 500);
+  字('👆 點一下畫面開始!', 400, 502, 19, '#ffd166');
+}
+function 抽籤(){
+  ctx.fillStyle = '#0d0b1f'; ctx.fillRect(0,0,800,560);
+  const done = performance.now() - drawStart > SETTINGS.抽籤動畫;
+  字(done ? '抽到了!這次的試煉場景是:' : '🎲 抽場景中…', 400, 110, 26, '#f6efdc', 'center', SERIF, 900);
+  const spin = Math.floor((performance.now() - drawStart) / 90) % 5;
+  SCENES.forEach((s,i) => {
+    const x = 28 + i*152, y = 180, pick = picks.indexOf(i);
+    const hi = done ? pick >= 0 : i === spin;
+    ctx.fillStyle = hi ? '#2b2457' : '#16132e'; rr(x,y,136,170,12); ctx.fill();
+    ctx.strokeStyle = hi ? '#ffd166' : '#2b2550'; ctx.lineWidth = hi ? 3 : 1; ctx.stroke();
+    ctx.globalAlpha = done && pick < 0 ? .35 : 1;
+    emoji(s.icon, x+68, y+62, 50);
+    ctx.font = `700 16px ${SANS}`; 換行(s.name, 120).forEach((l,k) => 字(l, x+68, y+118+k*22, 16, '#efe9ff'));
+    ctx.globalAlpha = 1;
+    if (done && pick >= 0){ ctx.fillStyle='#d42a3c'; rr(x+30,y-14,76,28,14); ctx.fill(); 字(`第${pick+1}場`, x+68, y, 15, '#fff'); }
+  });
+  if (done) 字('👆 點一下畫面,看第 1 場的規則', 400, 420, 18, '#ffd166');
+}
+function 過關(){
+  ctx.fillStyle = '#0d0b1f'; ctx.fillRect(0,0,800,560);
+  字(`${scene().icon} 第${sceneNo+1}場 闖過了!`, 400, 90, 36, '#5fd39a', 'center', SERIF, 900);
+  劍士(400, 250, 1.8, 'happy');
+  字(`下一場:${SCENES[picks[sceneNo+1]].icon} ${SCENES[picks[sceneNo+1]].name}`, 400, 420, 20, '#efe9ff');
+  字('命會補滿,但誘惑會更像真的喔!', 400, 452, 16, '#c9bff0', 'center', SANS, 500);
+  字('👆 點一下畫面繼續', 400, 496, 18, '#ffd166');
+}
+function 結束(win){
+  const g = ctx.createRadialGradient(400,240,30,400,280,460); g.addColorStop(0, win ? '#3a2a10' : '#2a1020'); g.addColorStop(1,'#0b0919'); ctx.fillStyle = g; ctx.fillRect(0,0,800,560);
+  字(win ? '👑 試煉完成!' : '被詭異騙走了…', 400, 80, 42, win ? '#ffd166' : '#ff8c99', 'center', SERIF, 900);
+  字(win ? '你守住了所有規則,是真正的詭王之女!' : '沒關係,記住規則再挑戰一次!', 400, 126, 18, '#efe9ff', 'center', SANS, 500);
+  if (win) 紅劍(510, 200, 0.9, 0.15);
+  劍士(400, 270, 1.8, win ? 'happy' : 'sad');
+  ctx.fillStyle = '#d42a3c'; rr(300,430,200,54,27); ctx.fill();
+  字('🔁 再玩一次', 400, 458, 20, '#fff');
+  字('點一下畫面 或 按空白鍵', 400, 506, 14, '#a79fc7', 'center', SANS, 500);
+}
+function 橫幅(){
+  if (!banner) return;
+  ctx.fillStyle = 'rgba(10,8,24,.8)'; rr(200,200,400,64,14); ctx.fill();
+  ctx.strokeStyle = banner.color; ctx.lineWidth = 2; ctx.stroke();
+  字(banner.text, 400, 233, 22, banner.color);
+}
+
+// ===== 主迴圈(只啟動一次) =====
+let 上一格 = 0;
+function loop(now){
+  const dt = Math.min(0.05, (now - (上一格 || now)) / 1000); 上一格 = now;
+  t = now / 1000;
+  if (banner && now > banner.until){ const f = banner.after; banner = null; f && f(); }
+  更新(dt);
+  if (state === 'title') 封面();
+  else if (state === 'draw') 抽籤();
+  else if (state === 'intro'){ 畫3D(); 規則板(true); }
+  else if (state === 'play'){ 遊戲中(); 橫幅(); }
+  else if (state === 'clear') 過關();
+  else if (state === 'win') 結束(true);
+  else if (state === 'lose') 結束(false);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+
+</body></html>

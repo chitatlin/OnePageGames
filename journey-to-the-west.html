@@ -1,0 +1,523 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>取經之路</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* 版面:標題 → 遊戲畫面 → 按鈕 → 提示,由上往下排 */
+:root{
+  color-scheme: light;
+  --bg:#17213a;      /* 夜空藍 */
+  --gold:#f2c14e;    /* 金箍棒的金 */
+  --red:#c8372d;     /* 袈裟紅 */
+  --text:#f4ecd8;
+  --muted:#a9b6cf;
+}
+body{
+  background:var(--bg); color:var(--text);
+  font-family: system-ui, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  padding-block:8px;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));
+  padding-right:max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap{max-width:800px;margin:0 auto;display:flex;flex-direction:column;gap:8px;align-items:center}
+h1{margin:0;font-size:26px;letter-spacing:.3em;color:var(--gold);text-shadow:0 2px 0 var(--red)}
+canvas{width:100%;max-width:800px;height:auto;display:block;border:3px solid var(--red);border-radius:8px;touch-action:none;outline:none;background:#000}
+canvas:focus-visible{border-color:var(--gold)}
+button{font:inherit;font-size:18px;padding:8px 24px;border-radius:999px;border:2px solid var(--gold);background:var(--red);color:#fff;cursor:pointer}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.tip{color:var(--muted);font-size:13px;text-align:center;margin:0}
+</style>
+
+<div class="wrap">
+  <h1>取經之路</h1>
+  <canvas id="cv" width="800" height="560" tabindex="0"></canvas>
+  <button id="again" hidden>🔁 再玩一次</button>
+  <p class="tip">WASD 走路 · 滑鼠點一下 = 金箍棒往那裡戳 · 打完妖怪、帶師父走進出口!</p>
+</div>
+
+<script>
+// ============ 遊戲設定(數字都在這裡改) ============
+const SETTINGS = {
+  命數: 5,              // 一開始幾條命
+  最多命: 9,            // 吃仙桃最多到幾條
+  悟空速度: 3.2,
+  妖怪速度: [1.5, 1.7, 1.9],   // 每關妖怪速度(比悟空慢一點)
+  扛人速度: 1.2,               // 妖怪扛著唐僧時跑多快
+  妖怪數量: [3, 5, 7],         // 每關幾隻妖怪
+  出現間隔秒: 3,               // 每幾秒跑進來一隻
+  金光秒數: 8,                 // 每關開始變身金光幾秒
+  金光距離: 120,               // 金光時妖怪不敢靠近唐僧多近
+  棍子長度: 120,               // 金箍棒伸多長
+  棍子粗細: 24,                // 棍子打得到的寬度
+  冷卻: 18,                    // 兩次攻擊之間要等幾格
+  跟隨距離: 40,                // 唐僧跟在悟空後面多遠
+  抓人距離: 26,                // 妖怪多近就抓走唐僧
+  出口: { x: 752, y: 280 },
+};
+
+// 三個關卡
+const 關卡 = [
+  { 名字: '山路',   圖示: '🌳', 妖怪: '🐺', 妖怪名: '狼妖',   地: '#79b356', 地2: '#62994a', 路: '#d4b77a' },
+  { 名字: '盤絲洞', 圖示: '🕸️', 妖怪: '🕷️', 妖怪名: '蜘蛛精', 地: '#4a3a5f', 地2: '#3a2d4c', 路: '#6c5b80' },
+  { 名字: '火焰山', 圖示: '🔥', 妖怪: '🔥', 妖怪名: '火焰怪', 地: '#d06a33', 地2: '#b2511f', 路: '#eaa65c' },
+];
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const W = 800, H = 560;
+const 再玩按鈕 = document.getElementById('again');
+const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+const 字 = 'system-ui,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif';
+
+// ============ 遊戲狀態 ============
+let state = 'start';      // start / banner / playing / win / lose
+let 關 = 0, 命 = SETTINGS.命數, 打倒總數 = 0;
+let 悟空, 唐僧, 妖怪 = [], 已出現 = 0, 已處理 = 0, 出現計時 = 0;
+let 金光 = 0, 仙桃 = null, 棍子 = null, 冷卻 = 0, 橫幅 = 0, 移動目標 = null, 特效 = [];
+let 用過鍵盤 = false;
+const keys = {};
+
+// 每關的背景裝飾(固定亂數,每次都一樣)
+function 種子亂數(s) { return () => { s = (s * 9301 + 49297) % 233280; return s / 233280; }; }
+const 裝飾 = 關卡.map((_, i) => {
+  const r = 種子亂數(i * 77 + 13), arr = [];
+  for (let k = 0; k < 26; k++) {
+    let y = 20 + r() * (H - 40);
+    if (y > 235 && y < 325) y += 120;  // 不擋在路中間
+    arr.push({ x: 20 + r() * (W - 80), y: y % H, s: 0.6 + r() * 0.8 });
+  }
+  return arr;
+});
+
+// ============ 開始 / 重來 ============
+function 重新開始() {
+  關 = 0; 命 = SETTINGS.命數; 打倒總數 = 0;
+  開始關卡(0);
+}
+function 開始關卡(n) {
+  關 = n;
+  悟空 = { x: 70, y: 280, 面向: 1 };
+  唐僧 = { x: 32, y: 280, 被抓: null };
+  妖怪 = []; 已出現 = 0; 已處理 = 0; 出現計時 = 60;
+  金光 = 0; 棍子 = null; 冷卻 = 0; 移動目標 = null; 特效 = [];
+  仙桃 = { x: 260 + Math.random() * 380, y: 70 + Math.random() * 420 };
+  橫幅 = 110;              // 先秀「第 N 關」
+  state = 'banner';
+  再玩按鈕.hidden = true;
+}
+
+function 距離(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function 走向(物, 目標, 速) {
+  const d = 距離(物, 目標); if (d < 0.01) return;
+  const s = Math.min(速, d);
+  物.x += (目標.x - 物.x) / d * s; 物.y += (目標.y - 物.y) / d * s;
+}
+function 加特效(x, y, 文字, 顏色) { 特效.push({ x, y, 文字, 顏色: 顏色 || '#fff', t: 60 }); }
+
+// 妖怪從上、下、右邊跑進來
+function 生妖怪() {
+  const 邊 = Math.floor(Math.random() * 3);
+  let x, y;
+  if (邊 === 0) { x = 200 + Math.random() * 500; y = -24; }
+  else if (邊 === 1) { x = 200 + Math.random() * 500; y = H + 24; }
+  else { x = W + 24; y = Math.random() < 0.5 ? 60 + Math.random() * 120 : 380 + Math.random() * 120; }
+  妖怪.push({ x, y, 扛: false, 目標: null, 晃: Math.random() * 6 });
+  已出現++;
+}
+
+// 被抓時,妖怪往最近的邊邊跑
+function 最近出口點(x, y) {
+  const 選 = [
+    { d: x, p: { x: -60, y } }, { d: W - x, p: { x: W + 60, y } },
+    { d: y, p: { x, y: -60 } }, { d: H - y, p: { x, y: H + 60 } },
+  ];
+  選.sort((a, b) => a.d - b.d);
+  return 選[0].p;
+}
+
+function 攻擊(mx, my) {
+  if (state !== 'playing' || 冷卻 > 0) return;
+  棍子 = { t: 0, 角: Math.atan2(my - 悟空.y, mx - 悟空.x) };
+  冷卻 = SETTINGS.冷卻;
+  悟空.面向 = mx < 悟空.x ? -1 : 1;
+  嗶(520, 0.06);
+}
+
+// ============ 每一格更新 ============
+function update(dt) {
+  特效.forEach(f => { f.t -= dt; f.y -= 0.6 * dt; });
+  特效 = 特效.filter(f => f.t > 0);
+  if (state === 'banner') {
+    橫幅 -= dt;
+    if (橫幅 <= 0) { state = 'playing'; 金光 = SETTINGS.金光秒數 * 60; 加特效(悟空.x, 悟空.y - 40, '變身!金光護體 ✨', '#ffe27a'); }
+    return;
+  }
+  if (state !== 'playing') return;
+
+  // --- 悟空移動 ---
+  let dx = (keys.d || keys.ArrowRight ? 1 : 0) - (keys.a || keys.ArrowLeft ? 1 : 0);
+  let dy = (keys.s || keys.ArrowDown ? 1 : 0) - (keys.w || keys.ArrowUp ? 1 : 0);
+  if (dx || dy) {
+    const l = Math.hypot(dx, dy);
+    悟空.x += dx / l * SETTINGS.悟空速度 * dt; 悟空.y += dy / l * SETTINGS.悟空速度 * dt;
+    if (dx) 悟空.面向 = dx;
+    移動目標 = null;
+  } else if (移動目標) {          // 滑鼠玩法:走到點的地方
+    if (移動目標.x !== 悟空.x) 悟空.面向 = 移動目標.x < 悟空.x ? -1 : 1;
+    走向(悟空, 移動目標, SETTINGS.悟空速度 * dt);
+    if (距離(悟空, 移動目標) < 3) 移動目標 = null;
+  }
+  悟空.x = Math.max(20, Math.min(W - 20, 悟空.x));
+  悟空.y = Math.max(36, Math.min(H - 26, 悟空.y));
+
+  // --- 唐僧跟在後面 ---
+  if (!唐僧.被抓) {
+    const d = 距離(唐僧, 悟空);
+    if (d > SETTINGS.跟隨距離) 走向(唐僧, 悟空, Math.min(d - SETTINGS.跟隨距離, SETTINGS.悟空速度 * dt));
+  }
+
+  if (金光 > 0) 金光 -= dt;
+  if (冷卻 > 0) 冷卻 -= dt;
+
+  // --- 妖怪出現 ---
+  const 總數 = SETTINGS.妖怪數量[關];
+  if (已出現 < 總數) {
+    出現計時 -= dt;
+    if (出現計時 <= 0) { 生妖怪(); 出現計時 = SETTINGS.出現間隔秒 * 60; }
+  }
+
+  // --- 妖怪行動 ---
+  const 速 = SETTINGS.妖怪速度[關];
+  for (let i = 妖怪.length - 1; i >= 0; i--) {
+    const e = 妖怪[i];
+    e.晃 += 0.15 * dt;
+    if (e.扛) {
+      走向(e, e.目標, SETTINGS.扛人速度 * dt);
+      唐僧.x = e.x; 唐僧.y = e.y - 22;
+      if (e.x < -40 || e.x > W + 40 || e.y < -40 || e.y > H + 40) {
+        // 被帶出畫面:少一條命,師父回到悟空身邊
+        妖怪.splice(i, 1); 已處理++;
+        命--; 唐僧.被抓 = null;
+        唐僧.x = Math.max(20, 悟空.x - 30); 唐僧.y = 悟空.y;
+        加特效(悟空.x, 悟空.y - 50, '師父被帶走了… -1 ❤️', '#ffb3b3');
+        嗶(180, 0.25);
+        if (命 <= 0) { state = 'lose'; 再玩按鈕.hidden = false; return; }
+      }
+      continue;
+    }
+    const d = 距離(e, 唐僧);
+    if (金光 > 0 && d < SETTINGS.金光距離) {
+      // 金光太亮,妖怪不敢靠近
+      const 離開 = { x: e.x + (e.x - 唐僧.x), y: e.y + (e.y - 唐僧.y) };
+      走向(e, 離開, 速 * dt);
+    } else {
+      走向(e, 唐僧, 速 * dt);
+    }
+    // 金光結束後碰到唐僧 → 扛走
+    if (金光 <= 0 && !唐僧.被抓 && d < SETTINGS.抓人距離) {
+      e.扛 = true; e.目標 = 最近出口點(e.x, e.y); 唐僧.被抓 = e;
+      加特效(e.x, e.y - 50, '師父被抓走了!快追!', '#ffd0d0');
+      嗶(300, 0.15);
+    }
+  }
+
+  // --- 金箍棒 ---
+  if (棍子) {
+    棍子.t += dt;
+    const 長 = 棍子長度比例() * SETTINGS.棍子長度;
+    if (長 > 20) {
+      const ux = Math.cos(棍子.角), uy = Math.sin(棍子.角);
+      for (let i = 妖怪.length - 1; i >= 0; i--) {
+        const e = 妖怪[i];
+        const px = e.x - 悟空.x, py = (e.扛 ? e.y : e.y) - 悟空.y;
+        const 沿 = px * ux + py * uy;
+        const 側 = Math.abs(px * uy - py * ux);
+        if (沿 > -10 && 沿 < 長 + 14 && 側 < SETTINGS.棍子粗細) {
+          // 打倒!一下就倒
+          if (e.扛) { 唐僧.被抓 = null; 唐僧.x = e.x; 唐僧.y = e.y; 加特效(e.x, e.y - 30, '救回師父!🙏', '#bff5c2'); }
+          妖怪.splice(i, 1); 已處理++; 打倒總數++;
+          加特效(e.x, e.y, '砰!', '#ffe27a');
+          嗶(760, 0.08);
+        }
+      }
+    }
+    if (棍子.t >= 14) 棍子 = null;
+  }
+
+  // 確保唐僧沒被扛時留在畫面裡
+  if (!唐僧.被抓) {
+    唐僧.x = Math.max(16, Math.min(W - 16, 唐僧.x));
+    唐僧.y = Math.max(30, Math.min(H - 20, 唐僧.y));
+  }
+
+  // --- 仙桃 ---
+  if (仙桃 && 距離(悟空, 仙桃) < 30) {
+    命 = Math.min(SETTINGS.最多命, 命 + 1);
+    加特效(仙桃.x, 仙桃.y, '+1 ❤️', '#ffc2d6');
+    仙桃 = null; 嗶(880, 0.1);
+  }
+
+  // --- 出口 ---
+  if (出口開了() && !唐僧.被抓 && 距離(悟空, SETTINGS.出口) < 42 && 距離(唐僧, SETTINGS.出口) < 80) {
+    if (關 < 關卡.length - 1) 開始關卡(關 + 1);
+    else { state = 'win'; 再玩按鈕.hidden = false; }
+  }
+}
+function 棍子長度比例() {
+  if (!棍子) return 0;
+  return 棍子.t < 6 ? 棍子.t / 6 : Math.max(0, 1 - (棍子.t - 6) / 8);
+}
+function 出口開了() { return 已出現 === SETTINGS.妖怪數量[關] && 妖怪.length === 0; }
+
+// ============ 畫圖 ============
+function 畫背景() {
+  const L = 關卡[關];
+  ctx.fillStyle = L.地; ctx.fillRect(0, 0, W, H);
+  // 格子紋路
+  ctx.fillStyle = L.地2;
+  for (let y = 0; y < H; y += 40) for (let x = (y / 40 % 2) * 40; x < W; x += 80) ctx.fillRect(x, y, 40, 40);
+  ctx.globalAlpha = 0.25; ctx.fillStyle = L.地; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+  // 往西方的路
+  ctx.fillStyle = L.路; ctx.globalAlpha = 0.55;
+  ctx.beginPath(); ctx.moveTo(0, 245); ctx.bezierCurveTo(250, 200, 500, 360, W, 250);
+  ctx.lineTo(W, 310); ctx.bezierCurveTo(500, 420, 250, 260, 0, 315); ctx.fill(); ctx.globalAlpha = 1;
+  // 裝飾
+  裝飾[關].forEach((d, i) => {
+    if (關 === 0) {        // 山路:樹和石頭
+      if (i % 3) { ctx.fillStyle = '#3f7d34'; ctx.beginPath(); ctx.arc(d.x, d.y, 16 * d.s, 0, 7); ctx.fill();
+        ctx.fillStyle = '#4f9440'; ctx.beginPath(); ctx.arc(d.x - 4 * d.s, d.y - 5 * d.s, 9 * d.s, 0, 7); ctx.fill(); }
+      else { ctx.fillStyle = '#9d9a8c'; ctx.beginPath(); ctx.ellipse(d.x, d.y, 10 * d.s, 7 * d.s, 0, 0, 7); ctx.fill(); }
+    } else if (關 === 1) { // 盤絲洞:蜘蛛網
+      ctx.strokeStyle = 'rgba(230,225,245,.35)'; ctx.lineWidth = 1;
+      const r = 26 * d.s;
+      for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(d.x + Math.cos(a) * r, d.y + Math.sin(a) * r); ctx.stroke(); }
+      for (let rr = r / 3; rr <= r; rr += r / 3) { ctx.beginPath(); for (let k = 0; k <= 6; k++) { const a = k * Math.PI / 3; ctx[k ? 'lineTo' : 'moveTo'](d.x + Math.cos(a) * rr, d.y + Math.sin(a) * rr); } ctx.stroke(); }
+    } else {               // 火焰山:岩漿裂縫
+      ctx.strokeStyle = '#ffd25a'; ctx.lineWidth = 3 * d.s; ctx.globalAlpha = 0.7;
+      ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(d.x + 14 * d.s, d.y + 8 * d.s); ctx.lineTo(d.x + 8 * d.s, d.y + 22 * d.s); ctx.stroke(); ctx.globalAlpha = 1;
+    }
+  });
+}
+
+function 畫出口() {
+  const { x, y } = SETTINGS.出口, 開 = 出口開了();
+  if (開) { ctx.fillStyle = 'rgba(255,226,122,.35)'; ctx.beginPath(); ctx.arc(x, y, 52 + Math.sin(Date.now() / 200) * 4, 0, 7); ctx.fill(); }
+  // 紅色山門
+  ctx.fillStyle = '#b8291f'; ctx.fillRect(x - 30, y - 34, 8, 64); ctx.fillRect(x + 22, y - 34, 8, 64);
+  ctx.fillStyle = '#2b1a12'; ctx.fillRect(x - 40, y - 46, 80, 10);
+  ctx.fillStyle = '#b8291f'; ctx.fillRect(x - 34, y - 30, 68, 6);
+  ctx.fillStyle = 開 ? 'rgba(255,240,180,.85)' : 'rgba(40,20,20,.75)'; ctx.fillRect(x - 22, y - 24, 44, 54);
+  ctx.fillStyle = '#f2c14e'; ctx.font = 'bold 14px ' + 字; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('西', x, y - 40);
+  ctx.font = '24px ' + EMOJI; ctx.fillText(開 ? '✨' : '🔒', x, y + 4);
+}
+
+// 照小朋友的設計畫的小悟空:金色刺刺頭、金眼睛、白袍紅邊
+function 畫悟空(x, y, 面向) {
+  ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(x, y + 24, 16, 5, 0, 0, 7); ctx.fill();
+  // 袍子(淡黃外袍 + 白色中間 + 紅邊)
+  ctx.fillStyle = '#fbf0c4'; ctx.strokeStyle = '#d22a20'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x - 11, y - 4); ctx.lineTo(x + 11, y - 4); ctx.lineTo(x + 17, y + 23); ctx.lineTo(x - 17, y + 23); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(x - 5, y - 3, 10, 25);
+  ctx.strokeStyle = '#d22a20'; ctx.beginPath(); ctx.moveTo(x - 5, y + 22); ctx.lineTo(x - 5, y + 2); ctx.moveTo(x + 5, y + 22); ctx.lineTo(x + 5, y + 2); ctx.moveTo(x - 10, y + 2); ctx.lineTo(x + 10, y + 2); ctx.stroke();
+  // 臉
+  ctx.fillStyle = '#fde6dc'; ctx.beginPath(); ctx.arc(x, y - 17, 13, 0, 7); ctx.fill();
+  // 金色刺刺頭髮
+  ctx.fillStyle = '#f2b81c';
+  ctx.beginPath(); ctx.arc(x, y - 20, 14, Math.PI, 0); ctx.fill();
+  ctx.beginPath();
+  const 尖 = [[-15, -16, -20, -30], [-9, -30, -6, -40], [-2, -32, 4, -42], [6, -31, 14, -38], [12, -26, 20, -24]];
+  尖.forEach(([ax, ay, bx, by]) => { ctx.moveTo(x + ax, y + ay); ctx.lineTo(x + bx, y + by); ctx.lineTo(x + ax + 7, y + ay + 3); });
+  ctx.fill();
+  ctx.fillRect(x - 14, y - 22, 4, 9); ctx.fillRect(x + 10, y - 22, 4, 9);   // 鬢角
+  ctx.fillStyle = '#f7cc45'; ctx.beginPath(); ctx.ellipse(x - 4, y - 25, 9, 4, -0.3, 0, 7); ctx.fill(); // 瀏海
+  // 金色大眼睛
+  const ex = 面向 * 1;
+  [[-5, -15], [5, -15]].forEach(([ox, oy]) => {
+    ctx.fillStyle = '#d99a00'; ctx.beginPath(); ctx.ellipse(x + ox + ex, y + oy, 3.2, 4, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#7a4d00'; ctx.beginPath(); ctx.arc(x + ox + ex, y + oy + 1, 1.6, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + ox + ex - 1, y + oy - 1.5, 1, 0, 7); ctx.fill();
+  });
+  // 吐舌頭
+  ctx.fillStyle = '#f08aa0'; ctx.beginPath(); ctx.arc(x + ex, y - 8, 2, 0, Math.PI); ctx.fill();
+}
+
+function 畫金箍棒() {
+  const 比 = 棍子長度比例(); if (比 <= 0) return;
+  const 長 = 18 + 比 * SETTINGS.棍子長度;
+  const ux = Math.cos(棍子.角), uy = Math.sin(棍子.角);
+  const sx = 悟空.x + ux * 8, sy = 悟空.y + uy * 8;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#a3201a'; ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + ux * 長, sy + uy * 長); ctx.stroke();
+  ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 9;   // 兩端金箍
+  ctx.beginPath(); ctx.moveTo(sx + ux * (長 - 10), sy + uy * (長 - 10)); ctx.lineTo(sx + ux * 長, sy + uy * 長); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + ux * 8, sy + uy * 8); ctx.stroke();
+  ctx.lineCap = 'butt';
+}
+
+function 畫字(文字, x, y, 大小, 顏色, 粗) {
+  ctx.font = (粗 ? 'bold ' : '') + 大小 + 'px ' + 字;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.strokeText(文字, x, y);
+  ctx.fillStyle = 顏色; ctx.fillText(文字, x, y);
+}
+function 畫emoji(e, x, y, 大小) {
+  ctx.font = 大小 + 'px ' + EMOJI; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(e, x, y);
+}
+
+function draw() {
+  if (state === 'start') { 畫開始畫面(); return; }
+  畫背景();
+  畫出口();
+  if (仙桃) 畫emoji('🍑', 仙桃.x, 仙桃.y + Math.sin(Date.now() / 300) * 3, 30);
+
+  // 金光
+  if (金光 > 0 && state === 'playing') {
+    const a = 0.25 + Math.sin(Date.now() / 120) * 0.08;
+    ctx.fillStyle = `rgba(255,220,90,${a})`;
+    ctx.beginPath(); ctx.arc(唐僧.x, 唐僧.y, SETTINGS.金光距離 * 0.55, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(悟空.x, 悟空.y - 6, 34, 0, 7); ctx.fill();
+  }
+
+  // 唐僧(沒被抓時)
+  if (!唐僧.被抓) 畫emoji('🧘', 唐僧.x, 唐僧.y, 30);
+
+  // 妖怪
+  const L = 關卡[關];
+  妖怪.forEach(e => {
+    const 晃 = Math.sin(e.晃) * 2;
+    畫emoji(L.妖怪, e.x, e.y + 晃, 34);
+    if (關 === 2) { // 火焰怪的眼睛
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(e.x - 5, e.y + 4 + 晃, 3.5, 0, 7); ctx.arc(e.x + 5, e.y + 4 + 晃, 3.5, 0, 7); ctx.fill();
+      ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(e.x - 5, e.y + 5 + 晃, 1.7, 0, 7); ctx.arc(e.x + 5, e.y + 5 + 晃, 1.7, 0, 7); ctx.fill();
+    }
+    if (e.扛) { 畫emoji('🧘', e.x, e.y - 24 + 晃, 26); 畫字('救命!', e.x, e.y - 48, 14, '#fff', true); }
+  });
+
+  畫金箍棒();
+  畫悟空(悟空.x, 悟空.y, 悟空.面向);
+
+  特效.forEach(f => { ctx.globalAlpha = Math.min(1, f.t / 20); 畫字(f.文字, f.x, f.y, 18, f.顏色, true); ctx.globalAlpha = 1; });
+
+  // --- 上方資訊列 ---
+  ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(0, 0, W, 32);
+  ctx.font = '18px ' + EMOJI; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText('❤️'.repeat(Math.max(0, 命)), 10, 17);
+  畫字(`第 ${關 + 1} 關 ${L.名字} ${L.圖示}`, W / 2, 17, 18, '#f2c14e', true);
+  const 剩 = SETTINGS.妖怪數量[關] - 已處理;
+  畫字(出口開了() ? '出口打開了!帶師父過去 ➡️' : `${L.妖怪} 還有 ${剩} 隻`, W - 120, 17, 16, '#fff', true);
+  if (金光 > 0 && state === 'playing') 畫字(`✨ 金光 ${Math.ceil(金光 / 60)} 秒`, W / 2, 50, 16, '#ffe27a', true);
+
+  // --- 下方常駐提示 ---
+  ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(0, H - 28, W, 28);
+  畫字(用過鍵盤 ? 'WASD 走路 · 點滑鼠 = 金箍棒往那裡戳' : '👆 鍵盤沒反應?先點一下畫面,或直接用滑鼠玩(點哪裡就走過去+戳)', W / 2, H - 14, 14, '#fff');
+
+  // --- 各種大字畫面 ---
+  if (state === 'banner') {
+    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, H / 2 - 70, W, 140);
+    畫字(`第 ${關 + 1} 關:${L.名字} ${L.圖示}`, W / 2, H / 2 - 22, 40, '#f2c14e', true);
+    畫字(`${L.妖怪} ${L.妖怪名} × ${SETTINGS.妖怪數量[關]}  ·  打完牠們出口才會打開`, W / 2, H / 2 + 28, 20, '#fff');
+  }
+  if (state === 'win' || state === 'lose') {
+    ctx.fillStyle = 'rgba(10,14,30,.78)'; ctx.fillRect(0, 0, W, H);
+    if (state === 'win') {
+      畫emoji('📜', W / 2, 150, 70);
+      畫字('抵達西天!取得真經!', W / 2, 240, 42, '#f2c14e', true);
+      畫字(`悟空一共打倒了 ${打倒總數} 隻妖怪,師父平安到達 🙏`, W / 2, 295, 20, '#fff');
+    } else {
+      畫emoji('😢', W / 2, 150, 70);
+      畫字('師父被抓走太多次了…', W / 2, 240, 40, '#ffb3b3', true);
+      畫字(`走到第 ${關 + 1} 關,打倒了 ${打倒總數} 隻妖怪,再試一次!`, W / 2, 295, 20, '#fff');
+    }
+    畫字('👆 點畫面或按空白鍵,再玩一次', W / 2, 380, 22, '#ffe27a', true);
+  }
+}
+
+function 畫開始畫面() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#24345a'); g.addColorStop(1, '#5a3a5a');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // 雲
+  ctx.fillStyle = 'rgba(255,255,255,.12)';
+  [[120, 120], [660, 90], [700, 430], [90, 450]].forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 34, 0, 7); ctx.arc(x + 34, y + 6, 26, 0, 7); ctx.arc(x - 30, y + 8, 22, 0, 7); ctx.fill(); });
+  畫字('取經之路', W / 2, 78, 56, '#f2c14e', true);
+  畫字('悟空一路打敗妖怪、保護唐僧走到西天!', W / 2, 128, 20, '#fff');
+  ctx.save(); ctx.translate(W / 2 - 40, 210); ctx.scale(2, 2); 畫悟空(0, 0, 1); ctx.restore();
+  畫emoji('🧘', W / 2 + 60, 225, 50);
+  const 說明 = [
+    'WASD 走路,滑鼠點一下:金箍棒往那裡戳 📏',
+    '妖怪碰到唐僧會扛走他 → 快追上去打,就能救回來!',
+    '被帶出畫面就少一條命 ❤️(共 5 條),🍑 仙桃 +1 命',
+    '每關開始變身金光 ✨ 8 秒,妖怪不敢靠近師父',
+    '打倒全部妖怪 → 出口打開 → 帶師父走進去過關',
+    '🌳 山路 → 🕸️ 盤絲洞 → 🔥 火焰山',
+  ];
+  說明.forEach((s, i) => 畫字(s, W / 2, 300 + i * 30, 17, '#fff'));
+  畫字('👆 點一下畫面,或按空白鍵開始!', W / 2, 500, 24, '#ffe27a', true);
+}
+
+// ============ 音效(程式產生,不用檔案) ============
+let 音 = null;
+function 嗶(頻率, 長) {
+  try {
+    if (!音) 音 = new (window.AudioContext || window.webkitAudioContext)();
+    const o = 音.createOscillator(), g = 音.createGain();
+    o.frequency.value = 頻率; o.type = 'square';
+    g.gain.setValueAtTime(0.05, 音.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, 音.currentTime + 長);
+    o.connect(g); g.connect(音.destination); o.start(); o.stop(音.currentTime + 長);
+  } catch (e) {}
+}
+
+// ============ 鍵盤和滑鼠 ============
+function 取得焦點() { try { window.focus(); cv.focus(); } catch (e) {} }
+// 用 e.code(實體按鍵位置)判斷,中文輸入法、Caps Lock、Shift 都不影響
+function 鍵名(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c === 'Space') return ' ';
+  if (c.indexOf('Arrow') === 0) return c;
+  const k = e.key || '';
+  return k.length === 1 ? k.toLowerCase() : k;
+}
+const 遊戲鍵 = ['w', 'a', 's', 'd', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '];
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e);
+  if (遊戲鍵.indexOf(k) < 0) return;
+  e.preventDefault(); 用過鍵盤 = true;
+  keys[k] = true;
+  if (k === ' ' && (state === 'start' || state === 'win' || state === 'lose')) 重新開始();
+});
+window.addEventListener('keyup', e => { keys[鍵名(e)] = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+function 畫面座標(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
+}
+cv.addEventListener('pointerdown', e => {
+  取得焦點();
+  if (state === 'start' || state === 'win' || state === 'lose') { 重新開始(); return; }
+  if (state !== 'playing') return;
+  const p = 畫面座標(e);
+  攻擊(p.x, p.y);
+  if (!用過鍵盤) 移動目標 = { x: p.x, y: p.y };   // 滑鼠備援:點哪裡走到哪裡
+});
+cv.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('pointerdown', 取得焦點);
+再玩按鈕.addEventListener('click', () => { 重新開始(); 取得焦點(); });
+取得焦點();
+
+// ============ 主迴圈(只啟動一次) ============
+let 上一格 = 0;
+function loop(t) {
+  const dt = 上一格 ? Math.min(3, (t - 上一格) / (1000 / 60)) : 1;
+  上一格 = t;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+/*START*/requestAnimationFrame(loop);
+</script>
+
+</body></html>

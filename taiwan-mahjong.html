@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>台灣十六張麻將</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 熱鬧的巷口麻將間，輕鬆但手感要準
+   IDEA: 一張真的麻將桌：木框、綠絨布、象牙色牌
+   PICTURE: 牌桌本身就是畫面，四家、牌河、中央資訊盒
+   COLOUR and TYPE: 絨布綠 #1b5e45、木色 #5a3420、象牙 #f7f1df、朱紅 #d63a2f、金 #f2c14e；Noto Serif TC 做牌面與標題，Noto Sans TC 做介面
+   LAYOUT: 對家在上、上下家在兩側、牌河圍著資訊盒，自己的手牌最大在底部 */
+:root{color-scheme:dark;--bg:#24160f;--ink:#f4efe2;--gold:#f2c14e;--red:#d63a2f;--iv:#f7f1df;
+  --w:clamp(18px,calc((min(100vw,1060px) - 70px)/17.8),50px);--sw:calc(var(--w)*.56);--dw:calc(var(--w)*.62)}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(ellipse at 50% 0%,#3a2418,var(--bg) 70%);color:var(--ink);font:16px/1.5 'Noto Sans TC',system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+.wrap{max-width:1060px;margin:0 auto;padding:10px}
+header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 2px 10px}
+h1{font:900 clamp(22px,3.4vw,34px)/1.05 'Noto Serif TC',serif;margin:0 auto 0 0;color:var(--gold);letter-spacing:.04em}
+.btn{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:rgba(0,0,0,.28);color:var(--ink);font:inherit;font-size:15px;cursor:pointer}
+.btn:hover{background:rgba(255,255,255,.1)}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.rim{padding:12px;border-radius:30px;background:repeating-linear-gradient(97deg,#6b3d22 0 7px,#5a321c 7px 11px,#734327 11px 19px,#5e351f 19px 23px);
+  box-shadow:inset 0 2px 0 rgba(255,220,170,.25),inset 0 -3px 0 rgba(0,0,0,.4),0 18px 40px rgba(0,0,0,.6)}
+.table{display:grid;grid-template-columns:minmax(64px,132px) minmax(0,1fr) minmax(64px,132px);grid-template-areas:"top top top" "left center right" "me me me";gap:8px;padding:12px;border-radius:20px;
+  background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .22 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),radial-gradient(ellipse at 50% 42%,#2a8462,#175540 66%,#0e3a2b);
+  box-shadow:inset 0 0 0 2px rgba(0,0,0,.35),inset 0 6px 18px rgba(0,0,0,.45),inset 0 0 70px rgba(0,0,0,.4)}
+#p2{grid-area:top}#p3{grid-area:left}#p1{grid-area:right}#center{grid-area:center}#p0{grid-area:me}
+.opp{position:relative;padding:6px;border-radius:14px;background:rgba(0,0,0,.16);display:flex;flex-direction:column;gap:5px;align-items:center;transition:box-shadow .2s}
+.on{box-shadow:0 0 0 2px var(--gold),0 0 20px rgba(242,193,78,.4)}
+.row{display:flex;flex-wrap:wrap;gap:2px;justify-content:center}
+.row:empty{display:none}
+.tag{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;font-size:14px}
+.tag b{font-size:15px}
+.wind{font:900 14px/1 'Noto Serif TC',serif;background:var(--iv);color:#1b2433;border-radius:6px;padding:4px 5px}
+.zh{font-style:normal;font-size:12px;background:var(--red);color:#fff;border-radius:6px;padding:2px 6px}
+.sc{font-variant-numeric:tabular-nums;color:var(--gold);white-space:nowrap}
+.tile{display:inline-block;position:relative;flex:none;width:var(--w);height:calc(var(--w)*1.36);border:0;padding:0;font:inherit;
+  background:linear-gradient(#fffdf5,#eee4c8);border-radius:calc(var(--w)*.13);
+  box-shadow:inset 0 -1px 0 #d6c9a2,inset 1px 1px 0 #fff,0 calc(var(--w)*.05) 0 #e4d9b9,0 calc(var(--w)*.09) 0 #fbf8ef,0 calc(var(--w)*.15) 0 #1f7a52,0 calc(var(--w)*.15 + 3px) 6px rgba(0,0,0,.45);margin-bottom:calc(var(--w)*.17)}
+.tile svg{width:100%;height:100%;display:block}
+.tile.s{--w:var(--sw)}.tile.d{--w:var(--dw)}.tile.m{--w:calc(var(--sw)*1.2)}
+.tile.back{background:linear-gradient(160deg,#3fb27f,#1d6e49);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 calc(var(--w)*.1) 0 #fbf8ef,0 calc(var(--w)*.15) 0 #d8ccaa,0 calc(var(--w)*.15 + 3px) 6px rgba(0,0,0,.45)}
+.hand .tile{box-shadow:inset 0 -1px 0 #d6c9a2,inset 1px 1px 0 #fff,0 calc(var(--w)*.06) 0 #e4d9b9,0 calc(var(--w)*.12) 0 #fbf8ef,0 calc(var(--w)*.22) 0 #1f7a52,0 calc(var(--w)*.22 + 4px) 8px rgba(0,0,0,.5);margin-bottom:calc(var(--w)*.24)}
+.hand .tile.fresh{animation:drop .32s cubic-bezier(.2,.8,.3,1)}
+@keyframes drop{from{transform:translateY(-34px);opacity:0}}
+.stand{display:inline-block;flex:none;width:var(--sw);height:calc(var(--sw)*1.32);border-radius:3px;background:linear-gradient(#fbf8ef 0 16%,#d9ceac 16% 19%,#2f9c6c 19%,#1c6a46);box-shadow:0 2px 3px rgba(0,0,0,.45)}
+.col{flex-direction:column;align-items:center;flex-wrap:nowrap}
+.edge{display:block;flex:none;width:calc(var(--sw)*1.4);height:calc(var(--sw)*.6);border-radius:2px;box-shadow:0 2px 3px rgba(0,0,0,.45)}
+.el{background:linear-gradient(90deg,#f3ecd6 0 58%,#d6c9a2 58% 63%,#2a8f62 63%)}
+.er{background:linear-gradient(270deg,#f3ecd6 0 58%,#d6c9a2 58% 63%,#2a8f62 63%)}
+.center{container-type:inline-size}
+.board{--ws:clamp(7px,calc(100cqi/21),21px);display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto 1fr auto;grid-template-areas:"wt wt wt" "wl inner wr" "wb wb wb";gap:6px;width:100%;
+  transform:perspective(1100px) rotateX(13deg);transform-origin:50% 70%}
+.wall{display:flex;justify-content:center;align-items:center}
+.wt{grid-area:wt}.wb{grid-area:wb}.wl{grid-area:wl;flex-direction:column}.wr{grid-area:wr;flex-direction:column}
+.st{display:block;flex:none;width:var(--ws);height:calc(var(--ws)*1.3);border-radius:2px;margin:0 .5px}
+.wl .st,.wr .st{width:calc(var(--ws)*1.3);height:calc(var(--ws)*.8);margin:.5px 0}
+.st.s2{background:linear-gradient(160deg,#3aa877,#1f714b);box-shadow:0 2px 0 #f3ecd6,0 4px 0 #2a8f62,0 6px 0 #f3ecd6,0 7px 4px rgba(0,0,0,.45)}
+.st.s1{background:linear-gradient(160deg,#3aa877,#1f714b);box-shadow:0 2px 0 #f3ecd6,0 3px 3px rgba(0,0,0,.4);transform:translateY(3px)}
+.st.s0{visibility:hidden}
+.inner{grid-area:inner;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-areas:"pt pt pt" "pl info pr" "pb pb pb";gap:6px;align-items:center;justify-items:center;padding:4px}
+.dice{display:flex;gap:4px;justify-content:center}
+.die{display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);width:clamp(18px,3.2vw,26px);aspect-ratio:1;padding:3px;border-radius:5px;background:linear-gradient(145deg,#fff,#e9e3d3);box-shadow:0 2px 0 #b9b09a,0 3px 4px rgba(0,0,0,.5)}
+.die i{border-radius:50%;margin:12%;background:transparent}.die i.p{background:#1b2433}.die.r i.p{background:#c8202a}
+.die.roll{animation:shake .14s linear infinite alternate}
+@keyframes shake{from{transform:rotate(-14deg) translateY(-2px)}to{transform:rotate(12deg) translateY(1px)}}
+.meld{display:inline-flex;gap:1px;margin:0 3px}
+.center{display:flex;align-items:center;justify-content:center;min-height:300px;padding:2px}
+.pond{display:flex;flex-wrap:wrap;gap:2px;align-content:flex-start;justify-content:center;min-height:calc(var(--dw)*1.4)}
+.pt{grid-area:pt;max-width:calc(var(--dw)*12 + 26px)}.pb{grid-area:pb;max-width:calc(var(--dw)*12 + 26px)}
+.pl{grid-area:pl;max-width:calc(var(--dw)*4 + 8px)}.pr{grid-area:pr;max-width:calc(var(--dw)*4 + 8px)}
+.tile.last{outline:3px solid var(--red);outline-offset:1px;animation:pulse .9s ease-in-out infinite alternate}
+@keyframes pulse{to{outline-color:rgba(214,58,47,.25)}}
+.info{grid-area:info;width:clamp(92px,16vw,150px);aspect-ratio:1;border-radius:18px;background:#0d3024;border:2px solid rgba(242,193,78,.55);display:grid;place-content:center;justify-items:center;text-align:center;gap:3px;padding:6px;box-shadow:inset 0 0 18px rgba(0,0,0,.5)}
+.info .rw{font:900 clamp(17px,2.6vw,24px)/1.1 'Noto Serif TC',serif;color:var(--gold)}
+.info .left{font-size:13px;opacity:.85}.info .left b{font-size:20px;color:#fff;font-variant-numeric:tabular-nums}
+.info .ld{font-size:12px;display:flex;gap:4px;align-items:center;opacity:.95}
+.me{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 4px 6px;border-radius:14px;background:rgba(0,0,0,.12)}
+.hand{display:flex;gap:2px;align-items:flex-end;justify-content:center;flex-wrap:nowrap;padding-top:12px}
+.hand .tile.can{cursor:pointer;transition:transform .12s}
+.hand .tile.can:hover,.hand .tile.can:focus-visible{transform:translateY(-10px)}
+.hand .drawn{margin-left:calc(var(--w)*.4)}
+.tile.ting::before{content:'';position:absolute;top:-9px;left:50%;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--gold);box-shadow:0 0 6px var(--gold)}
+.acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center;min-height:50px}
+.act{display:inline-flex;align-items:center;gap:6px;min-height:46px;min-width:68px;padding:0 18px;border-radius:12px;border:0;font:700 18px 'Noto Sans TC',sans-serif;cursor:pointer;background:var(--gold);color:#3a2200;box-shadow:0 4px 0 #a37a1c;justify-content:center}
+.act:active{transform:translateY(2px);box-shadow:0 2px 0 #a37a1c}
+.act.hu{background:var(--red);color:#fff;box-shadow:0 4px 0 #8a1d16;font-size:20px}
+.act.pass{background:#e8e2d0;color:#333;box-shadow:0 4px 0 #9b9682}
+.act .tile{--w:22px;margin:0}
+.cl{font-size:15px;display:inline-flex;align-items:center;gap:6px;margin-right:4px}
+.hint{font-size:14px;opacity:.9;min-height:24px;text-align:center;display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:center}
+.hint .tile{--w:20px;margin:0}
+.bub{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:var(--red);color:#fff;font:900 22px/1 'Noto Serif TC',serif;padding:8px 16px;border-radius:12px;z-index:5;box-shadow:0 6px 16px rgba(0,0,0,.4);animation:pop .22s ease-out;white-space:nowrap;pointer-events:none}
+@keyframes pop{from{transform:translateX(-50%) scale(.5);opacity:0}}
+.modal{position:fixed;inset:0;background:rgba(10,6,3,.62);display:grid;place-items:center;padding:16px;z-index:20}
+.modal[hidden]{display:none}
+.card{background:#fbf6e6;color:#2b1d12;max-width:640px;width:100%;border-radius:20px;padding:clamp(18px,3vw,28px);max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.card h2{font:900 clamp(26px,4vw,38px)/1.1 'Noto Serif TC',serif;margin:0 0 6px;color:#9d1f17}
+.card .sub{margin:0 0 14px;color:#6b5743}
+.card .tile{--w:30px}.card .tile.s{--w:22px}
+.card .show{display:flex;flex-wrap:wrap;gap:4px 0;align-items:flex-end;margin-bottom:8px}
+.card .meld.win .tile{outline:3px solid var(--red);outline-offset:1px}
+.card table{width:100%;border-collapse:collapse;margin:10px 0;font-size:16px}
+.card td,.card th{padding:7px 4px;border-bottom:1px solid #e6dcc4;text-align:left}
+.card td.n,.card th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.card tr.sum td{font-weight:700;border-bottom:2px solid #2b1d12}
+.card .act{margin-top:10px}
+.card ul{padding-left:1.2em;margin:8px 0}
+.card .cols{columns:2 220px;column-gap:24px}
+.card .cols div{display:flex;justify-content:space-between;border-bottom:1px dotted #d7cbb0;padding:4px 0;break-inside:avoid}
+.foot{font-size:13px;opacity:.7;text-align:center;padding:10px}
+@media(max-width:600px){
+  .wrap{padding:4px}.table{padding:6px;gap:5px;border-radius:16px;grid-template-columns:minmax(54px,80px) minmax(0,1fr) minmax(54px,80px)}
+  .hand{flex-wrap:wrap}.tag{font-size:12px}.tag b{font-size:13px}.center{min-height:220px}.rim{padding:6px;border-radius:20px}.board{transform:none}
+  .act{min-width:56px;padding:0 12px;font-size:16px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>台灣十六張麻將</h1>
+    <button class="btn" data-act="help">台數表</button>
+    <button class="btn" data-act="speed" id="speedBtn">速度：正常</button>
+    <button class="btn" data-act="sound" id="soundBtn">音效：開</button>
+    <button class="btn" data-act="voice" id="voiceBtn">報牌語音：開</button>
+    <button class="btn" data-act="restart">重新開始</button>
+  </header>
+  <div class="rim"><main class="table" aria-label="麻將桌">
+    <section class="opp" id="p2"></section>
+    <section class="opp side" id="p3"></section>
+    <section class="center" id="center"></section>
+    <section class="opp side" id="p1"></section>
+    <section class="me" id="p0"></section>
+  </main></div>
+  <p class="foot">台灣十六張 · 底 300 / 每台 100 · 放槍一家付、自摸三家付 · 一炮多響時截胡（下家優先）· 留 16 張流局</p>
+</div>
+<div class="modal" id="modal" hidden></div>
+<script>
+{
+const $=s=>document.querySelector(s);
+const NUM='一二三四五六七八九',HON='東南西北中發白',FLW='春夏秋冬梅蘭竹菊',WIND='東南西北';
+const DRN={31:'紅中',32:'青發',33:'白板'};
+const DI=300,TAI=100;
+const NAMES=['你','阿明','美玲','老王'];
+const R34=[...Array(34).keys()];
+const AUTO=!!window.__MJ_AUTO;
+let speed=AUTO?0:1,GEN=0,G=null,resolver=null,modalRes=null,AC=null,soundOn=true;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const wait=async ms=>{const g=GEN;await sleep(ms*speed);if(g!==GEN)throw new Error('stop')};
+
+/* ---------- 牌面 ---------- */
+const C={navy:'#1d4e89',red:'#c8202a',green:'#18794e',ink:'#1b2433',iv:'#fbf7ea'};
+const SERIF="'Noto Serif TC','Songti TC',serif";
+const ring=(x,y,r,c)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/><circle cx="${x}" cy="${y}" r="${(r*.62).toFixed(2)}" fill="${C.iv}"/><circle cx="${x}" cy="${y}" r="${(r*.3).toFixed(2)}" fill="${c}"/>`;
+const DOTS={2:[[20,15],[20,41]],3:[[10,12],[20,28],[30,44]],4:[[12,15],[28,15],[12,41],[28,41]],5:[[11,13],[29,13],[20,28],[11,43],[29,43]],6:[[12,10],[28,10],[12,30],[28,30],[12,46],[28,46]],7:[[9,8],[20,14],[31,20],[12,34],[28,34],[12,48],[28,48]],8:[[12,8],[28,8],[12,21],[28,21],[12,35],[28,35],[12,48],[28,48]],9:[[9,11],[20,11],[31,11],[9,28],[20,28],[31,28],[9,45],[20,45],[31,45]]};
+const DR={2:9.5,3:7.6,4:7.6,5:7,6:6.6,7:5.6,8:5.6,9:5.7};
+const dotCol=(n,i)=>({2:[C.green,C.navy],3:[C.navy,C.red,C.green],4:[C.navy,C.green,C.green,C.navy],5:[C.navy,C.green,C.red,C.green,C.navy]}[n]?.[i]
+  ??(n===6||n===7?(i<(n===6?2:3)?C.green:C.red):n===9?[C.navy,C.red,C.green][i/3|0]:C.navy));
+const stick=(x,y,h,c)=>`<rect x="${x-2.6}" y="${y-h/2}" width="5.2" height="${h}" rx="2.5" fill="${c}"/><rect x="${x-3.2}" y="${y-.9}" width="6.4" height="1.8" rx=".9" fill="${c}"/><rect x="${x-.7}" y="${y-h/2+2}" width="1.4" height="${h-4}" fill="#fff" opacity=".35"/>`;
+const BAM={2:[[20,15],[20,41]],3:[[20,15],[11,41],[29,41]],4:[[12,15],[28,15],[12,41],[28,41]],5:[[10,15],[30,15],[20,28],[10,41],[30,41]],6:[[9,15],[20,15],[31,15],[9,41],[20,41],[31,41]],7:[[20,9],[9,28],[20,28],[31,28],[9,46],[20,46],[31,46]],8:[[8,15],[16,15],[24,15],[32,15],[8,41],[16,41],[24,41],[32,41]],9:[[9,10],[20,10],[31,10],[9,28],[20,28],[31,28],[9,46],[20,46],[31,46]]};
+const bamCol=(n,i)=>(n===5&&i===2)||(n===7&&i===0)||(n===9&&i%3===1)?C.red:(n===4&&(i===1||i===2))||(n===6&&i<3)||(n===3&&i===0)?C.navy:C.green;
+const txt=(x,y,s,c,t,w=700)=>`<text x="${x}" y="${y}" text-anchor="middle" font-size="${s}" font-weight="${w}" fill="${c}" font-family="${SERIF}">${t}</text>`;
+function makeFace(t){
+  let b='';
+  if(t<9){b=txt(20,24,19,C.ink,NUM[t],900)+txt(20,49,21,C.red,'萬',900)}
+  else if(t<18){const n=t-8;if(n===1)b=ring(20,28,14.5,C.green)+`<circle cx="20" cy="28" r="5" fill="${C.red}"/><circle cx="20" cy="28" r="2" fill="${C.iv}"/>`;else b=DOTS[n].map(([x,y],i)=>ring(x,y,DR[n],dotCol(n,i))).join('')}
+  else if(t<27){const n=t-17;if(n===1)b=`<path d="M20 44 L9 53 L20 49 L31 53 Z" fill="${C.navy}"/><ellipse cx="20" cy="31" rx="8.5" ry="12" fill="${C.green}"/><ellipse cx="20" cy="33" rx="4" ry="7" fill="#e8d27a"/><circle cx="20" cy="15" r="5.6" fill="${C.red}"/><path d="M24.6 13.6 L30 15.8 L24.6 17.4 Z" fill="#e0a020"/><circle cx="21.6" cy="14" r="1.3" fill="#fff"/>`;
+    else{const h=n>=7?14:20;b=BAM[n].map(([x,y],i)=>stick(x,y,h,bamCol(n,i))).join('')}}
+  else if(t<34){const h=t-27;if(h===6)b=`<rect x="8" y="9" width="24" height="38" rx="3" fill="none" stroke="${C.navy}" stroke-width="3"/><rect x="12.5" y="13.5" width="15" height="29" rx="1.5" fill="none" stroke="${C.navy}" stroke-width="1.2"/>`;
+    else b=txt(20,38,27,h===4?C.red:h===5?C.green:C.ink,HON[h],900)}
+  else{const i=t-34,c=i<4?C.red:C.green;b=txt(7,12,9,c,i%4+1)+txt(20,40,25,c,FLW[i],900)+`<circle cx="33" cy="9" r="2.6" fill="${c}" opacity=".6"/>`}
+  return `<svg viewBox="0 0 40 56" aria-hidden="true">${b}</svg>`;
+}
+const FACE=[...Array(42).keys()].map(makeFace);
+const tname=t=>t<27?NUM[t%9]+'萬筒條'[t/9|0]:t<34?HON[t-27]:FLW[t-34];
+const tile=(t,c='',a='')=>`<span class="tile ${c}" ${a} title="${tname(t)}">${FACE[t]}</span>`;
+const back=(c='')=>`<span class="tile back ${c}"></span>`;
+
+/* ---------- 規則引擎 ---------- */
+function cnt(a){const c=new Array(34).fill(0);for(const t of a)if(t<34)c[t]++;return c}
+const sortH=a=>a.sort((x,y)=>x-y);
+const rm=(a,t,k)=>{for(let i=0;i<k;i++)a.splice(a.indexOf(t),1)};
+function sets(c,n){let i=0;while(i<34&&!c[i])i++;if(i===34)return n===0;if(n<=0)return false;
+  if(c[i]>=3){c[i]-=3;const ok=sets(c,n-1);c[i]+=3;if(ok)return true}
+  if(i<27&&i%9<=6&&c[i+1]&&c[i+2]){c[i]--;c[i+1]--;c[i+2]--;const ok=sets(c,n-1);c[i]++;c[i+1]++;c[i+2]++;if(ok)return true}
+  return false}
+function winC(c,n){let s=0;for(const v of c)s+=v;if(s!==3*n+2)return false;
+  for(let i=0;i<34;i++)if(c[i]>=2){c[i]-=2;const ok=sets(c,n);c[i]+=2;if(ok)return true}return false}
+function waitsC(c,n){const r=[];for(let t=0;t<34;t++){if(c[t]>=4)continue;c[t]++;if(winC(c,n))r.push(t);c[t]--}return r}
+function decomp(c,n){const out=[];let pair=0;
+  const rec=(acc,k)=>{let i=0;while(i<34&&!c[i])i++;if(i===34){if(k===0)out.push({pair,sets:acc.map(s=>({...s}))});return}
+    if(c[i]>=3){c[i]-=3;acc.push({k:'pon',t:i,cc:true});rec(acc,k-1);acc.pop();c[i]+=3}
+    if(i<27&&i%9<=6&&c[i+1]&&c[i+2]){c[i]--;c[i+1]--;c[i+2]--;acc.push({k:'chi',t:i});rec(acc,k-1);acc.pop();c[i]++;c[i+1]++;c[i+2]++}};
+  for(let p=0;p<34;p++)if(c[p]>=2){c[p]-=2;pair=p;rec([],n);c[p]+=2}return out}
+const suitCache=new Map();
+function suitMT(c,off){let key=0;for(let i=0;i<9;i++)key=key*5+c[off+i];let r=suitCache.get(key);if(r)return r;
+  const a=c.slice(off,off+9),res=new Set();
+  const dfs=(i,m,t)=>{while(i<9&&!a[i])i++;if(i===9){res.add(m*16+t);return}
+    if(a[i]>=3){a[i]-=3;dfs(i,m+1,t);a[i]+=3}
+    if(i<=6&&a[i+1]&&a[i+2]){a[i]--;a[i+1]--;a[i+2]--;dfs(i,m+1,t);a[i]++;a[i+1]++;a[i+2]++}
+    if(a[i]>=2){a[i]-=2;dfs(i,m,t+1);a[i]+=2}
+    if(i<=7&&a[i+1]){a[i]--;a[i+1]--;dfs(i,m,t+1);a[i]++;a[i+1]++}
+    if(i<=6&&a[i+2]){a[i]--;a[i+2]--;dfs(i,m,t+1);a[i]++;a[i+2]++}
+    a[i]--;dfs(i+1,m,t);a[i]++};
+  dfs(0,0,0);
+  const all=[...res].map(v=>[v>>4,v&15]);
+  r=all.filter(([m,t])=>!all.some(([m2,t2])=>(m2>=m&&t2>=t)&&(m2>m||t2>t)));
+  suitCache.set(key,r);return r}
+function shBase(c,n,p){const A=suitMT(c,0),B=suitMT(c,9),D=suitMT(c,18);let hm=0,ht=0;
+  for(let i=27;i<34;i++){if(c[i]>=3)hm++;else if(c[i]===2)ht++}
+  let best=99;for(const a of A)for(const b of B)for(const d of D){let m=a[0]+b[0]+d[0]+hm;const t=a[1]+b[1]+d[1]+ht;if(m>n)m=n;const s=2*(n-m)-Math.min(t,n-m)-p;if(s<best)best=s}return best}
+function shanten(c,n){let best=shBase(c,n,0);for(let i=0;i<34;i++)if(c[i]>=2){c[i]-=2;const s=shBase(c,n,1);c[i]+=2;if(s<best)best=s}return best}
+const meldTiles=m=>m.type==='chi'?[m.t,m.t+1,m.t+2]:m.type==='pon'?[m.t,m.t,m.t]:[m.t,m.t,m.t,m.t];
+const seatOf=p=>(p-G.dealer+4)%4;
+
+function computeTai(p,w,f){
+  const P=G.players[p],n=5-P.melds.length,c=cnt(P.hand),seat=seatOf(p),rw=G.round;
+  const pre=c.slice();pre[w]--;const wt=waitsC(pre,n).length;
+  const men=P.melds.every(m=>m.type==='akan');
+  const qqr=P.melds.length===5&&!P.melds.some(m=>m.type==='akan')&&!f.tsumo;
+  const meldSets=P.melds.map(m=>m.type==='chi'?{k:'chi',t:m.t}:{k:'pon',t:m.t,cc:m.type==='akan'});
+  let best=null;
+  for(const d of decomp(c,n)){
+    if(!f.tsumo){const inOther=d.pair===w||d.sets.some(s=>s.k==='chi'&&w>=s.t&&w<=s.t+2);
+      if(!inOther){const s=d.sets.find(s=>s.k==='pon'&&s.t===w);if(s)s.cc=false}}
+    const all=meldSets.map(s=>({...s})).concat(d.sets),pons=all.filter(s=>s.k==='pon');
+    const it=[],add=(a,b)=>it.push([a,b]);
+    if(f.tenhou)add('天胡',24);
+    else if(men&&f.tsumo)add('門清自摸',3);else if(men)add('門清',1);else if(f.tsumo)add('自摸',1);
+    if(qqr)add('全求人',2);
+    const reps=[d.pair,...all.map(s=>s.t)],suits=new Set(reps.filter(t=>t<27).map(t=>t/9|0)),hasH=reps.some(t=>t>=27);
+    if(!suits.size)add('字一色',16);else if(suits.size===1)hasH?add('混一色',4):add('清一色',8);
+    if(pons.length===5)add('碰碰胡',4);
+    const ak=pons.filter(s=>s.cc).length;if(ak>=5)add('五暗刻',8);else if(ak===4)add('四暗刻',5);else if(ak===3)add('三暗刻',2);
+    const dp=pons.filter(s=>s.t>=31).map(s=>s.t);
+    if(dp.length===3)add('大三元',8);else if(dp.length===2&&d.pair>=31)add('小三元',4);else dp.forEach(t=>add(DRN[t],1));
+    const wp=pons.filter(s=>s.t>=27&&s.t<=30).map(s=>s.t-27);
+    if(wp.length===4)add('大四喜',16);else if(wp.length===3&&d.pair>=27&&d.pair<=30)add('小四喜',8);
+    else{if(wp.includes(seat))add('門風 '+WIND[seat],1);if(wp.includes(rw))add('圈風 '+WIND[rw],1)}
+    const fs=P.flowers;
+    if(fs.filter(t=>t<38).length===4)add('春夏秋冬',2);else if(fs.includes(34+seat))add('正花 '+FLW[seat],1);
+    if(fs.filter(t=>t>=38).length===4)add('梅蘭竹菊',2);else if(fs.includes(38+seat))add('正花 '+FLW[4+seat],1);
+    if(!fs.length&&!hasH&&all.every(s=>s.k==='chi')&&!f.tsumo&&wt>=2&&!qqr)add('平胡',2);
+    if(wt===1&&!qqr)add('獨聽',1);
+    if(f.last)add(f.tsumo?'海底撈月':'河底撈魚',1);
+    if(f.afterKan&&f.tsumo)add('槓上開花',1);
+    if(f.robbed)add('搶槓',1);
+    const total=it.reduce((s,x)=>s+x[1],0);
+    if(!best||total>best.total)best={items:it,total};
+  }
+  return best||{items:[],total:0};
+}
+
+/* ---------- AI ---------- */
+function visible(p){const v=new Array(34).fill(0);
+  G.players.forEach((P,q)=>{for(const t of P.discards)v[t]++;for(const m of P.melds)if(m.type!=='akan'||q===p)for(const t of meldTiles(m))v[t]++});
+  for(const t of G.players[p].hand)v[t]++;return v}
+function keepVal(t,p){if(t>=27){const h=t-27;return(t>=31||h===seatOf(p)||h===G.round)?1.5:0}const n=t%9;return n===0||n===8?1:n===1||n===7?2:3}
+function aiDiscard(p){const P=G.players[p],n=5-P.melds.length,c=cnt(P.hand),v=visible(p);let best=null;
+  for(let t=0;t<34;t++){if(!c[t])continue;c[t]--;const s=shanten(c,n);let uk=0;
+    for(let u=0;u<34;u++){const left=4-v[u];if(left<=0||c[u]>=4)continue;c[u]++;if(shanten(c,n)<s)uk+=left;c[u]--}
+    c[t]++;const key=[s,-uk,keepVal(t,p)-(v[t]>=3?.8:0)];
+    if(!best||key[0]<best.key[0]||(key[0]===best.key[0]&&(key[1]<best.key[1]||(key[1]===best.key[1]&&key[2]<best.key[2]))))best={t,s,key}}
+  return best}
+function aiSelf(p,o){if(o.tsumo)return{type:'tsumo'};
+  const P=G.players[p],n=5-P.melds.length,c=cnt(P.hand),d=aiDiscard(p);
+  for(const t of o.akans){c[t]-=4;const s=shanten(c,n-1);c[t]+=4;if(s<=d.s)return{type:'akan',t}}
+  for(const t of o.kakans){c[t]--;const s=shanten(c,n);c[t]++;if(s<=d.s)return{type:'kakan',t}}
+  return{type:'discard',t:d.t}}
+function aiClaim(p,t,o){if(o.ron)return{type:'ron'};
+  const P=G.players[p],n=5-P.melds.length,c=cnt(P.hand),cur=shanten(c,n);
+  const after=rem=>{for(const r of rem)c[r]--;let b=99;for(let d=0;d<34;d++)if(c[d]){c[d]--;const s=shanten(c,n-1);c[d]++;if(s<b)b=s}for(const r of rem)c[r]++;return b};
+  if(o.kan){c[t]-=3;const s=shanten(c,n-1);c[t]+=3;if(s<=cur)return{type:'kan'}}
+  if(o.pon){const s=after([t,t]),yaku=t>=31||t-27===seatOf(p)||t-27===G.round;if(s<cur||(yaku&&s<=cur))return{type:'pon'}}
+  let bc=null;for(const w of o.chi){const s=after(w);if(s<cur&&(!bc||s<bc.s))bc={s,w}}
+  if(bc)return{type:'chi',with:bc.w};
+  return{type:'pass'}}
+
+/* ---------- 流程 ---------- */
+function ask(ui){if(AUTO)return Promise.resolve(null);G.ui=ui;render();return new Promise(r=>{resolver=v=>{resolver=null;G.ui=null;r(v);render()}})}
+function say(p,s){G.say[p]=s;render();if(AUTO)return;setTimeout(()=>{if(G&&G.say[p]===s){delete G.say[p];render()}},1100)}
+function buildWall(){const w=[];for(let t=0;t<34;t++)for(let k=0;k<4;k++)w.push(t);for(let t=34;t<42;t++)w.push(t);
+  for(let i=w.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[w[i],w[j]]=[w[j],w[i]]}return w}
+function popBack(){G.back++;return G.wall.pop()}
+function draw(p,fromBack){const P=G.players[p];let t;
+  for(;;){if(!G.wall.length)return null;t=fromBack?popBack():G.wall.shift();if(t>=34){P.flowers.push(t);say(p,'補花');fromBack=true;continue}break}
+  P.hand.push(t);P.drawn=t;if(p===0)G.fresh=true;sfx.draw();return t}
+const r6=()=>1+Math.random()*6|0,SIDE=[0,3,2,1];
+const think=()=>Math.random()<.14?1300+Math.random()*1000:380+Math.random()*700;
+async function rollDice(){sfx.dice();G.rolling=true;for(let i=0;i<9;i++){G.dice=[r6(),r6(),r6()];render();await wait(75)}G.rolling=false;render();await wait(700)}
+function tingMap(P){const n=5-P.melds.length,c=cnt(P.hand),m={};
+  for(let t=0;t<34;t++){if(!c[t])continue;c[t]--;if(shanten(c,n)===0)m[t]=waitsC(c,n);c[t]++}return m}
+
+async function selfTurn(p,canTsumo,afterKan){const P=G.players[p];
+  for(;;){const n=5-P.melds.length,c=cnt(P.hand),tsumo=canTsumo&&winC(c,n),kOK=canTsumo&&G.wall.length>16;
+    const o={tsumo,akans:kOK?R34.filter(t=>c[t]===4):[],kakans:kOK?P.melds.filter(m=>m.type==='pon'&&c[m.t]).map(m=>m.t):[]};
+    let act=p===0&&!AUTO?await ask({mode:'self',...o,ting:tingMap(P)}):aiSelf(p,o);
+    if(!act)act=aiSelf(p,o);
+    const tenhou=p===G.dealer&&G.discCount===0&&!G.players.some(Q=>Q.melds.length);
+    if(act.type==='tsumo'){say(p,'自摸！');speak('自摸',p,true);if(!AUTO)await wait(700);return{win:P.drawn??P.hand[P.hand.length-1],afterKan,tenhou}}
+    if(act.type==='akan'){rm(P.hand,act.t,4);P.melds.push({type:'akan',t:act.t});say(p,'暗槓');speak('槓',p,true);clack();
+      if(draw(p,true)==null)return{exhaust:true};afterKan=true;render();if(p)await wait(450);continue}
+    if(act.type==='kakan'){rm(P.hand,act.t,1);const m=P.melds.find(m=>m.type==='pon'&&m.t===act.t);m.type='kakan';say(p,'加槓');speak('槓',p,true);clack();
+      const rob=await robCheck(p,act.t);if(rob!=null){m.type='pon';return{robbed:{p:rob,t:act.t}}}
+      if(draw(p,true)==null)return{exhaust:true};afterKan=true;render();if(p)await wait(450);continue}
+    return{discard:act.t}}}
+async function robCheck(from,t){for(let k=1;k<4;k++){const q=(from+k)%4,Q=G.players[q],c=cnt(Q.hand);c[t]++;
+    if(winC(c,5-Q.melds.length)){let d=q===0&&!AUTO?await ask({mode:'claim',t,from,rob:true,ron:true,pon:false,kan:false,chi:[]}):{type:'ron'};
+      if(!d)d={type:'ron'};if(d.type==='ron')return q}}return null}
+async function claims(from,t){const opts=[];
+  for(let k=1;k<4;k++){const q=(from+k)%4,Q=G.players[q],n=5-Q.melds.length,c=cnt(Q.hand),o={q,ron:false,pon:false,kan:false,chi:[]};
+    c[t]++;o.ron=winC(c,n);c[t]--;o.pon=c[t]>=2;o.kan=c[t]>=3&&G.wall.length>16;
+    if(k===1&&t<27){const s=t%9;for(const[a,b]of[[-2,-1],[-1,1],[1,2]])if(s+a>=0&&s+b<=8&&c[t+a]&&c[t+b])o.chi.push([t+a,t+b])}
+    if(o.ron||o.pon||o.kan||o.chi.length)opts.push(o)}
+  if(!opts.length)return null;const dec={};
+  for(const o of opts){let d=o.q===0&&!AUTO?await ask({mode:'claim',t,from,...o}):aiClaim(o.q,t,o);if(!d)d=aiClaim(o.q,t,o);dec[o.q]=d}
+  for(const o of opts)if(dec[o.q].type==='ron')return{p:o.q,type:'ron'};
+  for(const o of opts)if(dec[o.q].type==='pon'||dec[o.q].type==='kan')return{p:o.q,type:dec[o.q].type};
+  for(const o of opts)if(dec[o.q].type==='chi')return{p:o.q,type:'chi',with:dec[o.q].with};
+  return null}
+
+async function playHand(){
+  G.wall=buildWall();G.back=0;G.reveal=false;G.last=null;G.discCount=0;G.say={};G.ui=null;G.dice=null;G.breakPos=0;
+  for(const P of G.players){P.hand=[];P.melds=[];P.flowers=[];P.discards=[];P.drawn=null}
+  G.cur=-1;render();
+  // 洗牌、擲骰、開門
+  if(!AUTO){sfx.shuffle();await wait(1400);await rollDice()}else G.dice=[r6(),r6(),r6()];
+  const sum=G.dice[0]+G.dice[1]+G.dice[2];
+  G.breakPos=(SIDE[(G.dealer+sum-1)%4]*18+sum)%72;render();if(!AUTO)await wait(300);
+  // 一次抓四張，抓四輪，莊家再跳一張
+  for(let r=0;r<4;r++)for(let k=0;k<4;k++){const p=(G.dealer+k)%4,P=G.players[p];for(let i=0;i<4;i++)P.hand.push(G.wall.shift());
+    if(p===0)sortH(P.hand);if(!AUTO){render();sfx.deal();await wait(100)}}
+  G.players[G.dealer].hand.push(G.wall.shift());sortH(G.players[0].hand);render();
+  if(!AUTO)await wait(350);
+  for(let k=0;k<4;k++){const p=(G.dealer+k)%4,P=G.players[p];let f;
+    while((f=P.hand.findIndex(t=>t>=34))>=0){P.flowers.push(P.hand.splice(f,1)[0]);let t;do{t=popBack();if(t>=34)P.flowers.push(t)}while(t>=34);P.hand.push(t);
+      if(p===0)sortH(P.hand);if(!AUTO){say(p,'補花');sfx.draw();await wait(360)}}
+    sortH(P.hand)}
+  const D=G.players[G.dealer];D.drawn=D.hand[D.hand.length-1];
+  G.cur=G.dealer;render();await wait(500);
+  let needDraw=false,canTsumo=true,afterKan=false;
+  for(;;){const p=G.cur,P=G.players[p];
+    if(needDraw){if(G.wall.length<=16||draw(p,false)==null)return{winner:null};canTsumo=true;render()}
+    if(p!==0)await wait(think());
+    const r=await selfTurn(p,canTsumo,afterKan);
+    if(r.exhaust)return{winner:null};
+    if(r.win!=null)return settle(p,r.win,{tsumo:true,afterKan:r.afterKan,last:G.wall.length<=16,tenhou:r.tenhou});
+    if(r.robbed){G.players[r.robbed.p].hand.push(r.robbed.t);return settle(r.robbed.p,r.robbed.t,{tsumo:false,from:p,robbed:true})}
+    const t=r.discard,fromR=p===0?G.fromRect:handRect(p);G.fromRect=null;
+    rm(P.hand,t,1);sortH(P.hand);P.drawn=null;P.discards.push(t);G.last={p,t};G.discCount++;render();flyLast(fromR);speak(callName(t),p);
+    const lastD=G.wall.length<=16;
+    await wait(p===0?380:320);
+    const cl=await claims(p,t);
+    if(cl){const Q=G.players[cl.p];P.discards.pop();G.last=null;
+      if(cl.type==='ron'){Q.hand.push(t);say(cl.p,'胡！');speak('胡了',cl.p,true);if(!AUTO)await wait(700);return settle(cl.p,t,{tsumo:false,from:p,last:lastD})}
+      G.cur=cl.p;needDraw=false;afterKan=false;canTsumo=false;
+      if(cl.type==='pon'){rm(Q.hand,t,2);Q.melds.push({type:'pon',t,from:p});say(cl.p,'碰');speak('碰',cl.p,true)}
+      else if(cl.type==='kan'){rm(Q.hand,t,3);Q.melds.push({type:'mkan',t,from:p});say(cl.p,'槓');speak('槓',cl.p,true);if(draw(cl.p,true)==null)return{winner:null};canTsumo=true;afterKan=true}
+      else{for(const x of cl.with)rm(Q.hand,x,1);Q.melds.push({type:'chi',t:Math.min(t,...cl.with),from:p});say(cl.p,'吃');speak('吃',cl.p,true)}
+      clack();render();if(cl.p!==0)await wait(450);continue}
+    G.cur=(p+1)%4;needDraw=true;afterKan=false}}
+
+function settle(p,w,f){G.reveal=true;sfx.win();G.ui=null;G.cur=p;
+  const res=computeTai(p,w,f),payers=f.tsumo?[0,1,2,3].filter(q=>q!==p):[f.from];
+  const pays=payers.map(q=>{const bonus=(p===G.dealer||q===G.dealer)?1+2*G.lian:0,tai=res.total+bonus,amt=DI+TAI*tai;
+    G.players[q].score-=amt;G.players[p].score+=amt;return{q,bonus,tai,amt}});
+  render();return{winner:p,w,f,res,pays}}
+
+function advance(winner){if(winner===G.dealer||winner==null)G.lian++;
+  else{G.dealer=(G.dealer+1)%4;G.lian=0;if(G.dealer===G.startDealer)G.round++}}
+
+async function run(){const g=GEN;
+  try{for(;;){const r=await playHand();if(g!==GEN)return;
+      if(AUTO){window.__MJ_LOG&&window.__MJ_LOG(r)}else await modal(resultHTML(r));
+      if(g!==GEN)return;advance(r.winner);G.handNo++;
+      if(G.round>=4){if(!AUTO)modal(finalHTML());window.__MJ_DONE&&window.__MJ_DONE(G);return}}}
+  catch(e){if(e.message!=='stop')throw e}}
+function newGame(){GEN++;resolver=null;
+  G={players:NAMES.map(name=>({name,score:20000,hand:[],melds:[],flowers:[],discards:[],drawn:null})),startDealer:Math.random()*4|0,round:0,lian:0,handNo:1,wall:[],cur:0,last:null,reveal:false,say:{},ui:null,discCount:0};
+  G.dealer=G.startDealer;run()}
+
+/* ---------- 畫面 ---------- */
+const fmt=n=>n.toLocaleString('zh-TW');
+function badge(p){return `<i class="wind" title="門風">${WIND[seatOf(p)]}</i>${p===G.dealer?`<i class="zh">莊${G.lian?' 連'+G.lian:''}</i>`:''}`}
+function meldHTML(m,cls,own){const ts=meldTiles(m);
+  return `<span class="meld">${ts.map(t=>m.type==='akan'&&!own&&!G.reveal?back(cls):tile(t,cls)).join('')}</span>`}
+const bubble=p=>G.say[p]?`<div class="bub">${G.say[p]}</div>`:'';
+function oppHTML(p){const P=G.players[p];
+  const side=p!==2,hand=G.reveal?sortH(P.hand.slice()).map(t=>tile(t,'s')).join(''):side?P.hand.map(()=>`<i class="edge ${p===3?'el':'er'}"></i>`).join(''):P.hand.map(()=>'<i class="stand"></i>').join('');
+  return `<div class="tag">${badge(p)}<b>${P.name}</b><span class="sc">${fmt(P.score)}</span></div>
+  <div class="row">${P.flowers.map(t=>tile(t,'s')).join('')}</div>
+  <div class="row">${P.melds.map(m=>meldHTML(m,'m',false)).join('')}</div>
+  <div class="row hd ${side&&!G.reveal?'col':''}">${hand}</div>${bubble(p)}`}
+function pond(p){const P=G.players[p];return P.discards.map((t,i)=>tile(t,'d'+(G.last&&G.last.p===p&&i===P.discards.length-1?' last':''))).join('')}
+function centerHTML(){const remain=Math.max(0,G.wall.length-16);
+  const ju=WIND[(G.dealer-G.startDealer+4)%4];
+  const w=wallHTML();
+  return `<div class="board"><div class="wall wt">${w.t}</div><div class="wall wl">${w.l}</div>
+  <div class="inner"><div class="pond pt">${pond(2)}</div><div class="pond pl">${pond(3)}</div>
+  <div class="info"><div class="rw">${WIND[G.round]}風${ju}局</div>
+  ${G.dice?`<div class="dice">${G.dice.map(dieHTML).join('')}</div>`:''}
+  <div class="left">剩 <b>${remain}</b> 張</div>
+  ${G.last?`<div class="ld">${G.players[G.last.p].name} 打 ${tile(G.last.t,'s')}</div>`:''}</div>
+  <div class="pond pr">${pond(1)}</div><div class="pond pb">${pond(0)}</div></div>
+  <div class="wall wr">${w.r}</div><div class="wall wb">${w.b}</div></div>`}
+const PIPS={1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
+const dieHTML=n=>`<span class="die${n===1||n===4?' r':''}${G.rolling?' roll':''}">${[0,1,2,3,4,5,6,7,8].map(i=>`<i class="${PIPS[n].includes(i)?'p':''}"></i>`).join('')}</span>`;
+function wallHTML(){const n=G.wall?G.wall.length:144,bk=G.back||0,front=144-n-bk,end=144-bk,bp=G.breakPos||0,ring=[];
+  for(let j=0;j<72;j++){const rel=(j-bp+72)%72;ring[j]=(2*rel>=front&&2*rel<end)+(2*rel+1>=front&&2*rel+1<end)}
+  const seq=(a,b)=>{let s='';const d=a<=b?1:-1;for(let j=a;j!==b+d;j+=d)s+=`<i class="st s${ring[j]}"></i>`;return s};
+  return{b:seq(17,0),l:seq(35,18),t:seq(36,53),r:seq(54,71)}}
+function waitsHTML(ws){const v=visible(0);return ws.map(t=>`${tile(t)}<small>×${Math.max(0,4-v[t])}</small>`).join(' ')}
+function meHTML(){const P=G.players[0],ui=G.ui,self=ui&&ui.mode==='self';
+  let h=P.hand.slice(),dr=null;
+  if(G.cur===0&&P.drawn!=null&&h.length%3===2){const i=h.lastIndexOf(P.drawn);if(i>=0){h.splice(i,1);dr=P.drawn}}
+  sortH(h);
+  const tt=(t,x='')=>`<button class="tile h ${self?'can':''} ${self&&ui.ting[t]?'ting':''} ${x}" data-t="${t}" ${self?'':'tabindex="-1"'} aria-label="${tname(t)}">${FACE[t]}</button>`;
+  let acts='',hint='';
+  if(self){
+    if(ui.tsumo)acts+=`<button class="act hu" data-act="tsumo">自摸</button>`;
+    for(const t of ui.akans)acts+=`<button class="act" data-act="akan" data-v="${t}">暗槓 ${tile(t)}</button>`;
+    for(const t of ui.kakans)acts+=`<button class="act" data-act="kakan" data-v="${t}">加槓 ${tile(t)}</button>`;
+    hint=Object.keys(ui.ting).length?'輪到你：點一張牌打出 · 金點的牌打出後可以聽牌':'輪到你：點一張牌打出';
+  }else if(ui&&ui.mode==='claim'){
+    acts+=`<span class="cl">${G.players[ui.from].name} ${ui.rob?'加槓':'打出'} ${tile(ui.t)}</span>`;
+    if(ui.ron)acts+=`<button class="act hu" data-act="ron">胡</button>`;
+    if(ui.kan)acts+=`<button class="act" data-act="kan">槓</button>`;
+    if(ui.pon)acts+=`<button class="act" data-act="pon">碰</button>`;
+    for(const w of ui.chi){const s=sortH([ui.t,...w]);acts+=`<button class="act" data-act="chi" data-v="${w}">吃 ${s.map(x=>tile(x)).join('')}</button>`}
+    acts+=`<button class="act pass" data-act="pass">過</button>`;
+  }
+  if(!self&&P.hand.length%3===1){const ws=waitsC(cnt(P.hand),5-P.melds.length);if(ws.length)hint=`聽牌：${waitsHTML(ws)}`}
+  return `<div class="tag">${badge(0)}<b>${P.name}</b><span class="sc">${fmt(P.score)}</span></div>
+  <div class="row">${P.flowers.map(t=>tile(t,'s')).join('')}${P.melds.map(m=>meldHTML(m,'m',true)).join('')}</div>
+  <div class="hand">${h.map(t=>tt(t)).join('')}${dr!=null?tt(dr,'drawn'+(G.fresh?' fresh':'')):''}</div>
+  <div class="acts">${acts}</div><div class="hint" id="hint">${hint}</div>${bubble(0)}`}
+function render(){if(!G||AUTO)return;
+  for(const p of[1,2,3]){const el=$('#p'+p);el.innerHTML=oppHTML(p);el.classList.toggle('on',G.cur===p)}
+  $('#center').innerHTML=centerHTML();const me=$('#p0');me.innerHTML=meHTML();G.fresh=false;me.classList.toggle('on',G.cur===0)}
+
+function handShow(p,w){const P=G.players[p],conc=P.hand.slice();conc.splice(conc.lastIndexOf(w),1);sortH(conc);
+  return `<div class="show">${P.melds.map(m=>meldHTML(m,'',true)).join('')}<span class="meld">${conc.map(t=>tile(t)).join('')}</span><span class="meld win">${tile(w)}</span></div>
+  <div class="show">${P.flowers.map(t=>tile(t,'s')).join('')}</div>`}
+function resultHTML(r){
+  if(r.winner==null)return `<h2>流局</h2><p class="sub">牌摸到只剩 16 張，沒有人胡。莊家${G.players[G.dealer].name}連莊。</p><button class="act" data-act="modal-ok">下一局</button>`;
+  const P=G.players[r.winner],f=r.f;
+  const rows=r.res.items.map(([a,b])=>`<tr><td>${a}</td><td class="n">${b} 台</td></tr>`).join('')||'<tr><td>屁胡（無台）</td><td class="n">0 台</td></tr>';
+  const pay=r.pays.map(x=>`<tr><td>${G.players[x.q].name}${x.bonus?`<small>（莊家 ${x.bonus} 台）</small>`:''}</td><td class="n">${x.tai} 台</td><td class="n">−${fmt(x.amt)}</td></tr>`).join('');
+  return `<h2>${P.name}${f.tsumo?'自摸':'胡牌'}！</h2>
+  <p class="sub">${f.tsumo?'三家各付':`${G.players[f.from].name}${f.robbed?'加槓被搶':'放槍'}`} · 胡 ${tname(r.w)}</p>
+  ${handShow(r.winner,r.w)}
+  <table><tbody>${rows}<tr class="sum"><td>牌型合計</td><td class="n">${r.res.total} 台</td></tr></tbody></table>
+  <table><thead><tr><th>付款</th><th class="n">台數</th><th class="n">底 ${DI} + 台 × ${TAI}</th></tr></thead><tbody>${pay}</tbody></table>
+  <button class="act" data-act="modal-ok">下一局</button>`}
+function finalHTML(){const s=G.players.map((P,i)=>({P,i})).sort((a,b)=>b.P.score-a.P.score);
+  return `<h2>${s[0].P.name===NAMES[0]?'你贏了！':'一將打完'}</h2><p class="sub">東南西北四圈結束，最終成績：</p>
+  <table><tbody>${s.map((x,k)=>`<tr><td>第 ${k+1} 名 · ${x.P.name}</td><td class="n">${fmt(x.P.score)}</td><td class="n">${x.P.score>=20000?'+':''}${fmt(x.P.score-20000)}</td></tr>`).join('')}</tbody></table>
+  <button class="act hu" data-act="restart">再來一將</button>`}
+const TAILIST=[['莊家',1],['連莊（每連一次）','+2'],['門清',1],['自摸',1],['門清自摸',3],['全求人',2],['平胡',2],['獨聽（單吊、邊張、中洞）',1],['三元牌刻（每組）',1],['門風刻 / 圈風刻',1],['正花（每張）',1],['春夏秋冬 / 梅蘭竹菊一套',2],['三暗刻',2],['四暗刻',5],['五暗刻',8],['碰碰胡',4],['混一色',4],['清一色',8],['小三元',4],['大三元',8],['小四喜',8],['大四喜',16],['字一色',16],['海底撈月 / 河底撈魚',1],['槓上開花',1],['搶槓',1],['天胡',24]];
+function helpHTML(){return `<h2>台數表</h2><p class="sub">每把付款 = 底 ${DI} + 台數 × ${TAI}。莊家台只在莊家胡牌或莊家付錢時加上。</p>
+  <div class="cols">${TAILIST.map(([a,b])=>`<div><span>${a}</span><b>${b} 台</b></div>`).join('')}</div>
+  <ul><li>胡牌：5 組（順子或刻子）＋ 1 對，共 17 張。</li><li>吃只能吃上家（左邊老王）的牌；碰、槓、胡任何人的都可以。</li><li>摸到花牌會自動補花。</li></ul>
+  <button class="act" data-act="modal-close">知道了</button>`}
+function startHTML(){return `<h2>台灣十六張麻將</h2><p class="sub">你坐在下方，對手是右邊的阿明、對面的美玲、左邊的老王。</p>
+  <ul><li>點手牌打出；有吃、碰、槓、胡時下方會跳出按鈕。</li><li>手牌上的<b>金點</b>表示打這張就能聽牌，滑過去會顯示聽哪些牌。</li><li>每人起始 20,000 分，打完東南西北四圈結算。</li></ul>
+  <button class="act hu" data-act="start">開始打牌</button>`}
+function modal(html,keep){const m=$('#modal');m.innerHTML=`<div class="card" role="dialog" aria-modal="true">${html}</div>`;m.hidden=false;
+  const b=m.querySelector('.act');b&&b.focus();return new Promise(r=>{if(!keep)modalRes=r})}
+function closeModal(){$('#modal').hidden=true;const r=modalRes;modalRes=null;r&&r()}
+
+/* 聲音：象牙牌互敲 = 帶通雜訊的「喀」+ 桌面低頻「咚」 */
+let NB=null;
+function nb(){if(!NB){const n=AC.sampleRate*.3|0;NB=AC.createBuffer(1,n,AC.sampleRate);const d=NB.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1}return NB}
+function tap(o){if(!soundOn||!AC)return;try{const t=AC.currentTime+.005+(o.at||0),d=o.d||.045,f=(o.f||3200)*(.85+Math.random()*.3);
+  const s=AC.createBufferSource();s.buffer=nb();const bp=AC.createBiquadFilter();bp.type='bandpass';bp.frequency.value=f;bp.Q.value=o.q||2.2;
+  const g=AC.createGain();g.gain.setValueAtTime(o.g??.6,t);g.gain.exponentialRampToValueAtTime(.001,t+d);
+  s.connect(bp).connect(g).connect(AC.destination);s.start(t,Math.random()*.2,d+.02);
+  if(o.thud){const os=AC.createOscillator(),og=AC.createGain();os.frequency.setValueAtTime(o.thud,t);os.frequency.exponentialRampToValueAtTime(o.thud*.45,t+.09);
+    og.gain.setValueAtTime(o.tg||.35,t);og.gain.exponentialRampToValueAtTime(.001,t+.11);os.connect(og).connect(AC.destination);os.start(t);os.stop(t+.13)}}catch(e){}}
+const sfx={
+  discard:()=>{tap({f:3300,g:.8,d:.055,thud:200,tg:.45});tap({f:5400,g:.25,d:.03,at:.014})},
+  draw:()=>tap({f:4300,g:.22,d:.03}),
+  deal:()=>{for(let i=0;i<4;i++)tap({f:3500,g:.24,d:.03,at:i*.028})},
+  call:()=>{for(let i=0;i<3;i++)tap({f:3000,g:.6,d:.05,at:i*.075,thud:180,tg:.28})},
+  win:()=>{for(let i=0;i<17;i++)tap({f:2600+i*45,g:.5,d:.05,at:i*.032,thud:i%4?0:160,tg:.25})},
+  shuffle:()=>{for(let i=0;i<60;i++)tap({f:2000+Math.random()*2800,g:.1+Math.random()*.28,d:.04,at:Math.random()*1.35,thud:Math.random()<.15?140:0,tg:.12})},
+  dice:()=>{for(let i=0;i<10;i++)tap({f:5400,q:4,g:.4*(1-i/11),d:.025,at:i*.065+Math.random()*.03})}};
+const clack=()=>sfx.call();
+/* 報牌語音 */
+let voiceOn=true,VOICE=null;const PITCH=[1,.85,1.3,.7];
+function pickVoice(){try{const vs=speechSynthesis.getVoices();VOICE=vs.find(v=>/zh[-_]TW/i.test(v.lang))||vs.find(v=>/^zh|cmn|yue/i.test(v.lang))||null;return vs.length}catch(e){return 0}}
+function speak(s,p,urgent){if(!voiceOn||AUTO||typeof speechSynthesis==='undefined')return;try{
+  if(!VOICE&&pickVoice()&&!VOICE)return;if(urgent)speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(s);u.lang='zh-TW';if(VOICE)u.voice=VOICE;u.rate=speed===1?1.1:1.45;u.pitch=PITCH[p]??1;speechSynthesis.speak(u)}catch(e){}}
+const callName=t=>t>=31&&t<34?DRN[t]:tname(t);
+const RM=typeof matchMedia!=='undefined'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+function handRect(p){const el=document.querySelector('#p'+p+' .hd');return el&&el.getBoundingClientRect()}
+function flyLast(from){if(AUTO)return;const el=document.querySelector('.pond .tile.last'),k=Math.max(speed,.6);
+  if(!el||!from||RM||!el.animate){sfx.discard();return}
+  const r=el.getBoundingClientRect(),dx=from.left+from.width/2-r.left-r.width/2,dy=from.top+from.height/2-r.top-r.height/2;
+  el.animate([{transform:`translate(${dx}px,${dy}px) scale(1.5) rotate(${(Math.random()*16-8).toFixed(1)}deg)`},{transform:'none'}],{duration:270*k,easing:'cubic-bezier(.25,.8,.35,1)'});
+  setTimeout(sfx.discard,235*k)}
+
+if(!AUTO){
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act],button[data-t]');if(!b)return;
+  if(b.dataset.t!=null&&!b.dataset.act){if(G&&G.ui&&G.ui.mode==='self'&&resolver){G.fromRect=b.getBoundingClientRect();resolver({type:'discard',t:+b.dataset.t})}return}
+  const a=b.dataset.act,v=b.dataset.v;
+  switch(a){
+    case'tsumo':case'ron':case'pon':case'kan':case'pass':resolver&&resolver({type:a});break;
+    case'akan':case'kakan':resolver&&resolver({type:a,t:+v});break;
+    case'chi':resolver&&resolver({type:'chi',with:v.split(',').map(Number)});break;
+    case'modal-ok':closeModal();break;
+    case'modal-close':$('#modal').hidden=true;break;
+    case'start':try{AC=AC||new(window.AudioContext||window.webkitAudioContext)()}catch(e){}$('#modal').hidden=true;modalRes=null;newGame();break;
+    case'restart':$('#modal').hidden=true;modalRes=null;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)()}catch(e){}newGame();break;
+    case'help':modal(helpHTML(),true);break;
+    case'voice':voiceOn=!voiceOn;$('#voiceBtn').textContent='報牌語音：'+(voiceOn?'開':'關');if(!voiceOn)try{speechSynthesis.cancel()}catch(e){}break;
+    case'sound':soundOn=!soundOn;$('#soundBtn').textContent='音效：'+(soundOn?'開':'關');break;
+    case'speed':speed=speed===1?.45:1;$('#speedBtn').textContent='速度：'+(speed===1?'正常':'快速');try{localStorage.setItem('mj-speed',speed)}catch(e){}break;
+  }});
+document.addEventListener('pointerover',e=>{const b=e.target.closest('.hand .tile.can');if(!b||!G.ui)return;const t=+b.dataset.t,w=G.ui.ting[t],h=$('#hint');
+  if(h)h.innerHTML=w?`打 <b>${tname(t)}</b> → 聽 ${waitsHTML(w)}`:`打出 ${tname(t)}`});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#modal').hidden&&!modalRes)$('#modal').hidden=true});
+try{const s=+localStorage.getItem('mj-speed');if(s===.45){speed=s;$('#speedBtn').textContent='速度：快速'}}catch(e){}
+G={players:NAMES.map(name=>({name,score:20000,hand:[],melds:[],flowers:[],discards:[],drawn:null})),startDealer:0,dealer:0,round:0,lian:0,wall:[],cur:-1,last:null,reveal:false,say:{},ui:null};
+G.wall=new Array(144);G.back=0;G.breakPos=0;render();try{pickVoice();speechSynthesis.onvoiceschanged=pickVoice}catch(e){}modal(startHTML(),true);
+}else{window.__MJ={newGame,winC,shanten,waitsC,computeTai,cnt,getG:()=>G,setG:g=>G=g}}
+}
+</script>
+</body>
+</html>

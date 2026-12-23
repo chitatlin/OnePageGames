@@ -1,0 +1,1175 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>宇宙星光偶像之路</title>
+<style>
+/* VOICE: 夢幻又有點酷的偶像冒險
+   IDEA: 掌上遊戲機的螢幕外殼
+   PICTURE: 遊戲畫面本身
+   COLOUR and TYPE: 深紫夜空、紫藤花、藍色點綴;系統字
+   LAYOUT: 畫面 → 按鈕 → 提示,從上往下 */
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:#1a0f2e;color:#f3e8ff;font-family:system-ui,"PingFang TC","Microsoft JhengHei",sans-serif;display:flex;flex-direction:column;align-items:center;padding:8px 0}
+#cv{width:min(100%,800px);height:auto;display:block;border-radius:14px;touch-action:none;outline:none;box-shadow:0 0 0 3px #3b2466,0 0 30px #7c3aed66;background:#000}
+#bar{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:8px;max-width:800px;padding:0 6px}
+#bar button{font:600 14px system-ui,"PingFang TC",sans-serif;color:#f5ecff;background:#3b2466;border:1px solid #6d4bb0;border-radius:10px;padding:8px 10px;min-height:40px;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+#bar button:active{background:#6d4bb0}
+#tip{font-size:13px;opacity:.8;margin-top:6px;text-align:center;padding:0 10px;max-width:800px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="cv" width="800" height="520" tabindex="0"></canvas>
+<div id="bar">
+  <button data-hold="ArrowUp">⬆️ 前進</button>
+  <button data-hold="ArrowDown">⬇️ 後退</button>
+  <button data-hold="ArrowLeft">↺ 左轉</button>
+  <button data-hold="ArrowRight">↻ 右轉</button>
+  <button data-press="f">🦇 飛</button>
+  <button data-hold=" ">⏫ 上升</button>
+  <button data-hold="shift">⏬ 下降</button>
+  <button data-press="e">🎤 唱歌</button>
+  <button data-press="c">📸 拍照</button>
+  <button data-press="b">👗 衣櫃</button>
+  <button data-press="p">⏸️ 暫停</button>
+  <button data-press="m" id="muteBtn">🔊 聲音</button>
+</div>
+<div id="tip">👆 先點一下遊戲畫面就開始!WASD/方向鍵走路 · 拖曳滑鼠轉頭 · F 飛 · E 唱歌 · C 拍照 · B 衣櫃 · P 暫停 · M 聲音</div>
+<script>
+{
+// ===================== 設定(想改難度就改這裡) =====================
+const SETTINGS = {
+  W: 800, H: 520, 焦距: 430,
+  世界半徑: 68,
+  舞台: { x: 0, z: -38, 半徑: 6 },
+  出生點: { x: 0, z: 22 },
+  走路速度: 6.5, 飛行速度: 10, 轉頭速度: 2.2, 上升速度: 6,
+  眼睛高度: 1.6, 最高飛行: 16,
+  需要歌迷: 10, 星光數: 30, 衣服數: 25, 麥克風數: 6,
+  樹數: 46, 水晶數: 55, 花叢數: 70, 浮島數: 6,
+  小表演: { bpm: 100, 拍數: 8, 需要打中: 6 },
+  演唱會: { bpm: 128 },
+  判定: { 完美: 0.08, 不錯: 0.17, 麥克風倍數: 2 },
+  分數: { 完美: 1, 不錯: 0.6 },
+  星光加分: 1, 銀星: 60, 金星: 85,
+  互動距離: 3.6, 舞台距離: 12
+};
+const W = SETTINGS.W, H = SETTINGS.H, FOCAL = SETTINGS.焦距;
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const muteBtn = document.getElementById('muteBtn');
+
+// ===================== 小工具 =====================
+function 亂數種子(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const rnd = 亂數種子(20261205);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+function wrapA(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
+function dist2(ax, az, bx, bz) { const dx = ax - bx, dz = az - bz; return Math.sqrt(dx * dx + dz * dz); }
+function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function star(g, x, y, r1, r2, n) { g.beginPath(); for (let i = 0; i < n * 2; i++) { const r = i % 2 ? r2 : r1, a = -Math.PI / 2 + i * Math.PI / n; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); }
+function glowText(t, x, y, size, color, align, glow) { ctx.save(); ctx.font = `900 ${size}px system-ui,"PingFang TC","Microsoft JhengHei",sans-serif`; ctx.textAlign = align || 'center'; ctx.textBaseline = 'middle'; ctx.shadowColor = glow || '#c084fc'; ctx.shadowBlur = size * 0.5; ctx.fillStyle = color; ctx.fillText(t, x, y); ctx.restore(); }
+function text(t, x, y, size, color, align, weight) { ctx.font = `${weight || 700} ${size}px system-ui,"PingFang TC","Microsoft JhengHei",sans-serif`; ctx.textAlign = align || 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = color; ctx.fillText(t, x, y); }
+
+// ===================== 衣服(預設 + 25 套) =====================
+const OUTFITS = [
+  { name: '暗黑星光(原本的)', top: '#1c1c22', skirt: '#3d3d48', frill: '#e5e7eb', acc: 'none' },
+  { name: '紫藤花洋裝', top: '#7c3aed', skirt: '#c084fc', frill: '#f5d0fe', acc: 'flower' },
+  { name: '水晶公主', top: '#a5f3fc', skirt: '#e0f2fe', frill: '#ffffff', acc: 'crown' },
+  { name: '銀河披風', top: '#1e1b4b', skirt: '#312e81', frill: '#a5b4fc', acc: 'cape' },
+  { name: '草莓甜心', top: '#f472b6', skirt: '#fbcfe8', frill: '#ffffff', acc: 'bow' },
+  { name: '午夜貓咪', top: '#111827', skirt: '#4c1d95', frill: '#c4b5fd', acc: 'star' },
+  { name: '星星水手服', top: '#f8fafc', skirt: '#1d4ed8', frill: '#ffffff', acc: 'sailor' },
+  { name: '月光白', top: '#f1f5f9', skirt: '#cbd5e1', frill: '#ffffff', acc: 'moon' },
+  { name: '霓虹搖滾', top: '#0f172a', skirt: '#db2777', frill: '#f9a8d4', acc: 'chain' },
+  { name: '薄荷汽水', top: '#6ee7b7', skirt: '#a7f3d0', frill: '#ffffff', acc: 'bow' },
+  { name: '火焰舞者', top: '#dc2626', skirt: '#f97316', frill: '#fde68a', acc: 'star' },
+  { name: '海洋精靈', top: '#0ea5e9', skirt: '#38bdf8', frill: '#e0f2fe', acc: 'flower' },
+  { name: '黃金巨星', top: '#eab308', skirt: '#fde68a', frill: '#ffffff', acc: 'crown' },
+  { name: '蝴蝶夢', top: '#a855f7', skirt: '#f0abfc', frill: '#ffffff', acc: 'butterfly' },
+  { name: '黑玫瑰', top: '#18181b', skirt: '#7f1d1d', frill: '#fca5a5', acc: 'flower' },
+  { name: '棉花糖', top: '#fbcfe8', skirt: '#bfdbfe', frill: '#ffffff', acc: 'bow' },
+  { name: '雷電龐克', top: '#1f2937', skirt: '#eab308', frill: '#1f2937', acc: 'chain' },
+  { name: '冰雪女王', top: '#e0f2fe', skirt: '#7dd3fc', frill: '#ffffff', acc: 'crown' },
+  { name: '櫻花祭', top: '#fda4af', skirt: '#fecdd3', frill: '#ffffff', acc: 'flower' },
+  { name: '宇宙太空裝', top: '#e5e7eb', skirt: '#94a3b8', frill: '#f8fafc', acc: 'cape' },
+  { name: '紫水晶', top: '#6d28d9', skirt: '#a78bfa', frill: '#ede9fe', acc: 'star' },
+  { name: '彩虹糖', top: '#f87171', skirt: '#60a5fa', frill: '#fde047', acc: 'rainbow' },
+  { name: '夜光蝙蝠', top: '#0b1020', skirt: '#1e3a8a', frill: '#60a5fa', acc: 'moon' },
+  { name: '甜點師', top: '#fef3c7', skirt: '#f9a8d4', frill: '#ffffff', acc: 'bow' },
+  { name: '星雲禮服', top: '#4338ca', skirt: '#ec4899', frill: '#fbcfe8', acc: 'butterfly' },
+  { name: '超新星', top: '#ffffff', skirt: '#a78bfa', frill: '#fef9c3', acc: 'crown' }
+];
+
+// ===================== 美術:偶像 =====================
+// 手臂角度:a1 上臂、a2 前臂(0 = 往下,越大越往外往上)
+const POSES = {
+  stand: { L: [0.15, 0.1], R: [0.3, -0.7], legs: 0 },
+  wave: { L: [0.15, 0.1], R: [2.4, 2.9], legs: 0 },
+  peace: { L: [0.2, 0.05], R: [2.2, 3.3], legs: 1 },
+  heart: { L: [2.4, 3.7], R: [2.4, 3.7], legs: 0 },
+  spread: { L: [1.4, 1.7], R: [1.4, 1.7], legs: 2 },
+  dance1: { L: [2.5, 2.8], R: [0.7, 0.2], legs: 3 },
+  dance2: { L: [0.7, 0.2], R: [2.5, 2.8], legs: 4 },
+  sing: { L: [0.35, 3.4], R: [0.9, 1.4], legs: 1 }
+};
+const SKIN = '#f8e8e2', HAIR = '#15141b', PHONE = '#2346b0';
+
+function drawWing(g, side, flap) {
+  g.save(); g.translate(side * 6, -56); g.scale(side * (1 - flap * 0.35), 1); g.rotate(-flap * 0.25);
+  const gr = g.createLinearGradient(0, -30, 44, 20); gr.addColorStop(0, '#2a2a36'); gr.addColorStop(1, '#0d0d14');
+  g.fillStyle = gr;
+  g.beginPath(); g.moveTo(0, 0); g.lineTo(14, -24); g.lineTo(42, -34); g.lineTo(46, -28);
+  g.quadraticCurveTo(44, -10, 48, 14); g.quadraticCurveTo(40, 8, 36, 18); g.quadraticCurveTo(30, 10, 24, 20);
+  g.quadraticCurveTo(18, 10, 10, 16); g.quadraticCurveTo(6, 8, 0, 8); g.closePath(); g.fill();
+  g.strokeStyle = '#4b4b5e'; g.lineWidth = 1.2;
+  g.beginPath(); g.moveTo(14, -24); g.lineTo(36, 18); g.moveTo(42, -34); g.lineTo(48, 14); g.moveTo(14, -24); g.lineTo(24, 20); g.moveTo(14, -24); g.lineTo(10, 16); g.stroke();
+  g.restore();
+}
+function armPts(side, a1, a2) {
+  const sx = side * 11, sy = -54, L1 = 9.5, L2 = 9;
+  const ex = sx + side * Math.sin(a1) * L1, ey = sy + Math.cos(a1) * L1;
+  const hx = ex + side * Math.sin(a2) * L2, hy = ey + Math.cos(a2) * L2;
+  return { sx, sy, ex, ey, hx, hy };
+}
+function drawArm(g, p) {
+  g.strokeStyle = SKIN; g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = 5;
+  g.beginPath(); g.moveTo(p.sx, p.sy); g.lineTo(p.ex, p.ey); g.lineTo(p.hx, p.hy); g.stroke();
+  g.fillStyle = SKIN; g.beginPath(); g.arc(p.hx, p.hy, 3.2, 0, 7); g.fill();
+}
+function drawTumbler(g, x, y) {
+  g.save(); g.translate(x, y);
+  g.fillStyle = '#1b2a63'; rr(g, -4.5, -6, 9, 18, 2.5); g.fill();
+  g.fillStyle = '#2c3f8a'; g.fillRect(-3, -5, 2, 15);
+  g.strokeStyle = '#1b2a63'; g.lineWidth = 2; g.beginPath(); g.arc(5, 0, 3.5, -1.2, 1.2); g.stroke();
+  g.fillStyle = '#f1f5f9'; rr(g, -5, -9, 10, 3.5, 1.5); g.fill();
+  g.strokeStyle = '#f8fafc'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(1, -9); g.lineTo(2.5, -15); g.stroke();
+  g.restore();
+}
+function drawMic(g, x, y) {
+  g.save(); g.translate(x, y); g.rotate(-0.4);
+  g.fillStyle = '#e5e7eb'; g.fillRect(-1.6, -2, 3.2, 10);
+  const gr = g.createRadialGradient(-1, -5, 0.5, 0, -4, 4); gr.addColorStop(0, '#fff'); gr.addColorStop(1, '#a78bfa');
+  g.fillStyle = gr; g.beginPath(); g.arc(0, -4, 3.6, 0, 7); g.fill();
+  g.restore();
+}
+function drawAccessory(g, acc, t) {
+  g.save();
+  if (acc === 'flower') {
+    for (let i = 0; i < 5; i++) { const a = i * 1.256; g.fillStyle = '#d8b4fe'; g.beginPath(); g.arc(-15 + Math.cos(a) * 3, -82 + Math.sin(a) * 3, 2.6, 0, 7); g.fill(); }
+    g.fillStyle = '#fde047'; g.beginPath(); g.arc(-15, -82, 1.8, 0, 7); g.fill();
+  } else if (acc === 'crown') {
+    const gr = g.createLinearGradient(0, -100, 0, -90); gr.addColorStop(0, '#fff7c2'); gr.addColorStop(1, '#eab308');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(-8, -88); g.lineTo(-8, -97); g.lineTo(-4, -93); g.lineTo(0, -100); g.lineTo(4, -93); g.lineTo(8, -97); g.lineTo(8, -88); g.closePath(); g.fill();
+    g.fillStyle = '#ec4899'; g.beginPath(); g.arc(0, -92, 1.5, 0, 7); g.fill();
+  } else if (acc === 'bow') {
+    g.fillStyle = '#f472b6'; g.beginPath(); g.moveTo(14, -86); g.lineTo(8, -91); g.lineTo(8, -81); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(14, -86); g.lineTo(20, -91); g.lineTo(20, -81); g.closePath(); g.fill();
+    g.fillStyle = '#be185d'; g.beginPath(); g.arc(14, -86, 2, 0, 7); g.fill();
+  } else if (acc === 'star' || acc === 'rainbow') {
+    g.fillStyle = '#fde047'; star(g, -14, -84, 4.5, 2, 5); g.fill();
+  } else if (acc === 'moon') {
+    g.fillStyle = '#fef9c3'; g.beginPath(); g.arc(-14, -84, 4, 0, 7); g.fill();
+    g.fillStyle = HAIR; g.beginPath(); g.arc(-12, -85.5, 3.4, 0, 7); g.fill();
+  } else if (acc === 'butterfly') {
+    const f = Math.sin(t * 8) * 0.3 + 0.8;
+    g.fillStyle = '#c084fc'; g.beginPath(); g.ellipse(-17 - 3 * f, -86, 3 * f, 4, -0.3, 0, 7); g.fill(); g.beginPath(); g.ellipse(-13 + 3 * f, -86, 3 * f, 4, 0.3, 0, 7); g.fill();
+  } else if (acc === 'sailor') {
+    g.fillStyle = '#1d4ed8'; g.beginPath(); g.moveTo(-11, -56); g.lineTo(0, -48); g.lineTo(11, -56); g.lineTo(9, -52); g.lineTo(0, -45); g.lineTo(-9, -52); g.closePath(); g.fill();
+    g.fillStyle = '#ef4444'; g.beginPath(); g.moveTo(0, -48); g.lineTo(-3, -43); g.lineTo(3, -43); g.closePath(); g.fill();
+  } else if (acc === 'chain') {
+    g.strokeStyle = '#d1d5db'; g.lineWidth = 0.9; g.beginPath(); g.moveTo(-10, -35); g.quadraticCurveTo(-2, -28, 8, -34); g.stroke();
+  }
+  g.restore();
+}
+
+// 畫偶像:x,y 是腳底,h 是總高度(像素)
+function drawIdol(g, x, y, h, o) {
+  o = o || {};
+  const u = h / 100, t = o.t || 0, of = OUTFITS[o.outfit || 0] || OUTFITS[0], P = POSES[o.pose || 'stand'] || POSES.stand;
+  const flap = o.flap !== undefined ? o.flap : (Math.sin(t * 2.2) * 0.5 + 0.5) * 0.25;
+  g.save(); g.translate(x, y - (o.bounce || 0) * u); g.scale(u, u);
+  // 影子
+  g.fillStyle = 'rgba(15,0,35,.35)'; g.beginPath(); g.ellipse(0, 0, 22, 4, 0, 0, 7); g.fill();
+  // 翅膀
+  drawWing(g, -1, flap); drawWing(g, 1, flap);
+  // 披風
+  if (of.acc === 'cape') { g.fillStyle = of.skirt; g.beginPath(); g.moveTo(-11, -56); g.quadraticCurveTo(-22, -30, -20, -10); g.lineTo(20, -10); g.quadraticCurveTo(22, -30, 11, -56); g.closePath(); g.fill(); }
+  // 後面的頭髮
+  g.fillStyle = HAIR; g.beginPath(); g.moveTo(-17, -82); g.quadraticCurveTo(-24, -58, -18, -38); g.lineTo(-10, -42); g.lineTo(10, -42); g.lineTo(18, -38); g.quadraticCurveTo(24, -58, 17, -82); g.closePath(); g.fill();
+  // 腿
+  const lg = [[0, 0], [0, -2], [-3, 3], [-4, -3], [3, -3]][P.legs] || [0, 0];
+  g.fillStyle = SKIN;
+  g.fillRect(-8 + lg[0] * 0.5, -24, 5.5, 16 + Math.min(0, lg[1])); g.fillRect(2.5 + lg[0] * 0.5 * (P.legs === 2 ? -1 : 1), -24, 5.5, 16 + Math.min(0, -lg[1]));
+  // 靴子
+  g.fillStyle = '#1e3a8a';
+  rr(g, -10 + lg[0] * 0.5, -9 + Math.min(0, lg[1]), 9.5, 9, 3); g.fill();
+  rr(g, 0.5 + lg[0] * 0.5 * (P.legs === 2 ? -1 : 1), -9 + Math.min(0, -lg[1]), 9.5, 9, 3); g.fill();
+  g.fillStyle = '#111'; g.fillRect(-10 + lg[0] * 0.5, -1.5 + Math.min(0, lg[1]), 9.5, 1.5); g.fillRect(0.5 + lg[0] * 0.5 * (P.legs === 2 ? -1 : 1), -1.5 + Math.min(0, -lg[1]), 9.5, 1.5);
+  // 裙子(三層)
+  g.fillStyle = of.frill; g.beginPath(); g.moveTo(-12, -36); g.lineTo(12, -36); g.lineTo(20, -20); g.lineTo(-20, -20); g.closePath(); g.fill();
+  for (let i = 0; i < 3; i++) {
+    const y0 = -36 + i * 4.5, y1 = y0 + 8, w0 = 12 + i * 2.5, w1 = 15 + i * 2.5;
+    g.fillStyle = i === 1 ? shade(of.skirt, -12) : of.skirt;
+    g.beginPath(); g.moveTo(-w0, y0); g.lineTo(w0, y0); g.lineTo(w1 + 1, y1); g.quadraticCurveTo(0, y1 + 2, -w1 - 1, y1); g.closePath(); g.fill();
+    if (of.acc === 'rainbow') { g.fillStyle = ['#fde047', '#4ade80', '#c084fc'][i]; g.fillRect(-w1, y1 - 1.5, w1 * 2, 1.5); }
+  }
+  // 皮帶
+  g.fillStyle = '#f1f5f9'; g.fillRect(-12, -38, 24, 2.6); g.fillStyle = '#9ca3af'; g.fillRect(-1.5, -38.2, 3, 3);
+  g.strokeStyle = '#cbd5e1'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(-5, -36); g.lineTo(-6, -18); g.stroke();
+  // 肚子 + 上衣
+  g.fillStyle = SKIN; g.fillRect(-9.5, -42, 19, 4.5);
+  g.fillStyle = of.top; g.beginPath(); g.moveTo(-11, -56); g.quadraticCurveTo(-12, -48, -10, -42); g.lineTo(10, -42); g.quadraticCurveTo(12, -48, 11, -56); g.quadraticCurveTo(0, -52, -11, -56); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(-6, -44); g.lineTo(0, -46); g.lineTo(6, -44); g.stroke();
+  // 項圈
+  g.fillStyle = '#111'; g.fillRect(-4, -58, 8, 2); g.strokeStyle = '#d1d5db'; g.lineWidth = 0.7; g.beginPath(); g.arc(0, -56, 1.3, 0, 7); g.stroke();
+  drawAccessory(g, of.acc === 'sailor' || of.acc === 'chain' ? of.acc : '', t);
+  // 手臂
+  const pl = armPts(-1, P.L[0], P.L[1]), pr = armPts(1, P.R[0], P.R[1]);
+  drawArm(g, pl); drawArm(g, pr);
+  if ((o.pose || 'stand') === 'sing') drawMic(g, pl.hx, pl.hy);
+  drawTumbler(g, pr.hx + 1, pr.hy + 2);
+  // 脖子 + 臉
+  g.fillStyle = SKIN; g.fillRect(-3, -60, 6, 4);
+  g.beginPath(); g.ellipse(0, -72, 16, 15, 0, 0, 7); g.fill();
+  // 頭頂包包頭
+  g.fillStyle = HAIR; g.beginPath(); g.arc(0, -91, 5, 0, 7); g.fill();
+  // 頭髮(上半)
+  g.beginPath(); g.ellipse(0, -77, 17.5, 13, 0, Math.PI, 0); g.fill();
+  // 瀏海
+  g.beginPath(); g.moveTo(-17, -78); g.lineTo(-15, -66); g.lineTo(-11, -74); g.lineTo(-8, -67); g.lineTo(-4, -75); g.lineTo(0, -69); g.lineTo(3, -76); g.lineTo(7, -67); g.lineTo(10, -75); g.lineTo(14, -66); g.lineTo(17, -78); g.closePath(); g.fill();
+  // 兩邊垂下的頭髮
+  g.beginPath(); g.moveTo(-17, -78); g.quadraticCurveTo(-19, -60, -14, -48); g.lineTo(-13, -62); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(17, -78); g.quadraticCurveTo(19, -60, 14, -48); g.lineTo(13, -62); g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(140,140,190,.35)'; g.lineWidth = 1; g.beginPath(); g.arc(-4, -80, 8, 3.6, 4.4); g.stroke();
+  // 眼睛(半睜的酷酷眼)
+  const blink = o.blink || (Math.sin(t * 1.3) > 0.985 ? 1 : 0);
+  for (const s of [-1, 1]) {
+    const ex = s * 6.5, ey = -68;
+    if (blink || o.happy) {
+      g.strokeStyle = '#1b1b2a'; g.lineWidth = 1.4; g.beginPath();
+      if (o.happy) g.arc(ex, ey + 1, 3.5, Math.PI * 1.1, Math.PI * 1.9); else { g.moveTo(ex - 4, ey); g.lineTo(ex + 4, ey); }
+      g.stroke(); continue;
+    }
+    g.fillStyle = '#fff'; g.beginPath(); g.ellipse(ex, ey, 4.4, 4.2, 0, 0, 7); g.fill();
+    const ir = g.createLinearGradient(0, ey - 4, 0, ey + 4); ir.addColorStop(0, '#1e3a8a'); ir.addColorStop(1, '#3b82f6');
+    g.fillStyle = ir; g.beginPath(); g.ellipse(ex + s * 0.3, ey + 0.6, 3.2, 3.6, 0, 0, 7); g.fill();
+    g.fillStyle = '#0b1130'; g.beginPath(); g.arc(ex + s * 0.3, ey + 0.8, 1.5, 0, 7); g.fill();
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(ex - 1, ey - 0.6, 1, 0, 7); g.fill();
+    // 半垂眼皮
+    g.fillStyle = SKIN; g.beginPath(); g.ellipse(ex, ey - 3.4, 5, 2.6, 0, 0, 7); g.fill();
+    g.strokeStyle = '#1b1b2a'; g.lineWidth = 1.3; g.beginPath(); g.moveTo(ex - 4.8, ey - 1.6); g.quadraticCurveTo(ex, ey - 2.6, ex + 4.8, ey - 1.6); g.stroke();
+  }
+  // 腮紅
+  g.fillStyle = 'rgba(244,114,182,.35)'; g.beginPath(); g.ellipse(-10, -63, 3, 1.6, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(10, -63, 3, 1.6, 0, 0, 7); g.fill();
+  // 嘴巴 :3 + 小虎牙
+  g.strokeStyle = '#5b2333'; g.lineWidth = 0.9; g.beginPath();
+  if (o.mouth) { g.fillStyle = '#7f1d3a'; g.ellipse(0, -61.5, 2, 1.8 * o.mouth + 0.5, 0, 0, 7); g.fill(); }
+  else { g.moveTo(-2.4, -62); g.quadraticCurveTo(-1.2, -60.6, 0, -62); g.quadraticCurveTo(1.2, -60.6, 2.4, -62); g.stroke(); }
+  g.fillStyle = '#fff'; g.beginPath(); g.moveTo(0.6, -61.6); g.lineTo(1.8, -61.6); g.lineTo(1.2, -59.8); g.closePath(); g.fill();
+  // 耳機 + 貓耳
+  g.strokeStyle = PHONE; g.lineWidth = 2.6; g.beginPath(); g.arc(0, -74, 18, Math.PI * 1.08, Math.PI * 1.92); g.stroke();
+  for (const s of [-1, 1]) {
+    g.fillStyle = PHONE; g.beginPath(); g.moveTo(s * 7, -88); g.lineTo(s * 15, -99); g.lineTo(s * 17, -84); g.closePath(); g.fill();
+    g.fillStyle = '#e5e7eb'; g.beginPath(); g.moveTo(s * 9.5, -88); g.lineTo(s * 14.5, -95); g.lineTo(s * 15.2, -86.5); g.closePath(); g.fill();
+    g.fillStyle = '#1a2d70'; g.beginPath(); g.ellipse(s * 17, -70, 4, 6.5, 0, 0, 7); g.fill();
+    g.fillStyle = PHONE; g.beginPath(); g.ellipse(s * 17.6, -70, 3, 5.2, 0, 0, 7); g.fill();
+  }
+  drawAccessory(g, of.acc === 'sailor' || of.acc === 'chain' || of.acc === 'cape' ? '' : of.acc, t);
+  g.restore();
+}
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16); let r = (n >> 16) + amt, gg = (n >> 8 & 255) + amt, b = (n & 255) + amt;
+  return 'rgb(' + clamp(r, 0, 255) + ',' + clamp(gg, 0, 255) + ',' + clamp(b, 0, 255) + ')';
+}
+
+// ===================== 美術:水晶精靈歌迷 =====================
+function drawFan(g, x, y, h, t, hue, happy, seed) {
+  const u = h / 100, bob = Math.sin(t * 3 + seed) * 4;
+  g.save(); g.translate(x, y); g.scale(u, u);
+  g.fillStyle = 'rgba(20,0,40,.3)'; g.beginPath(); g.ellipse(0, 0, 22, 5, 0, 0, 7); g.fill();
+  g.translate(0, bob - 8);
+  const glow = g.createRadialGradient(0, -45, 5, 0, -45, 60); glow.addColorStop(0, `hsla(${hue},100%,80%,.45)`); glow.addColorStop(1, `hsla(${hue},100%,80%,0)`);
+  g.fillStyle = glow; g.beginPath(); g.arc(0, -45, 60, 0, 7); g.fill();
+  // 小翅膀
+  const f = Math.sin(t * 10 + seed) * 0.3;
+  g.fillStyle = 'rgba(255,255,255,.55)';
+  g.beginPath(); g.ellipse(-28, -60, 14, 7, -0.6 + f, 0, 7); g.fill(); g.beginPath(); g.ellipse(28, -60, 14, 7, 0.6 - f, 0, 7); g.fill();
+  // 水晶身體
+  const bg = g.createLinearGradient(-30, -95, 30, -5); bg.addColorStop(0, `hsla(${hue},90%,88%,.95)`); bg.addColorStop(0.6, `hsla(${hue},80%,70%,.92)`); bg.addColorStop(1, `hsla(${hue + 30},70%,55%,.95)`);
+  g.fillStyle = bg; g.beginPath(); g.moveTo(0, -98); g.quadraticCurveTo(34, -50, 26, -22); g.quadraticCurveTo(0, 2, -26, -22); g.quadraticCurveTo(-34, -50, 0, -98); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -96); g.lineTo(-8, -40); g.lineTo(0, -6); g.moveTo(-8, -40); g.lineTo(-24, -28); g.stroke();
+  // 臉
+  g.fillStyle = '#2a1840';
+  if (happy) { g.lineWidth = 3; g.strokeStyle = '#2a1840'; g.beginPath(); g.arc(-9, -44, 4, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); g.beginPath(); g.arc(9, -44, 4, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); }
+  else { g.beginPath(); g.ellipse(-9, -45, 3.5, 5, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(9, -45, 3.5, 5, 0, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(-8, -47, 1.4, 0, 7); g.arc(10, -47, 1.4, 0, 7); g.fill(); }
+  g.fillStyle = 'rgba(244,114,182,.55)'; g.beginPath(); g.ellipse(-16, -36, 4, 2.4, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(16, -36, 4, 2.4, 0, 0, 7); g.fill();
+  g.strokeStyle = '#2a1840'; g.lineWidth = 2; g.beginPath(); g.arc(0, -37, 3.5, 0.2, Math.PI - 0.2); g.stroke();
+  // 螢光棒
+  const sw = Math.sin(t * 6 + seed) * 0.5;
+  g.save(); g.translate(24, -30); g.rotate(-0.4 + sw);
+  g.strokeStyle = `hsl(${hue + 60},100%,75%)`; g.shadowColor = g.strokeStyle; g.shadowBlur = 12; g.lineWidth = 5; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -28); g.stroke(); g.restore();
+  g.restore();
+}
+
+// ===================== 美術:預先畫好的場景圖 =====================
+function makeTree(v) {
+  const c = makeCanvas(220, 340), g = c.getContext('2d'), R = 亂數種子(100 + v), cx = 110;
+  const hues = [[275, 300], [300, 330], [230, 270]][v];
+  const gl = g.createRadialGradient(cx, 130, 10, cx, 130, 110); gl.addColorStop(0, `hsla(${hues[0]},90%,80%,.35)`); gl.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gl; g.fillRect(0, 0, 220, 340);
+  const tg = g.createLinearGradient(cx - 14, 0, cx + 14, 0); tg.addColorStop(0, '#9ea8f5'); tg.addColorStop(0.5, '#f4ecff'); tg.addColorStop(1, '#6f62c9');
+  g.fillStyle = tg; g.beginPath(); g.moveTo(cx - 13, 340); g.lineTo(cx - 7, 150); g.lineTo(cx, 118); g.lineTo(cx + 7, 150); g.lineTo(cx + 13, 340); g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(cx, 122); g.lineTo(cx - 2, 340); g.stroke();
+  for (let i = 0; i < 5; i++) {
+    const by = 160 + i * 22, d = i % 2 ? 1 : -1, ln = 34 + R() * 34, ty = by - 26 - R() * 26;
+    g.fillStyle = 'rgba(200,190,255,.85)'; g.beginPath(); g.moveTo(cx, by); g.lineTo(cx + d * ln, ty); g.lineTo(cx + d * (ln - 6), ty + 6); g.lineTo(cx, by + 8); g.closePath(); g.fill();
+  }
+  for (let i = 0; i < 16; i++) {
+    const a = R() * Math.PI * 2, d = R() * 70, x = cx + Math.cos(a) * d, y = 92 + Math.sin(a) * d * 0.45, r = 18 + R() * 16;
+    const bg = g.createRadialGradient(x - r * .3, y - r * .3, 2, x, y, r); bg.addColorStop(0, `hsla(${hues[0] + R() * 20},90%,92%,.9)`); bg.addColorStop(1, `hsla(${hues[0]},70%,60%,.15)`);
+    g.fillStyle = bg; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+  for (let i = 0; i < 24; i++) {
+    const x = cx - 88 + R() * 176, y0 = 78 + R() * 50, len = 50 + R() * 95;
+    for (let j = 0; j < len; j += 5) {
+      const k = j / len, w = (1 - k) * 6 + 2, hh = lerp(hues[0], hues[1], k);
+      g.fillStyle = `hsla(${hh},85%,${72 + k * 18}%,.9)`; g.beginPath(); g.arc(x + Math.sin(j * 0.2 + i) * 2 + (R() - .5) * 3, y0 + j, w * 0.62, 0, 7); g.fill();
+    }
+  }
+  for (let i = 0; i < 18; i++) { g.fillStyle = 'rgba(255,255,255,.9)'; g.fillRect(cx - 90 + R() * 180, 40 + R() * 200, 2, 2); }
+  return c;
+}
+function makeCrystal(v) {
+  const c = makeCanvas(140, 160), g = c.getContext('2d'), R = 亂數種子(300 + v);
+  const gl = g.createRadialGradient(70, 110, 5, 70, 110, 70); gl.addColorStop(0, 'rgba(165,180,252,.45)'); gl.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gl; g.fillRect(0, 0, 140, 160);
+  const n = 3 + Math.floor(R() * 3);
+  for (let i = 0; i < n; i++) {
+    const x = 40 + R() * 60, h = 50 + R() * 90, w = 10 + R() * 10, tilt = (R() - .5) * 30, hue = 200 + R() * 100;
+    const gr = g.createLinearGradient(x - w, 0, x + w, 0); gr.addColorStop(0, `hsla(${hue},80%,75%,.9)`); gr.addColorStop(.5, `hsla(${hue},90%,95%,.95)`); gr.addColorStop(1, `hsla(${hue},70%,55%,.9)`);
+    g.fillStyle = gr; g.beginPath(); g.moveTo(x - w, 160); g.lineTo(x - w + tilt * .7, 160 - h + 12); g.lineTo(x + tilt, 160 - h); g.lineTo(x + w + tilt * .7, 160 - h + 12); g.lineTo(x + w, 160); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x + tilt, 160 - h); g.lineTo(x + 2, 160); g.stroke();
+  }
+  return c;
+}
+function makeBush(v) {
+  const c = makeCanvas(120, 70), g = c.getContext('2d'), R = 亂數種子(500 + v);
+  g.fillStyle = '#3c2a6e'; g.beginPath(); g.ellipse(60, 58, 50, 14, 0, 0, 7); g.fill();
+  for (let i = 0; i < 30; i++) { const x = 15 + R() * 90, y = 25 + R() * 35; g.fillStyle = `hsla(${270 + R() * 50},80%,${65 + R() * 25}%,.95)`; g.beginPath(); g.arc(x, y, 4 + R() * 4, 0, 7); g.fill(); }
+  for (let i = 0; i < 6; i++) { g.fillStyle = '#fff'; g.fillRect(15 + R() * 90, 20 + R() * 35, 2, 2); }
+  return c;
+}
+function makeWall() {
+  const c = makeCanvas(100, 420), g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 100, 0); gr.addColorStop(0, '#5b4bb3'); gr.addColorStop(.5, '#d9ccff'); gr.addColorStop(1, '#3b2d84');
+  g.fillStyle = gr; g.beginPath(); g.moveTo(5, 420); g.lineTo(20, 60); g.lineTo(50, 0); g.lineTo(80, 60); g.lineTo(95, 420); g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 2; g.beginPath(); g.moveTo(50, 0); g.lineTo(48, 420); g.stroke();
+  return c;
+}
+const SPR = { tree: [0, 1, 2].map(makeTree), crystal: [0, 1, 2, 3].map(makeCrystal), bush: [0, 1, 2].map(makeBush), wall: makeWall() };
+
+// ===================== 聲音(Web Audio 程式產生) =====================
+let AC = null, master = null, musicG = null, sfxG = null, noiseBuf = null, muted = false;
+function initAudio() {
+  if (AC) { try { if (AC.state === 'suspended') AC.resume(); } catch (e) {} return; }
+  try {
+    const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+    AC = new A(); master = AC.createGain(); master.gain.value = muted ? 0 : 0.8;
+    const comp = AC.createDynamicsCompressor(); master.connect(comp); comp.connect(AC.destination);
+    musicG = AC.createGain(); musicG.gain.value = 0.55; musicG.connect(master);
+    sfxG = AC.createGain(); sfxG.gain.value = 0.7; sfxG.connect(master);
+    noiseBuf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    if (state !== 'title' && !music.mode) setMusic('explore');
+  } catch (e) { AC = null; }
+}
+function audioOK() { return !!(AC && AC.state === 'running'); }
+const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+function tone(f, t, d, type, v, dest, att, cut) {
+  if (!AC) return;
+  try {
+    const o = AC.createOscillator(), gn = AC.createGain(); o.type = type || 'sine'; o.frequency.setValueAtTime(f, t);
+    let node = o; if (cut) { const fl = AC.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = cut; o.connect(fl); node = fl; }
+    node.connect(gn); gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(v, t + (att || 0.01)); gn.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    gn.connect(dest || sfxG); o.start(t); o.stop(t + d + 0.05);
+  } catch (e) {}
+}
+function noise(t, d, v, freq, type, dest) {
+  if (!AC || !noiseBuf) return;
+  try {
+    const s = AC.createBufferSource(); s.buffer = noiseBuf; const fl = AC.createBiquadFilter(); fl.type = type || 'highpass'; fl.frequency.value = freq || 6000;
+    const gn = AC.createGain(); gn.gain.setValueAtTime(v, t); gn.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    s.connect(fl); fl.connect(gn); gn.connect(dest || sfxG); s.start(t); s.stop(t + d + 0.05);
+  } catch (e) {}
+}
+function kick(t, v) {
+  if (!AC) return;
+  try { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.14);
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32); o.connect(g); g.connect(musicG); o.start(t); o.stop(t + 0.35); } catch (e) {}
+}
+function sfx(name) {
+  if (!AC) return; const t = AC.currentTime + 0.01;
+  if (name === 'shard') { tone(1318, t, 0.18, 'sine', 0.25); tone(1976, t + 0.06, 0.3, 'sine', 0.2); }
+  else if (name === 'gift') { [72, 76, 79, 84].forEach((m, i) => tone(mtof(m), t + i * 0.07, 0.3, 'triangle', 0.22)); }
+  else if (name === 'mic') { [79, 83, 86, 91].forEach((m, i) => tone(mtof(m), t + i * 0.05, 0.25, 'sine', 0.18)); }
+  else if (name === 'join') { [67, 71, 74, 79, 83].forEach((m, i) => tone(mtof(m), t + i * 0.08, 0.4, 'triangle', 0.22)); }
+  else if (name === 'perfect') { tone(1568, t, 0.15, 'sine', 0.22); tone(2093, t + 0.02, 0.18, 'sine', 0.12); }
+  else if (name === 'good') { tone(1175, t, 0.12, 'sine', 0.18); }
+  else if (name === 'miss') { tone(220, t, 0.15, 'triangle', 0.12); }
+  else if (name === 'fly') { noise(t, 0.35, 0.25, 900, 'bandpass'); tone(400, t, 0.3, 'sine', 0.08); }
+  else if (name === 'shutter') { noise(t, 0.08, 0.5, 3000); noise(t + 0.09, 0.06, 0.35, 2000); }
+  else if (name === 'click') { tone(880, t, 0.06, 'square', 0.06); }
+  else if (name === 'cheer') { noise(t, 1.6, 0.25, 1500, 'bandpass'); }
+  else if (name === 'fail') { tone(392, t, 0.2, 'triangle', 0.15); tone(330, t + 0.15, 0.3, 'triangle', 0.15); }
+  else if (name === 'win') { [72, 76, 79, 84, 88].forEach((m, i) => tone(mtof(m), t + i * 0.12, 0.6, 'triangle', 0.22)); }
+}
+function toggleMute() {
+  muted = !muted; try { if (master) master.gain.value = muted ? 0 : 0.8; } catch (e) {}
+  if (muteBtn) muteBtn.textContent = muted ? '🔇 靜音' : '🔊 聲音';
+  toast(muted ? '🔇 聲音關掉了(按 M 打開)' : '🔊 聲音打開了');
+}
+
+// ---- 音樂:用步進器排程 ----
+const music = { mode: null, step: 0, next: 0 };
+const BPM = { explore: 76, mini: SETTINGS.小表演.bpm, concert: SETTINGS.演唱會.bpm };
+function setMusic(mode, t0) { music.mode = mode; music.step = 0; music.next = t0 !== undefined ? t0 : (AC ? AC.currentTime + 0.05 : 0); }
+function updateMusic() {
+  if (!AC || !music.mode || state === 'paused' || AC.state !== 'running') return;
+  const spb = 60 / BPM[music.mode] / 4, now = AC.currentTime;
+  while (music.next < now - 0.05) { music.step++; music.next += spb; } // 落後太多就跳過(保持對拍)
+  while (music.next < now + 0.15) { try { playStep(music.mode, music.step, music.next, spb); } catch (e) {} music.step++; music.next += spb; }
+}
+const EXP_CHORDS = [[50, 57, 60, 64, 69], [46, 53, 57, 62, 65], [43, 50, 53, 58, 62], [45, 52, 55, 61, 64]];
+const CON_ROOTS = [38, 34, 36, 33];
+const CON_LEAD = [74, 0, 72, 74, 77, 0, 76, 74, 72, 0, 70, 69, 70, 72, 0, 69];
+function playStep(mode, s, t, spb) {
+  if (mode === 'explore') {
+    const bar = Math.floor(s / 16) % 4, st = s % 16, ch = EXP_CHORDS[bar];
+    if (st === 0) ch.forEach(m => tone(mtof(m), t, spb * 16, 'triangle', 0.035, musicG, 0.8, 1200));
+    if (st % 2 === 0) { const arp = [0, 2, 4, 3, 1, 3, 4, 2]; tone(mtof(ch[arp[(st / 2) % 8]] + 24), t, 0.9, 'sine', 0.045, musicG, 0.01); }
+    if (st === 8 && bar % 2) tone(mtof(ch[4] + 24), t, 1.2, 'sine', 0.03, musicG, 0.01);
+  } else if (mode === 'mini') {
+    const beat = Math.floor(s / 4), st = s % 4;
+    if (st === 0) { kick(t, 0.6); if (beat < 4) tone(beat === 3 ? 1760 : 880, t, 0.12, 'square', 0.08, musicG); }
+    if (st === 2) noise(t, 0.05, 0.12, 7000, 'highpass', musicG);
+    if (beat >= 4 && beat < 4 + SETTINGS.小表演.拍數 && st === 0) { const mel = [67, 71, 74, 71, 72, 76, 74, 79]; tone(mtof(mel[(beat - 4) % 8]), t, 0.35, 'triangle', 0.1, musicG); }
+    if (beat >= 4 + SETTINGS.小表演.拍數 + 2) music.mode = null;
+  } else if (mode === 'concert') {
+    const beat = Math.floor(s / 4), st = s % 4, sixteen = s % 16, bar = Math.floor((beat - 4) / 4);
+    if (beat < 4) { if (st === 0) { kick(t, 0.5); tone(beat === 3 ? 1760 : 880, t, 0.12, 'square', 0.08, musicG); } noise(t, 0.03, 0.06, 8000, 'highpass', musicG); return; }
+    if (beat >= CONCERT_END_BEAT) { if (beat === CONCERT_END_BEAT && st === 0) { kick(t, 0.8); noise(t, 1.5, 0.2, 2000, 'bandpass', musicG); CON_ROOTS.slice(0, 1).forEach(r => tone(mtof(r + 12), t, 2, 'sawtooth', 0.08, musicG, 0.01, 800)); } if (beat > CONCERT_END_BEAT + 3) music.mode = null; return; }
+    const root = CON_ROOTS[((bar % 4) + 4) % 4];
+    if (st === 0) kick(t, 0.9);
+    if (sixteen === 4 || sixteen === 12) noise(t, 0.15, 0.3, 1800, 'bandpass', musicG);
+    if (st === 2) noise(t, 0.05, 0.13, 8000, 'highpass', musicG);
+    if (st !== 0) tone(mtof(root), t, spb * 0.9, 'sawtooth', 0.11, musicG, 0.005, 500);
+    if (sixteen === 0) [root + 24, root + 27, root + 31].forEach(m => tone(mtof(m), t, spb * 14, 'sawtooth', 0.025, musicG, 0.3, 1400));
+    const ln = CON_LEAD[sixteen]; if (bar >= 4 && ln && st % 2 === 0) tone(mtof(ln + (bar >= 8 ? 12 : 0) + (root - 38) * 0), t, spb * 1.6, 'square', 0.04, musicG, 0.005, 2400);
+    if (bar >= 8 && st === 3) tone(mtof(root + 36), t, 0.08, 'square', 0.025, musicG);
+  }
+}
+
+// ===================== 世界物件 =====================
+let objs = [], decals = [], fans = [], trees = [], islands = [];
+const crowdSlot = i => ({ x: -7 + (i % 5) * 3.5, z: SETTINGS.舞台.z + 11 + Math.floor(i / 5) * 2.6 });
+function okSpot(x, z, minFan) {
+  if (dist2(x, z, SETTINGS.舞台.x, SETTINGS.舞台.z) < 14) return false;
+  if (dist2(x, z, SETTINGS.出生點.x, SETTINGS.出生點.z) < 5) return false;
+  if (Math.abs(x) < 3.5 && z > SETTINGS.舞台.z && z < SETTINGS.出生點.z) return false;
+  for (const f of fans) if (dist2(x, z, f.hx, f.hz) < minFan) return false;
+  return Math.sqrt(x * x + z * z) < SETTINGS.世界半徑 - 4;
+}
+function randSpot(minFan, rMin, rMax) {
+  for (let k = 0; k < 200; k++) { const a = rnd() * Math.PI * 2, r = rMin + rnd() * (rMax - rMin); const x = Math.cos(a) * r, z = Math.sin(a) * r; if (okSpot(x, z, minFan)) return { x, z }; }
+  return { x: 30, z: 30 };
+}
+function buildWorld() {
+  // 歌迷:平均分散在星球各處
+  for (let i = 0; i < SETTINGS.需要歌迷; i++) {
+    let p = null;
+    for (let k = 0; k < 100 && !p; k++) {
+      const a = i / SETTINGS.需要歌迷 * Math.PI * 2 + (rnd() - 0.5) * 0.4, r = 16 + rnd() * 42;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r; if (okSpot(x, z, 8)) p = { x, z };
+    }
+    if (!p) p = randSpot(4, 15, 60);
+    const f = { type: 'fan', x: p.x, z: p.z, hx: p.x, hz: p.z, y: 0, hue: 260 + i * 17 % 120, seed: i * 1.7, joined: false, idx: i };
+    fans.push(f); objs.push(f);
+  }
+  // 樹
+  for (let i = 0; i < SETTINGS.樹數; i++) { const p = randSpot(3.5, 6, 64); const t = { type: 'tree', x: p.x, z: p.z, y: 0, w: 5.2, h: 8, spr: SPR.tree[i % 3], r: 0.9 }; trees.push(t); objs.push(t); }
+  for (let i = 0; i < SETTINGS.水晶數; i++) { const p = randSpot(2, 5, 66); const s = 0.8 + rnd() * 1.4; objs.push({ type: 'spr', x: p.x, z: p.z, y: 0, w: 1.6 * s, h: 1.8 * s, spr: SPR.crystal[i % 4] }); }
+  for (let i = 0; i < SETTINGS.花叢數; i++) { const p = randSpot(1.5, 4, 66); const s = 0.8 + rnd() * 0.8; objs.push({ type: 'spr', x: p.x, z: p.z, y: 0, w: 2.2 * s, h: 1.3 * s, spr: SPR.bush[i % 3] }); }
+  for (let i = 0; i < 40; i++) { const a = i / 40 * Math.PI * 2, r = SETTINGS.世界半徑 + 2; objs.push({ type: 'spr', x: Math.cos(a) * r, z: Math.sin(a) * r, y: 0, w: 4.5, h: 16 + (i % 3) * 4, spr: SPR.wall }); }
+  // 地面裝飾:花毯、發光步道
+  for (let i = 0; i < 60; i++) { const p = randSpot(0, 3, 64); decals.push({ x: p.x, z: p.z, r: 1.5 + rnd() * 2.5, hue: 270 + rnd() * 50, kind: 'patch' }); }
+  for (let z = SETTINGS.出生點.z - 3; z > SETTINGS.舞台.z + 7; z -= 2.5) decals.push({ x: Math.sin(z * 0.15) * 0.6, z, r: 0.6, kind: 'stone' });
+  // 浮島
+  for (let i = 0; i < SETTINGS.浮島數; i++) { const p = randSpot(4, 18, 55); const isl = { type: 'island', x: p.x, z: p.z, y: 7 + rnd() * 4, seed: i }; islands.push(isl); objs.push(isl); }
+  // 禮物盒:20 個在地上,5 個在浮島
+  for (let i = 0; i < SETTINGS.衣服數; i++) {
+    let p, y = 0.45; if (i < 5) { const isl = islands[i]; p = { x: isl.x + 0.8, z: isl.z }; y = isl.y + 0.45; } else p = randSpot(2, 8, 62);
+    objs.push({ type: 'gift', x: p.x, z: p.z, y, outfit: i + 1, got: false });
+  }
+  // 星光碎片:20 個在低處,10 個在高處(浮島、樹頂)
+  for (let i = 0; i < SETTINGS.星光數; i++) {
+    let p, y = 1.2; if (i < 6) { const isl = islands[i]; p = { x: isl.x - 0.8, z: isl.z + 0.4 }; y = isl.y + 0.9; } else if (i < 10) { const t = trees[i * 5 % trees.length]; p = { x: t.x, z: t.z + 0.5 }; y = 8.6; } else p = randSpot(1.5, 6, 62);
+    objs.push({ type: 'shard', x: p.x, z: p.z, y, got: false, ph: rnd() * 6 });
+  }
+  // 星光麥克風
+  for (let i = 0; i < SETTINGS.麥克風數; i++) { let p, y = 0.9; if (i === 0) { const isl = islands[5]; p = { x: isl.x, z: isl.z - 0.8 }; y = isl.y + 0.9; } else p = randSpot(2, 10, 60); objs.push({ type: 'mic', x: p.x, z: p.z, y, got: false }); }
+  objs.push({ type: 'stage', x: SETTINGS.舞台.x, z: SETTINGS.舞台.z, y: 0 });
+}
+
+// ===================== 遊戲狀態 =====================
+let state = 'title', prevState = 'explore', T = 0;
+const cam = { x: 0, z: 0, y: 1.6, yaw: 0, pitch: 0, bob: 0 };
+let flying = false, wingT = 0, shards = 0, mics = 0, joined = 0, outfit = 0, unlocked = [true], concertDone = false, best = 0, photos = 0;
+let perf = null, nearFan = null, nearStage = false, toasts = [], floats = [], parts = [], petals = [], pop = { fans: 0, shards: 0, mics: 0, gifts: 0 };
+let photo = { pose: 0, flash: 0, shot: null, shotT: 0 }, wardrobe = { sel: 0 }, result = null, pauseInfo = null;
+try { best = +(localStorage.getItem('cosmic-idol-best') || 0) || 0; } catch (e) { best = 0; }
+for (let i = 0; i < 45; i++) petals.push({ x: rnd() * W, y: rnd() * H, vy: 15 + rnd() * 25, vx: -10 + rnd() * 20, r: 2 + rnd() * 3, h: 270 + rnd() * 50 });
+const STARS = []; for (let i = 0; i < 170; i++) STARS.push({ a: rnd() * Math.PI * 2 - Math.PI, e: 0.05 + rnd() * 1.1, s: rnd() < 0.15 ? 2 : 1, b: 0.4 + rnd() * 0.6, sp: 1 + rnd() * 3, ph: rnd() * 6 });
+
+buildWorld();
+
+function resetGame() {
+  cam.x = SETTINGS.出生點.x; cam.z = SETTINGS.出生點.z; cam.y = SETTINGS.眼睛高度; cam.yaw = 0; cam.pitch = 0;
+  flying = false; shards = 0; mics = 0; joined = 0; outfit = 0; unlocked = [true]; concertDone = false; photos = 0;
+  for (const o of objs) { if ('got' in o) o.got = false; if (o.type === 'fan') { o.joined = false; o.x = o.hx; o.z = o.hz; } }
+  perf = null; toasts = []; floats = []; parts = []; result = null;
+}
+function startGame() {
+  initAudio(); resetGame(); state = 'explore'; setMusic('explore'); sfx('click');
+  toast('✨ 歡迎來到水晶紫藤花星球!', 3.5); toast('找到 10 個水晶精靈歌迷 💜 看右上角的小地圖', 4.5);
+}
+function toast(msg, dur) { toasts.push({ msg, t: dur || 2.6 }); if (toasts.length > 3) toasts.shift(); }
+function addFloat(x, y, s, c) { floats.push({ x, y, s, c: c || '#fff', t: 1.1 }); }
+function burst(x, y, n, hue) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = 60 + Math.random() * 160; parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, life: 0.6 + Math.random() * 0.6, max: 1.2, c: `hsl(${hue + Math.random() * 40},100%,${70 + Math.random() * 20}%)`, s: 2 + Math.random() * 3 }); } }
+
+// ===================== 3D 投影 =====================
+function horizonY() { return H / 2 + cam.pitch; }
+function project(x, y, z) {
+  const dx = x - cam.x, dz = z - cam.z, fx = Math.sin(cam.yaw), fz = -Math.cos(cam.yaw);
+  const depth = dx * fx + dz * fz; if (depth < 0.25) return null;
+  const side = dx * Math.cos(cam.yaw) + dz * Math.sin(cam.yaw), s = FOCAL / depth;
+  return { x: W / 2 + side * s, y: horizonY() - (y - (cam.y + cam.bob)) * s, s, d: depth };
+}
+function skyPos(a, e) { const d = wrapA(a - cam.yaw); if (Math.abs(d) > 1.35) return null; return { x: W / 2 + Math.tan(d) * FOCAL, y: horizonY() - Math.tan(e) * FOCAL }; }
+
+// ===================== 更新 =====================
+function update(dt) {
+  T += dt;
+  for (const t of toasts) t.t -= dt; toasts = toasts.filter(t => t.t > 0);
+  for (const f of floats) { f.t -= dt; f.y -= 40 * dt; } floats = floats.filter(f => f.t > 0);
+  for (const p of parts) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 200 * dt; } parts = parts.filter(p => p.life > 0);
+  for (const k in pop) pop[k] = Math.max(0, pop[k] - dt * 3);
+  photo.flash = Math.max(0, photo.flash - dt * 3); if (photo.shotT > 0) photo.shotT -= dt;
+  updateMusic();
+  if (state === 'explore') updateExplore(dt);
+  else if (state === 'mini' || state === 'concert') updatePerf(dt);
+  else if (state === 'title') { cam.x = Math.sin(T * 0.05) * 20; cam.z = 10 + Math.cos(T * 0.05) * 10; cam.yaw = T * 0.05 + 0.4; cam.y = 3; cam.pitch = 30; }
+  // 舞台前的歌迷慢慢走到觀眾席
+  for (const f of fans) if (f.joined) { const s = crowdSlot(f.idx); f.x = lerp(f.x, s.x, Math.min(1, dt * 0.6)); f.z = lerp(f.z, s.z, Math.min(1, dt * 0.6)); }
+}
+function updateExplore(dt) {
+  const k = keys, prevYaw = cam.yaw;
+  const fwd = (k.w || k.ArrowUp ? 1 : 0) - (k.s || k.ArrowDown ? 1 : 0);
+  const strafe = (k.d ? 1 : 0) - (k.a ? 1 : 0);
+  const turn = (k.ArrowRight ? 1 : 0) - (k.ArrowLeft ? 1 : 0);
+  cam.yaw = wrapA(cam.yaw + turn * SETTINGS.轉頭速度 * dt);
+  const sp = flying ? SETTINGS.飛行速度 : SETTINGS.走路速度;
+  const fx = Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), rx = Math.cos(cam.yaw), rz = Math.sin(cam.yaw);
+  let mx = fx * fwd + rx * strafe, mz = fz * fwd + rz * strafe; const ml = Math.hypot(mx, mz);
+  if (ml > 0) { mx /= ml; mz /= ml; cam.x += mx * sp * dt; cam.z += mz * sp * dt; }
+  // 飛行
+  if (flying) { const up = (k[' '] ? 1 : 0) - (k.shift ? 1 : 0); cam.y = clamp(cam.y + up * SETTINGS.上升速度 * dt, SETTINGS.眼睛高度, SETTINGS.最高飛行); wingT += dt * 9; }
+  else cam.y = Math.max(SETTINGS.眼睛高度, cam.y - 9 * dt);
+  // 走路晃動
+  const walking = ml > 0 && cam.y <= SETTINGS.眼睛高度 + 0.01;
+  cam.bob = walking ? Math.sin(T * 10) * 0.06 : cam.bob * 0.9;
+  // 碰撞:樹、舞台、世界邊界
+  if (cam.y < 9) for (const t of trees) { const d = dist2(cam.x, cam.z, t.x, t.z); if (d < t.r + 0.4 && d > 0.0001) { const p = (t.r + 0.4) / d; cam.x = t.x + (cam.x - t.x) * p; cam.z = t.z + (cam.z - t.z) * p; } }
+  if (cam.y < 6) { const S = SETTINGS.舞台, d = dist2(cam.x, cam.z, S.x, S.z); if (d < S.半徑 && d > 0.0001) { const p = S.半徑 / d; cam.x = S.x + (cam.x - S.x) * p; cam.z = S.z + (cam.z - S.z) * p; } }
+  const R = SETTINGS.世界半徑 - 1, rr0 = Math.hypot(cam.x, cam.z); if (rr0 > R) { cam.x *= R / rr0; cam.z *= R / rr0; }
+  // 撿東西
+  for (const o of objs) {
+    if (o.got === undefined || o.got) continue;
+    if (dist2(cam.x, cam.z, o.x, o.z) > 1.5) continue;
+    if (o.y < cam.y - 2.4 || o.y > cam.y + 0.9) continue;
+    o.got = true; const p = project(o.x, o.y, o.z) || { x: W / 2, y: H / 2 };
+    if (o.type === 'shard') { shards++; pop.shards = 1; sfx('shard'); burst(p.x, p.y, 16, 45); addFloat(p.x, p.y - 10, '+1 ⭐', '#fde68a'); }
+    else if (o.type === 'gift') { unlocked[o.outfit] = true; pop.gifts = 1; sfx('gift'); burst(p.x, p.y, 26, 300); toast('🎁 新衣服「' + OUTFITS[o.outfit].name + '」!按 B 打開衣櫃換上'); }
+    else if (o.type === 'mic') { mics++; pop.mics = 1; sfx('mic'); burst(p.x, p.y, 20, 40); toast('🎤 星光麥克風!下一次表演「差一點」的範圍變兩倍寬'); }
+  }
+  // 附近的歌迷 / 舞台
+  nearFan = null; let nd = 99;
+  for (const f of fans) { if (f.joined) continue; const d = dist2(cam.x, cam.z, f.x, f.z); if (d < SETTINGS.互動距離 && d < nd && cam.y < 4) { nd = d; nearFan = f; } }
+  nearStage = dist2(cam.x, cam.z, SETTINGS.舞台.x, SETTINGS.舞台.z) < SETTINGS.舞台距離 && cam.y < 6;
+  // 花瓣跟著轉頭移動
+  const dy = wrapA(cam.yaw - prevYaw);
+  for (const p of petals) { p.y += p.vy * dt; p.x += p.vx * dt + Math.sin(T + p.h) * 8 * dt - dy * FOCAL; if (p.y > H) { p.y = -5; p.x = Math.random() * W; } if (p.x < -10) p.x += W + 20; if (p.x > W + 10) p.x -= W + 20; }
+}
+function interact() {
+  if (nearFan) { startPerf('mini', nearFan); return; }
+  if (nearStage) {
+    if (joined >= SETTINGS.需要歌迷) startPerf('concert', null);
+    else toast('🔒 還需要 ' + (SETTINGS.需要歌迷 - joined) + ' 個歌迷,舞台才會亮起來!');
+    return;
+  }
+  toast('💡 走到歌迷或舞台旁邊再按 E');
+}
+function toggleFly() { flying = !flying; sfx('fly'); toast(flying ? '🦇 張開翅膀!空白鍵上升、Shift 下降' : '🦇 收起翅膀,慢慢落地'); }
+
+// ===================== 表演(小表演 + 演唱會) =====================
+const CONCERT_BEATS = (() => { const A = [0, 1, 2, 3], B = [0, 2, 3], C = [0, 1, 3]; const pat = [A, B, A, C, B, B, A, C, A, C, B, B]; const out = []; pat.forEach((p, bar) => p.forEach(b => out.push(bar * 4 + b))); return out; })();
+const CONCERT_END_BEAT = 4 + 48;
+function perfNow() { return perf && perf.useAudio && AC ? AC.currentTime : T; }
+function startPerf(kind, fan) {
+  initAudio();
+  const useAudio = audioOK(), bpm = kind === 'mini' ? SETTINGS.小表演.bpm : SETTINGS.演唱會.bpm, beat = 60 / bpm;
+  const t0 = (useAudio ? AC.currentTime : T) + 0.2;
+  const beats = kind === 'mini' ? Array.from({ length: SETTINGS.小表演.拍數 }, (_, i) => i) : CONCERT_BEATS;
+  let goodWin = SETTINGS.判定.不錯, micUsed = false;
+  if (mics > 0) { mics--; micUsed = true; goodWin *= SETTINGS.判定.麥克風倍數; pop.mics = 1; }
+  perf = { kind, fan, useAudio, beat, t0, goodWin, micUsed, notes: beats.map(b => ({ t: t0 + (4 + b) * beat, res: null })), perfect: 0, good: 0, miss: 0, combo: 0, maxCombo: 0, phase: 'play', judge: null, pose: 'sing', endAt: 0 };
+  perf.endAt = kind === 'mini' ? t0 + (4 + SETTINGS.小表演.拍數) * beat + 0.4 : t0 + (CONCERT_END_BEAT + 2) * beat;
+  state = kind; setMusic(kind, useAudio ? t0 : undefined);
+  if (micUsed) toast('🎤 星光麥克風發動!');
+}
+function judgeNote(n, res) {
+  n.res = res; perf[res]++;
+  if (res === 'miss') { perf.combo = 0; sfx('miss'); }
+  else { perf.combo++; perf.maxCombo = Math.max(perf.maxCombo, perf.combo); sfx(res); const poses = ['wave', 'peace', 'heart', 'spread', 'dance1', 'dance2', 'sing']; perf.pose = poses[(perf.perfect + perf.good) % poses.length]; }
+  perf.judge = { res, t: 0.5 };
+}
+function hit() {
+  if (!perf || perf.phase !== 'play') return;
+  const now = perfNow(); let best_ = null, bd = 9;
+  for (const n of perf.notes) { if (n.res) continue; const d = Math.abs(now - n.t); if (d < bd) { bd = d; best_ = n; } }
+  if (!best_ || bd > perf.goodWin) return; // 太早按不扣分
+  judgeNote(best_, bd <= SETTINGS.判定.完美 ? 'perfect' : 'good');
+  const hx = perf.kind === 'mini' ? 170 : 130, hy = perf.kind === 'mini' ? 410 : 478;
+  burst(hx, hy, best_.res === 'perfect' ? 16 : 8, best_.res === 'perfect' ? 280 : 200);
+}
+function updatePerf(dt) {
+  const now = perfNow();
+  if (perf.judge) { perf.judge.t -= dt; if (perf.judge.t <= 0) perf.judge = null; }
+  if (perf.phase === 'play') {
+    for (const n of perf.notes) if (!n.res && now > n.t + perf.goodWin) judgeNote(n, 'miss');
+    if (now > perf.endAt && perf.notes.every(n => n.res)) finishPerf();
+  } else if (perf.phase === 'done') {
+    perf.doneT -= dt; if (perf.doneT <= 0) { state = 'explore'; perf = null; setMusic('explore'); }
+  }
+}
+function finishPerf() {
+  const hits = perf.perfect + perf.good;
+  if (perf.kind === 'mini') {
+    if (hits >= SETTINGS.小表演.需要打中) {
+      perf.phase = 'done'; perf.doneT = 2.2; perf.success = true;
+      perf.fan.joined = true; joined++; pop.fans = 1; sfx('join'); burst(580, 260, 40, 280);
+      toast('💜 第 ' + joined + ' 個歌迷加入了!' + (joined >= SETTINGS.需要歌迷 ? ' 銀河大舞台亮起來了!快去開演唱會!' : ''), 3.5);
+    } else { perf.phase = 'fail'; perf.success = false; sfx('fail'); }
+  } else {
+    const acc = (perf.perfect * SETTINGS.分數.完美 + perf.good * SETTINGS.分數.不錯) / perf.notes.length * 100;
+    const bonus = shards * SETTINGS.星光加分, total = Math.min(100, Math.round(acc + bonus));
+    const medal = total >= SETTINGS.金星 ? 'gold' : total >= SETTINGS.銀星 ? 'silver' : 'bronze';
+    const isBest = total > best; if (isBest) { best = total; try { localStorage.setItem('cosmic-idol-best', String(best)); } catch (e) {} }
+    result = { acc: Math.round(acc), bonus, total, medal, perfect: perf.perfect, good: perf.good, miss: perf.miss, maxCombo: perf.maxCombo, isBest, first: !concertDone };
+    concertDone = true; state = 'result'; perf = null; sfx('win'); sfx('cheer');
+  }
+}
+function retryMini() { const f = perf.fan; startPerf('mini', f); }
+function leavePerf() { state = 'explore'; perf = null; setMusic('explore'); toast('沒關係!準備好再回來找他 💜'); }
+function finishResult() {
+  state = 'explore'; result = null; setMusic('explore');
+  cam.x = 0; cam.z = SETTINGS.舞台.z + 16; cam.y = SETTINGS.眼睛高度; cam.yaw = 0; cam.pitch = 0;
+  toast('🌸 星球還在等你逛!可以換衣服、拍照,或再唱一次挑戰金星', 4);
+}
+
+// ===================== 拍照 / 衣櫃 / 暫停 =====================
+const PHOTO_POSES = ['wave', 'peace', 'heart', 'spread'];
+function enterPhoto() { state = 'photo'; photo.pose = 0; sfx('click'); }
+function exitPhoto() { state = 'explore'; }
+function takePhoto() {
+  photo.flash = 1; sfx('shutter'); photos++;
+  try { const c = makeCanvas(200, 130); c.getContext('2d').drawImage(cv, 0, 0, 200, 130); photo.shot = c; } catch (e) { photo.shot = null; }
+  photo.shotT = 3; toast('📸 拍好了!這是第 ' + photos + ' 張');
+}
+function openWardrobe() { state = 'wardrobe'; wardrobe.sel = outfit; sfx('click'); }
+function wear(i) { if (unlocked[i]) { outfit = i; sfx('gift'); toast('👗 換上「' + OUTFITS[i].name + '」!'); } else { sfx('miss'); toast('🎁 還沒找到這套,去星球上找禮物盒吧!'); } }
+function pause() { prevState = state; pauseInfo = { t: perfNow() }; state = 'paused'; }
+function resume() {
+  state = prevState;
+  if (perf && pauseInfo) { const d = perfNow() - pauseInfo.t; if (d > 0 && perf.useAudio) { perf.t0 += d; perf.endAt += d; for (const n of perf.notes) n.t += d; music.next += d; } }
+  if (AC && music.mode === 'explore') music.next = Math.max(music.next, AC.currentTime);
+  pauseInfo = null;
+}
+
+// ===================== 輸入:鍵盤 =====================
+let 用過鍵盤 = false; const keys = {};
+function 取得焦點() { try { window.focus(); cv.focus(); } catch (e) {} }
+function 鍵名(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c.indexOf('Digit') === 0) return c.slice(5);
+  if (c.indexOf('Numpad') === 0 && c.length === 7) return c.slice(6);
+  if (c === 'Space') return ' ';
+  if (c.indexOf('Arrow') === 0) return c;
+  if (c === 'ShiftLeft' || c === 'ShiftRight') return 'shift';
+  if (c === 'Enter' || c === 'NumpadEnter') return 'Enter';
+  if (c === 'Escape') return 'Escape';
+  const k = e.key || ''; if (k === 'Shift') return 'shift';
+  return k.length === 1 ? k.toLowerCase() : k;
+}
+const 遊戲鍵 = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'w', 'a', 's', 'd', ' ', 'shift', 'e', 'f', 'c', 'b', 'q', 'p', 'm', 'Escape', 'Enter', '1', '2', '3', '4'];
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e); if (遊戲鍵.indexOf(k) < 0) return;
+  e.preventDefault(); 用過鍵盤 = true; keys[k] = true;
+  if (!e.repeat) onAction(k);
+});
+window.addEventListener('keyup', e => { keys[鍵名(e)] = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+function onAction(k) {
+  initAudio();
+  if (k === 'm') { toggleMute(); return; }
+  switch (state) {
+    case 'title': if (k === ' ' || k === 'Enter' || k === 'e') startGame(); break;
+    case 'paused': if (k === 'p' || k === 'Escape' || k === ' ' || k === 'Enter') resume(); break;
+    case 'explore':
+      if (k === 'p' || k === 'Escape') pause(); else if (k === 'e' || k === 'Enter') interact(); else if (k === 'f') toggleFly();
+      else if (k === 'c') enterPhoto(); else if (k === 'b') openWardrobe(); break;
+    case 'mini': case 'concert':
+      if (perf.phase === 'play') { if (k === ' ' || k === 'e' || k === 'Enter') hit(); else if (k === 'p' || k === 'Escape') pause(); }
+      else if (perf.phase === 'fail') { if (k === ' ' || k === 'e' || k === 'Enter') retryMini(); else if (k === 'q' || k === 'Escape') leavePerf(); }
+      break;
+    case 'result': if (k === ' ' || k === 'Enter' || k === 'e') finishResult(); break;
+    case 'photo':
+      if (k >= '1' && k <= '4') { photo.pose = +k - 1; sfx('click'); }
+      else if (k === ' ' || k === 'Enter') takePhoto(); else if (k === 'c' || k === 'Escape' || k === 'q') exitPhoto(); break;
+    case 'wardrobe': {
+      const n = OUTFITS.length;
+      if (k === 'ArrowLeft' || k === 'a') wardrobe.sel = (wardrobe.sel + n - 1) % n;
+      else if (k === 'ArrowRight' || k === 'd') wardrobe.sel = (wardrobe.sel + 1) % n;
+      else if (k === 'ArrowUp' || k === 'w') wardrobe.sel = (wardrobe.sel + n - 6) % n;
+      else if (k === 'ArrowDown' || k === 's') wardrobe.sel = (wardrobe.sel + 6) % n;
+      else if (k === ' ' || k === 'Enter' || k === 'e') wear(wardrobe.sel);
+      else if (k === 'b' || k === 'Escape' || k === 'q') state = 'explore';
+      break;
+    }
+  }
+}
+
+// ===================== 輸入:滑鼠 / 觸控 =====================
+let drag = null;
+function toGame(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+const inRect = (p, x, y, w, h) => p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h;
+const WGRID = { x: 26, y: 92, cell: 62, cols: 6 };
+cv.addEventListener('pointerdown', e => {
+  取得焦點(); initAudio(); const p = toGame(e);
+  if (state === 'title') { startGame(); return; }
+  if (state === 'paused') { resume(); return; }
+  if (state === 'mini' || state === 'concert') {
+    if (perf.phase === 'play') hit();
+    else if (perf.phase === 'fail') { if (inRect(p, 410, 380, 180, 50)) leavePerf(); else retryMini(); }
+    return;
+  }
+  if (state === 'result') { finishResult(); return; }
+  if (state === 'photo') {
+    if (inRect(p, W - 120, 16, 104, 40)) { exitPhoto(); return; }
+    for (let i = 0; i < 4; i++) if (Math.hypot(p.x - (280 + i * 80), p.y - 462) < 30) { photo.pose = i; sfx('click'); return; }
+    takePhoto(); return;
+  }
+  if (state === 'wardrobe') {
+    if (inRect(p, W - 120, 16, 104, 40)) { state = 'explore'; return; }
+    for (let i = 0; i < OUTFITS.length; i++) { const cx = WGRID.x + (i % 6) * WGRID.cell, cy = WGRID.y + Math.floor(i / 6) * WGRID.cell; if (inRect(p, cx, cy, WGRID.cell - 6, WGRID.cell - 6)) { wardrobe.sel = i; wear(i); return; } }
+    return;
+  }
+  if (state === 'explore') { drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY }; try { cv.setPointerCapture(e.pointerId); } catch (_) {} }
+});
+cv.addEventListener('pointermove', e => {
+  if (!drag || state !== 'explore') return;
+  const r = cv.getBoundingClientRect(), k = W / (r.width || W);
+  const dx = (e.clientX - drag.x) * k, dy = (e.clientY - drag.y) * k; drag.x = e.clientX; drag.y = e.clientY;
+  cam.yaw = wrapA(cam.yaw + dx * 0.006); cam.pitch = clamp(cam.pitch - dy * 0.9, -170, 170);
+});
+const endDrag = e => {
+  if (drag && state === 'explore' && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 6 && (nearFan || nearStage)) interact(); // 輕點一下 = 互動
+  drag = null;
+};
+cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', () => { drag = null; });
+window.addEventListener('pointerdown', 取得焦點);
+const bar = document.querySelectorAll ? document.querySelectorAll('#bar button') : [];
+for (const b of bar) {
+  const hold = b.dataset.hold, press = b.dataset.press;
+  b.addEventListener('pointerdown', e => { e.preventDefault(); 取得焦點(); initAudio(); if (hold !== undefined) keys[hold] = true; if (press) onAction(press); });
+  const up = () => { if (hold !== undefined) keys[hold] = false; };
+  b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
+}
+取得焦點();
+
+// ===================== 畫面:世界 =====================
+function drawSky() {
+  const hy = horizonY();
+  const g = ctx.createLinearGradient(0, hy - 460, 0, hy); g.addColorStop(0, '#06021a'); g.addColorStop(0.5, '#241056'); g.addColorStop(0.82, '#6d47c0'); g.addColorStop(1, '#e6cdff');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, Math.max(0, Math.min(H, hy)) + 1);
+  // 星雲
+  for (const nb of [[0.7, 0.5, 300, 'rgba(236,72,153,.18)'], [-1.6, 0.7, 260, 'rgba(59,130,246,.18)'], [2.6, 0.45, 320, 'rgba(168,85,247,.2)']]) {
+    const p = skyPos(nb[0], nb[1]); if (!p) continue; const r = ctx.createRadialGradient(p.x, p.y, 10, p.x, p.y, nb[2]); r.addColorStop(0, nb[3]); r.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = r; ctx.fillRect(p.x - nb[2], p.y - nb[2], nb[2] * 2, nb[2] * 2);
+  }
+  ctx.fillStyle = '#fff';
+  for (const s of STARS) { const p = skyPos(s.a, s.e); if (!p || p.y > hy - 20) continue; ctx.globalAlpha = s.b * (0.55 + 0.45 * Math.sin(T * s.sp + s.ph)); ctx.fillRect(p.x, p.y, s.s, s.s); }
+  ctx.globalAlpha = 1;
+  // 有光環的大行星
+  const pl = skyPos(0.5, 0.42);
+  if (pl) {
+    ctx.save(); ctx.translate(pl.x, pl.y);
+    const pg = ctx.createRadialGradient(-20, -20, 5, 0, 0, 55); pg.addColorStop(0, '#fbcfe8'); pg.addColorStop(0.6, '#c084fc'); pg.addColorStop(1, '#5b21b6');
+    ctx.strokeStyle = 'rgba(253,230,255,.55)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.ellipse(0, 0, 95, 22, -0.3, Math.PI, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(0, 0, 55, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(253,230,255,.75)'; ctx.beginPath(); ctx.ellipse(0, 0, 95, 22, -0.3, 0, Math.PI); ctx.stroke();
+    ctx.restore();
+  }
+  for (const m of [[-0.9, 0.6, 16, '#e0e7ff'], [2.0, 0.3, 24, '#bae6fd']]) { const p = skyPos(m[0], m[1]); if (!p) continue; ctx.fillStyle = m[3]; ctx.shadowColor = m[3]; ctx.shadowBlur = 20; ctx.beginPath(); ctx.arc(p.x, p.y, m[2], 0, 7); ctx.fill(); ctx.shadowBlur = 0; }
+  // 遠山(水晶山脈)
+  for (const layer of [[0, '#4a2c8a', 46, 1], [1, '#33206a', 26, 1.7]]) {
+    ctx.fillStyle = layer[1]; ctx.beginPath(); ctx.moveTo(0, hy + 1);
+    for (let x = 0; x <= W; x += 6) { const a = cam.yaw + Math.atan((x - W / 2) / FOCAL) + layer[0]; const h = (Math.sin(a * 3) * 0.5 + Math.sin(a * 7 + 1) * 0.3 + Math.abs(Math.sin(a * 13 + 2)) * 0.4) * 22 * layer[3] + layer[2]; ctx.lineTo(x, hy - h * (FOCAL / 430)); }
+    ctx.lineTo(W, hy + 1); ctx.closePath(); ctx.fill();
+  }
+}
+function drawGround() {
+  const hy = horizonY(); if (hy >= H) return;
+  const g = ctx.createLinearGradient(0, hy, 0, H + 200); g.addColorStop(0, '#8b6ad0'); g.addColorStop(0.15, '#4b2d8a'); g.addColorStop(1, '#1b0d3a');
+  ctx.fillStyle = g; ctx.fillRect(0, Math.max(0, hy), W, H - Math.max(0, hy));
+  const list = [];
+  for (const d of decals) { const p = project(d.x, 0, d.z); if (p && p.d < 60) list.push([p, d]); }
+  list.sort((a, b) => b[0].d - a[0].d);
+  for (const [p, d] of list) {
+    const rx = d.r * p.s, ry = rx * clamp((cam.y + cam.bob) / p.d, 0.04, 1); if (rx < 1 || p.x < -rx || p.x > W + rx) continue;
+    ctx.globalAlpha = clamp(1 - (p.d - 25) / 35, 0.15, 1);
+    if (d.kind === 'patch') { const r = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, rx); r.addColorStop(0, `hsla(${d.hue},90%,80%,.75)`); r.addColorStop(1, `hsla(${d.hue},90%,60%,0)`); ctx.fillStyle = r; ctx.beginPath(); ctx.ellipse(p.x, p.y, rx, ry, 0, 0, 7); ctx.fill(); }
+    else { ctx.fillStyle = '#e0d4ff'; ctx.shadowColor = '#c4b5fd'; ctx.shadowBlur = 10; ctx.beginPath(); ctx.ellipse(p.x, p.y, rx, ry, 0, 0, 7); ctx.fill(); ctx.shadowBlur = 0; }
+  }
+  ctx.globalAlpha = 1;
+}
+function drawIsland(p, o) {
+  const s = p.s, x = p.x, y = p.y;
+  ctx.save();
+  const rg = ctx.createLinearGradient(0, y, 0, y + 3.5 * s); rg.addColorStop(0, '#6b4fb8'); rg.addColorStop(1, '#2a1a5c');
+  ctx.fillStyle = rg; ctx.beginPath(); ctx.moveTo(x - 3 * s, y); ctx.lineTo(x + 3 * s, y); ctx.lineTo(x + 1.6 * s, y + 1.6 * s); ctx.lineTo(x + 0.3 * s, y + 3.6 * s); ctx.lineTo(x - 1.2 * s, y + 1.8 * s); ctx.closePath(); ctx.fill();
+  for (let i = 0; i < 4; i++) { const cx = x + (-1.2 + i * 0.8) * s; ctx.fillStyle = `hsla(${210 + i * 25},90%,82%,.9)`; ctx.beginPath(); ctx.moveTo(cx - 0.18 * s, y + 0.8 * s); ctx.lineTo(cx, y + (1.6 + (i % 2) * 0.7) * s); ctx.lineTo(cx + 0.18 * s, y + 0.8 * s); ctx.closePath(); ctx.fill(); }
+  ctx.fillStyle = '#9d7be0'; ctx.beginPath(); ctx.ellipse(x, y, 3 * s, 0.45 * s, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#d8b4fe'; for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.arc(x + (-2.3 + i * 0.75) * s, y - 0.12 * s, 0.22 * s, 0, 7); ctx.fill(); }
+  const gl = ctx.createRadialGradient(x, y + s, 1, x, y + s, 4 * s); gl.addColorStop(0, 'rgba(196,181,253,.25)'); gl.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = gl; ctx.fillRect(x - 4 * s, y - 3 * s, 8 * s, 8 * s);
+  ctx.restore();
+}
+function drawStage(p) {
+  const s = p.s, x = p.x, y = p.y, w = 18 * s, lit = joined >= SETTINGS.需要歌迷;
+  ctx.save();
+  if (lit) {
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 5; i++) { const a = Math.sin(T * 0.8 + i * 1.3) * 0.35, bx = x + (i - 2) * w * 0.18, by = y - 11 * s; ctx.fillStyle = `hsla(${260 + i * 25},100%,70%,.16)`; ctx.beginPath(); ctx.moveTo(bx - 0.4 * s, by); ctx.lineTo(bx + Math.sin(a) * 900 - 40, by - Math.cos(a) * 900); ctx.lineTo(bx + Math.sin(a) * 900 + 40, by - Math.cos(a) * 900); ctx.lineTo(bx + 0.4 * s, by); ctx.fill(); }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  // 拱門 + 螢幕
+  const pg = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0); pg.addColorStop(0, '#7c6fd6'); pg.addColorStop(0.5, '#efe6ff'); pg.addColorStop(1, '#5b4bb3');
+  ctx.fillStyle = pg;
+  ctx.beginPath(); ctx.moveTo(x - w * 0.46, y - 1.4 * s); ctx.lineTo(x - w * 0.42, y - 10 * s); ctx.quadraticCurveTo(x, y - 15 * s, x + w * 0.42, y - 10 * s); ctx.lineTo(x + w * 0.46, y - 1.4 * s); ctx.lineTo(x + w * 0.36, y - 1.4 * s); ctx.lineTo(x + w * 0.33, y - 9 * s); ctx.quadraticCurveTo(x, y - 12.8 * s, x - w * 0.33, y - 9 * s); ctx.lineTo(x - w * 0.36, y - 1.4 * s); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = lit ? '#1a0b3d' : '#140a2a'; rr(ctx, x - w * 0.3, y - 9 * s, w * 0.6, 6.4 * s, 0.4 * s); ctx.fill();
+  if (lit) { for (let i = 0; i < 12; i++) { const h = (0.4 + 0.6 * Math.abs(Math.sin(T * 4 + i))) * 3 * s; ctx.fillStyle = `hsl(${260 + i * 8},90%,65%)`; ctx.fillRect(x - w * 0.27 + i * w * 0.045, y - 3 * s - h, w * 0.03, h); } }
+  ctx.font = `900 ${Math.max(6, 1.2 * s)}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = lit ? '#fde68a' : '#7c6fa6'; ctx.fillText('銀河大舞台', x, y - 7.2 * s);
+  if (!lit) { ctx.font = `800 ${Math.max(6, 0.9 * s)}px system-ui,sans-serif`; ctx.fillStyle = '#c4b5fd'; ctx.fillText('🔒 歌迷 ' + joined + ' / ' + SETTINGS.需要歌迷, x, y - 4.4 * s); }
+  // 舞台地板
+  const fg = ctx.createLinearGradient(0, y - 1.6 * s, 0, y); fg.addColorStop(0, '#c7b6ff'); fg.addColorStop(1, '#4c2f9a');
+  ctx.fillStyle = fg; ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.lineTo(x + w / 2, y); ctx.lineTo(x + w * 0.45, y - 1.5 * s); ctx.lineTo(x - w * 0.45, y - 1.5 * s); ctx.closePath(); ctx.fill();
+  for (let i = 0; i < 9; i++) { ctx.fillStyle = lit ? `hsl(${(T * 120 + i * 40) % 360},100%,75%)` : '#6d5aa8'; ctx.beginPath(); ctx.arc(x - w * 0.44 + i * w * 0.11, y - 0.3 * s, Math.max(1, 0.18 * s), 0, 7); ctx.fill(); }
+  ctx.restore();
+}
+function drawWorld(withIdol) {
+  drawSky(); drawGround();
+  const list = [];
+  for (const o of objs) {
+    if (o.got) continue;
+    let y = o.y; if (o.type === 'shard') y += Math.sin(T * 2 + o.ph) * 0.15; if (o.type === 'gift' || o.type === 'mic') y += Math.sin(T * 2 + o.x) * 0.08;
+    const p = project(o.x, y, o.z); if (!p || p.d > 90) continue;
+    const half = (o.w || 18) * p.s; if (p.x + half < -50 || p.x - half > W + 50) continue;
+    list.push([p, o]);
+  }
+  if (withIdol) { const p = project(withIdol.x, withIdol.y, withIdol.z); if (p) list.push([p, { type: 'idol' }]); }
+  list.sort((a, b) => b[0].d - a[0].d);
+  for (const [p, o] of list) {
+    ctx.globalAlpha = clamp(1 - (p.d - 32) / 50, 0.22, 1);
+    const s = p.s;
+    if (o.type === 'tree' || o.type === 'spr') ctx.drawImage(o.spr, p.x - o.w * s / 2, p.y - o.h * s, o.w * s, o.h * s);
+    else if (o.type === 'fan') { drawFan(ctx, p.x, p.y, 1.4 * s, T, o.hue, o.joined, o.seed); if (!o.joined && p.d < 9) bubble(p.x, p.y - 1.75 * s, '唱一首給我聽!🎵'); else if (o.joined && p.d < 14) bubble(p.x, p.y - 1.75 * s, '💜'); }
+    else if (o.type === 'shard') { ctx.save(); ctx.translate(p.x, p.y); ctx.scale(Math.cos(T * 2.5 + o.ph), 1); const r = 0.35 * s; ctx.shadowColor = '#fde68a'; ctx.shadowBlur = 14; ctx.fillStyle = '#fff7c2'; star(ctx, 0, 0, r, r * 0.42, 4); ctx.fill(); ctx.restore(); }
+    else if (o.type === 'gift') drawGift(p, o);
+    else if (o.type === 'mic') drawMicItem(p);
+    else if (o.type === 'island') drawIsland(p, o);
+    else if (o.type === 'stage') drawStage(p);
+    else if (o.type === 'idol') drawIdol(ctx, p.x, p.y, 1.75 * s, { pose: PHOTO_POSES[photo.pose], t: T, outfit, flap: flying ? (Math.sin(T * 9) * 0.5 + 0.5) * 0.6 : undefined, happy: photo.pose === 2 });
+  }
+  ctx.globalAlpha = 1;
+}
+function bubble(x, y, t) {
+  ctx.font = '800 14px system-ui,"PingFang TC",sans-serif'; const w = ctx.measureText(t).width + 18;
+  ctx.fillStyle = 'rgba(255,255,255,.92)'; rr(ctx, x - w / 2, y - 28, w, 26, 12); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x - 6, y - 3); ctx.lineTo(x, y + 5); ctx.lineTo(x + 6, y - 3); ctx.fill();
+  text(t, x, y - 15, 14, '#5b21b6', 'center', 800);
+}
+function drawGift(p, o) {
+  const s = p.s * 0.75, x = p.x, y = p.y, hue = (o.outfit * 47) % 360;
+  ctx.save(); ctx.shadowColor = `hsl(${hue},100%,75%)`; ctx.shadowBlur = 18;
+  ctx.fillStyle = `hsl(${hue},75%,62%)`; ctx.fillRect(x - 0.5 * s, y - 0.6 * s, s, 0.65 * s);
+  ctx.shadowBlur = 0; ctx.fillStyle = `hsl(${hue},80%,72%)`; ctx.fillRect(x - 0.56 * s, y - 0.78 * s, 1.12 * s, 0.22 * s);
+  ctx.fillStyle = '#fff'; ctx.fillRect(x - 0.08 * s, y - 0.78 * s, 0.16 * s, 0.84 * s);
+  ctx.beginPath(); ctx.ellipse(x - 0.2 * s, y - 0.86 * s, 0.2 * s, 0.11 * s, 0.4, 0, 7); ctx.ellipse(x + 0.2 * s, y - 0.86 * s, 0.2 * s, 0.11 * s, -0.4, 0, 7); ctx.fill();
+  ctx.restore();
+}
+function drawMicItem(p) {
+  const s = p.s, x = p.x, y = p.y;
+  ctx.save(); const gl = ctx.createRadialGradient(x, y - 0.4 * s, 1, x, y - 0.4 * s, 1.2 * s); gl.addColorStop(0, 'rgba(253,224,71,.45)'); gl.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = gl; ctx.fillRect(x - 1.2 * s, y - 1.6 * s, 2.4 * s, 2.4 * s);
+  ctx.fillStyle = '#d4a017'; ctx.fillRect(x - 0.06 * s, y - 0.45 * s, 0.12 * s, 0.6 * s);
+  const mg = ctx.createRadialGradient(x - 0.06 * s, y - 0.62 * s, 1, x, y - 0.55 * s, 0.22 * s); mg.addColorStop(0, '#fffbe0'); mg.addColorStop(1, '#eab308');
+  ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(x, y - 0.55 * s, 0.2 * s, 0, 7); ctx.fill(); ctx.restore();
+}
+function drawFirstPerson() {
+  // 飛行時兩邊的蝙蝠翅膀
+  if (flying) {
+    const f = Math.sin(wingT) * 0.5 + 0.5;
+    for (const sd of [-1, 1]) {
+      ctx.save(); ctx.translate(sd < 0 ? -20 : W + 20, H * 0.5); ctx.scale(sd, 1); ctx.rotate(0.35 - f * 0.6);
+      ctx.fillStyle = 'rgba(14,14,22,.92)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-170, -120); ctx.quadraticCurveTo(-150, -40, -175, 40); ctx.quadraticCurveTo(-130, 20, -110, 70); ctx.quadraticCurveTo(-80, 30, -50, 80); ctx.quadraticCurveTo(-30, 30, 0, 50); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#3b3b50'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, 10); ctx.lineTo(-170, -120); ctx.moveTo(-60, -40); ctx.lineTo(-110, 70); ctx.stroke(); ctx.restore();
+    }
+  }
+  // 右下角:拿著保溫杯的手
+  const bob = Math.sin(T * 10) * (Math.abs(cam.bob) > 0.01 ? 5 : 1.5);
+  ctx.save(); ctx.translate(W - 150, H - 28 + bob); ctx.scale(3.2, 3.2);
+  ctx.fillStyle = SKIN; ctx.beginPath(); ctx.ellipse(10, -3, 10, 7, -0.5, 0, 7); ctx.fill();
+  drawTumbler(ctx, 2, -14);
+  ctx.fillStyle = SKIN; ctx.beginPath(); ctx.ellipse(-1, -8, 3.5, 2.6, 0.2, 0, 7); ctx.fill();
+  ctx.restore();
+}
+function drawPetals() { for (const p of petals) { ctx.fillStyle = `hsla(${p.h},85%,82%,.75)`; ctx.beginPath(); ctx.ellipse(p.x, p.y, p.r, p.r * 0.6, T + p.h, 0, 7); ctx.fill(); } }
+
+// ===================== 畫面:HUD =====================
+function chip(x, y, label, popv, color) {
+  ctx.save(); ctx.font = '800 15px system-ui,"PingFang TC",sans-serif'; const w = ctx.measureText(label).width + 22, sc = 1 + popv * 0.25;
+  ctx.translate(x + w / 2, y + 15); ctx.scale(sc, sc);
+  ctx.fillStyle = 'rgba(20,8,45,.72)'; rr(ctx, -w / 2, -15, w, 30, 15); ctx.fill(); ctx.strokeStyle = color || '#a78bfa'; ctx.lineWidth = 1.5; ctx.stroke();
+  text(label, 0, 1, 15, '#fff', 'center', 800); ctx.restore(); return w;
+}
+function drawHUD() {
+  let x = 12;
+  x += chip(x, 12, '💜 歌迷 ' + joined + '/' + SETTINGS.需要歌迷, pop.fans, '#f0abfc') + 8;
+  x += chip(x, 12, '⭐ 星光 ' + shards + '/' + SETTINGS.星光數, pop.shards, '#fde68a') + 8;
+  x += chip(x, 12, '🎤 ' + mics, pop.mics, '#facc15') + 8;
+  chip(x, 12, '👗 ' + (unlocked.filter(Boolean).length - 1) + '/' + SETTINGS.衣服數, pop.gifts, '#93c5fd');
+  if (flying) chip(W - 150, 176, '🦇 飛行中 ' + Math.round(cam.y - SETTINGS.眼睛高度) + 'm', 0, '#60a5fa');
+  // 小地圖
+  const mx = W - 66, my = 116, mr = 52, k = mr / (SETTINGS.世界半徑 + 2);
+  ctx.save(); ctx.fillStyle = 'rgba(20,8,45,.7)'; ctx.beginPath(); ctx.arc(mx, my, mr + 4, 0, 7); ctx.fill(); ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.beginPath(); ctx.arc(mx, my, mr, 0, 7); ctx.clip();
+  for (const o of objs) { if (o.type === 'gift' && !o.got) { ctx.fillStyle = '#93c5fd'; ctx.fillRect(mx + o.x * k - 1, my + o.z * k - 1, 2, 2); } }
+  for (const f of fans) { ctx.fillStyle = f.joined ? '#a78bfa' : '#f472b6'; ctx.beginPath(); ctx.arc(mx + f.x * k, my + f.z * k, f.joined ? 2 : 3.5, 0, 7); ctx.fill(); }
+  ctx.fillStyle = joined >= SETTINGS.需要歌迷 ? '#fde047' : '#c4b5fd'; star(ctx, mx + SETTINGS.舞台.x * k, my + SETTINGS.舞台.z * k, 6, 2.6, 5); ctx.fill();
+  ctx.translate(mx + cam.x * k, my + cam.z * k); ctx.rotate(cam.yaw); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(5, 5); ctx.lineTo(0, 2); ctx.lineTo(-5, 5); ctx.closePath(); ctx.fill();
+  ctx.restore(); text('N', mx, my - mr + 8, 11, '#c4b5fd');
+  // 提示
+  let prompt = null;
+  if (nearFan) prompt = '🎤 按 E(或點一下畫面)唱一首給他聽!';
+  else if (nearStage) prompt = joined >= SETTINGS.需要歌迷 ? '🌟 按 E(或點一下)開始銀河演唱會!' : '🔒 還需要 ' + (SETTINGS.需要歌迷 - joined) + ' 個歌迷';
+  if (prompt) { ctx.font = '800 18px system-ui,"PingFang TC",sans-serif'; const w = ctx.measureText(prompt).width + 36; ctx.fillStyle = 'rgba(91,33,182,.85)'; rr(ctx, W / 2 - w / 2, H - 92, w, 40, 20); ctx.fill(); text(prompt, W / 2, H - 71, 18, '#fff'); }
+}
+function drawToasts() {
+  toasts.forEach((t, i) => {
+    ctx.globalAlpha = clamp(t.t * 2, 0, 1); ctx.font = '800 16px system-ui,"PingFang TC",sans-serif'; const w = ctx.measureText(t.msg).width + 30;
+    ctx.fillStyle = 'rgba(30,12,70,.88)'; rr(ctx, W / 2 - w / 2, 56 + i * 40, w, 34, 17); ctx.fill(); ctx.strokeStyle = '#c084fc'; ctx.lineWidth = 1.5; ctx.stroke();
+    text(t.msg, W / 2, 73 + i * 40, 16, '#fff');
+  });
+  ctx.globalAlpha = 1;
+}
+function drawFx() {
+  for (const p of parts) { ctx.globalAlpha = clamp(p.life / 0.6, 0, 1); ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.s, 0, 7); ctx.fill(); }
+  for (const f of floats) { ctx.globalAlpha = clamp(f.t, 0, 1); glowText(f.s, f.x, f.y, 22, f.c, 'center', '#a855f7'); }
+  ctx.globalAlpha = 1;
+}
+function hintLine(msg) {
+  ctx.fillStyle = 'rgba(10,4,25,.6)'; ctx.fillRect(0, H - 30, W, 30);
+  text(用過鍵盤 ? msg : '👆 鍵盤沒反應?先點一下畫面,或用下面的按鈕玩', W / 2, H - 15, 13, '#e9d5ff', 'center', 700);
+}
+
+// ===================== 畫面:表演 =====================
+function drawLane(y, hitX, notes, now, speed, x0, x1) {
+  ctx.fillStyle = 'rgba(15,5,35,.78)'; rr(ctx, x0, y - 30, x1 - x0, 60, 30); ctx.fill(); ctx.strokeStyle = '#7c3aed'; ctx.lineWidth = 2; ctx.stroke();
+  const pulse = Math.max(0, 1 - ((now - perf.t0) / perf.beat % 1) * 4);
+  ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 4 + pulse * 3; ctx.shadowColor = '#fde68a'; ctx.shadowBlur = 12; ctx.beginPath(); ctx.arc(hitX, y, 22, 0, 7); ctx.stroke(); ctx.shadowBlur = 0;
+  for (const n of notes) {
+    if (n.res && n.res !== 'miss') continue;
+    const x = hitX + (n.t - now) * speed; if (x < x0 + 10 || x > x1 - 10) continue;
+    ctx.globalAlpha = n.res === 'miss' ? 0.3 : 1;
+    ctx.fillStyle = '#f0abfc'; ctx.shadowColor = '#e879f9'; ctx.shadowBlur = 14; star(ctx, x, y, 17, 8, 5); ctx.fill(); ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+  }
+  // 倒數
+  const cnt = Math.floor((now - perf.t0) / perf.beat);
+  if (cnt >= 0 && cnt < 4) glowText(cnt < 3 ? String(3 - cnt) : '開唱!', W / 2, 200, 70, '#fff', 'center', '#e879f9');
+  if (perf.judge) { const j = perf.judge, lbl = { perfect: '完美 ✨', good: '不錯 👍', miss: '漏掉了' }[j.res]; glowText(lbl, hitX, y - 52 - (0.5 - j.t) * 30, 24, j.res === 'perfect' ? '#fde68a' : j.res === 'good' ? '#a5f3fc' : '#c4b5fd'); }
+}
+function drawMini() {
+  drawWorld(); ctx.fillStyle = 'rgba(15,5,35,.55)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(40,15,90,.82)'; rr(ctx, 60, 50, W - 120, 400, 26); ctx.fill(); ctx.strokeStyle = '#c084fc'; ctx.lineWidth = 2; ctx.stroke();
+  const now = perfNow(), hits = perf.perfect + perf.good, beatPh = ((now - perf.t0) / perf.beat) % 1, bnc = Math.max(0, 1 - beatPh * 3) * 4;
+  // 舞台光
+  const sp = ctx.createRadialGradient(240, 330, 10, 240, 300, 170); sp.addColorStop(0, 'rgba(253,230,138,.3)'); sp.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = sp; ctx.fillRect(70, 100, 340, 260);
+  drawIdol(ctx, 240, 360, 230, { pose: perf.pose, t: T, outfit, bounce: bnc, mouth: bnc > 1 ? 1 : 0, happy: perf.phase === 'done' });
+  drawFan(ctx, 580, 350, 140, T, perf.fan.hue, perf.phase === 'done', perf.fan.seed);
+  if (perf.phase === 'play') bubble(580, 190, '唱一首給我聽!🎵');
+  text('打中 ' + hits + ' / ' + SETTINGS.小表演.拍數 + '(要 ' + SETTINGS.小表演.需要打中 + ' 拍)', W / 2, 80, 20, '#fde68a', 'center', 900);
+  if (perf.micUsed) text('🎤 麥克風加持中', W / 2, 106, 14, '#facc15');
+  drawLane(410, 170, perf.notes, now, 260, 110, W - 110);
+  if (perf.phase === 'done') { ctx.fillStyle = 'rgba(15,5,35,.55)'; rr(ctx, 180, 160, 440, 90, 20); ctx.fill(); glowText('💜 歌迷加入了!', W / 2, 205, 40, '#fff', 'center', '#f0abfc'); }
+  if (perf.phase === 'fail') {
+    ctx.fillStyle = 'rgba(15,5,35,.85)'; rr(ctx, 170, 150, 460, 300, 24); ctx.fill(); ctx.strokeStyle = '#c084fc'; ctx.stroke();
+    glowText('差一點點!', W / 2, 210, 40, '#fff'); text('打中 ' + hits + ' 拍,要 ' + SETTINGS.小表演.需要打中 + ' 拍才行。再試一次就好!', W / 2, 262, 17, '#e9d5ff');
+    text('歌迷在等你喔 💜', W / 2, 296, 17, '#e9d5ff');
+    ctx.fillStyle = '#7c3aed'; rr(ctx, 210, 380, 180, 50, 25); ctx.fill(); text('🔁 再唱一次 (E)', 300, 405, 17, '#fff');
+    ctx.fillStyle = '#3b2466'; rr(ctx, 410, 380, 180, 50, 25); ctx.fill(); text('👋 先離開 (Q)', 500, 405, 17, '#fff');
+  }
+}
+function drawConcertScene(now, beatPh, animate) {
+  const bg = ctx.createRadialGradient(W / 2, 220, 20, W / 2, 260, 520); bg.addColorStop(0, '#3b0f6e'); bg.addColorStop(0.6, '#12052c'); bg.addColorStop(1, '#040110'); ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  const pulse = Math.max(0, 1 - beatPh * 3);
+  // 大螢幕
+  ctx.fillStyle = '#0b0420'; rr(ctx, 150, 30, 500, 190, 14); ctx.fill(); ctx.strokeStyle = '#6d28d9'; ctx.lineWidth = 3; ctx.stroke();
+  for (let i = 0; i < 24; i++) { const h = (0.25 + 0.75 * Math.abs(Math.sin(T * 3 + i * 0.7))) * (60 + pulse * 40); ctx.fillStyle = `hsla(${250 + i * 5},90%,${55 + pulse * 20}%,.75)`; ctx.fillRect(166 + i * 19.6, 205 - h, 13, h); }
+  glowText('宇宙星光演唱會', W / 2, 75, 38, '#fff', 'center', '#e879f9');
+  // 雷射
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 6; i++) { const a = Math.sin(T * 1.3 + i) * 0.9, ox = i < 3 ? 0 : W, col = ['#a855f7', '#3b82f6', '#ec4899'][i % 3]; ctx.strokeStyle = col; ctx.globalAlpha = 0.35 + pulse * 0.4; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ox, 0); ctx.lineTo(W / 2 + Math.sin(a) * 500, 520); ctx.stroke(); }
+  ctx.globalAlpha = 0.18 + pulse * 0.15; const cg = ctx.createLinearGradient(0, 0, 0, 360); cg.addColorStop(0, '#fff'); cg.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = cg;
+  ctx.beginPath(); ctx.moveTo(W / 2 - 20, 0); ctx.lineTo(W / 2 + 20, 0); ctx.lineTo(W / 2 + 130, 370); ctx.lineTo(W / 2 - 130, 370); ctx.fill();
+  ctx.restore(); ctx.globalAlpha = 1;
+  // 舞台地板
+  const fg = ctx.createLinearGradient(0, 330, 0, 410); fg.addColorStop(0, '#6d4bd0'); fg.addColorStop(1, '#1e0b4b'); ctx.fillStyle = fg; ctx.beginPath(); ctx.moveTo(90, 410); ctx.lineTo(710, 410); ctx.lineTo(640, 335); ctx.lineTo(160, 335); ctx.closePath(); ctx.fill();
+  for (let i = 0; i < 12; i++) { ctx.fillStyle = `hsl(${(T * 100 + i * 30) % 360},100%,${65 + pulse * 20}%)`; ctx.beginPath(); ctx.arc(110 + i * 52.7, 404, 4, 0, 7); ctx.fill(); }
+  // 偶像
+  const bnc = animate ? pulse * 6 : 0;
+  drawIdol(ctx, W / 2, 372, 250, { pose: animate ? (perf ? perf.pose : 'heart') : 'heart', t: T, outfit, bounce: bnc, mouth: animate && pulse > 0.4 ? 1 : 0, flap: (Math.sin(T * 6) * 0.5 + 0.5) * 0.5, happy: !animate });
+  // 觀眾
+  for (let i = 0; i < 18; i++) { const x = 20 + i * 45 + (i % 2) * 10, y = 520 - (i % 2) * 14; ctx.fillStyle = '#12062b'; ctx.beginPath(); ctx.arc(x, y - 30, 16, 0, 7); ctx.fill(); ctx.fillRect(x - 18, y - 18, 36, 30);
+    ctx.save(); ctx.translate(x + 12, y - 34); ctx.rotate(Math.sin(T * 8.5 + i) * 0.5 * (0.4 + pulse)); ctx.strokeStyle = `hsl(${260 + i * 15},100%,72%)`; ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 10; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -26); ctx.stroke(); ctx.restore(); }
+  fans.forEach((f, i) => { if (f.joined) drawFan(ctx, 60 + i * 76, 470 + (i % 2) * 8, 62, T, f.hue, true, f.seed); });
+}
+function drawConcert() {
+  const now = perfNow(), beatPh = (((now - perf.t0) / perf.beat) % 1 + 1) % 1;
+  drawConcertScene(now, beatPh, true);
+  drawLane(478, 130, perf.notes, now, 320, 40, W - 40);
+  const done = perf.notes.filter(n => n.res).length;
+  ctx.fillStyle = 'rgba(255,255,255,.15)'; rr(ctx, 200, 236, 400, 8, 4); ctx.fill(); ctx.fillStyle = '#f0abfc'; rr(ctx, 200, 236, 400 * done / perf.notes.length, 8, 4); ctx.fill();
+  if (perf.combo >= 3) glowText(perf.combo + ' 連擊!', 680, 290, 28, '#fde68a');
+  if (perf.micUsed) text('🎤 麥克風加持中', 110, 290, 14, '#facc15');
+}
+function drawResult() {
+  drawConcertScene(T, (T * 2) % 1, false);
+  ctx.fillStyle = 'rgba(10,3,30,.72)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(45,18,100,.92)'; rr(ctx, 150, 40, 500, 440, 28); ctx.fill(); ctx.strokeStyle = '#e879f9'; ctx.lineWidth = 2; ctx.stroke();
+  glowText('🎉 演唱會大成功!', W / 2, 88, 36, '#fff', 'center', '#e879f9');
+  const col = { gold: ['#fde047', '#a16207', '金星'], silver: ['#f1f5f9', '#64748b', '銀星'], bronze: ['#fdba74', '#9a3412', '銅星'] }[result.medal];
+  ctx.save(); ctx.translate(W / 2, 185); ctx.rotate(Math.sin(T * 2) * 0.08); ctx.scale(1 + Math.sin(T * 4) * 0.03, 1 + Math.sin(T * 4) * 0.03);
+  const mg = ctx.createRadialGradient(-15, -15, 5, 0, 0, 65); mg.addColorStop(0, '#fff'); mg.addColorStop(0.4, col[0]); mg.addColorStop(1, col[1]);
+  ctx.shadowColor = col[0]; ctx.shadowBlur = 30; ctx.fillStyle = mg; star(ctx, 0, 0, 62, 28, 5); ctx.fill(); ctx.restore();
+  glowText(col[2] + '!', W / 2, 272, 32, col[0]);
+  text('打拍子 ' + result.acc + ' 分 + 星光加分 ' + result.bonus + ' = 總分 ' + result.total, W / 2, 318, 19, '#fff');
+  text('完美 ' + result.perfect + ' · 不錯 ' + result.good + ' · 漏掉 ' + result.miss + ' · 最多連擊 ' + result.maxCombo, W / 2, 350, 16, '#e9d5ff');
+  text((result.isBest ? '🏆 新紀錄!' : '最高分') + ' ' + best + ' 分', W / 2, 382, 17, '#fde68a');
+  text(result.medal === 'gold' ? '你是銀河最閃亮的偶像!' : '多撿星光、多練習,下次挑戰' + (result.medal === 'bronze' ? '銀星' : '金星') + '!', W / 2, 414, 16, '#e9d5ff');
+  ctx.fillStyle = '#7c3aed'; rr(ctx, W / 2 - 150, 432, 300, 38, 19); ctx.fill(); text('點一下(或按空白鍵)繼續逛星球 🌸', W / 2, 451, 16, '#fff');
+  if (Math.random() < 0.3) burst(150 + Math.random() * 500, 60 + Math.random() * 100, 3, Math.random() * 360);
+}
+
+// ===================== 畫面:標題 / 拍照 / 衣櫃 / 暫停 =====================
+function drawTitle() {
+  drawWorld(); drawPetals();
+  ctx.fillStyle = 'rgba(12,4,32,.45)'; ctx.fillRect(0, 0, W, H);
+  glowText('宇宙星光', 250, 90, 58, '#fff', 'center', '#e879f9');
+  glowText('偶像之路', 250, 155, 58, '#f5d0fe', 'center', '#a855f7');
+  drawIdol(ctx, 600, 470, 330, { pose: Math.floor(T / 1.6) % 2 ? 'wave' : 'peace', t: T, outfit: 0 });
+  ctx.fillStyle = 'rgba(30,10,70,.78)'; rr(ctx, 60, 200, 380, 230, 20); ctx.fill(); ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 1.5; ctx.stroke();
+  const lines = ['🚶 WASD / 方向鍵 走路、轉彎', '🖱️ 按住拖曳畫面 → 轉頭看四周', '🦇 F 飛起來 · 空白鍵上升 · Shift 下降', '🎤 E 找歌迷唱歌(跟著拍子按空白鍵)', '⭐ 撿星光 · 🎁 禮物盒 = 新衣服 · 🎤 麥克風', '📸 C 拍照 · 👗 B 衣櫃 · ⏸️ P 暫停 · 🔊 M'];
+  lines.forEach((l, i) => text(l, 80, 228 + i * 34, 15, '#f3e8ff', 'left', 700));
+  const a = 0.6 + 0.4 * Math.sin(T * 4);
+  ctx.globalAlpha = a; glowText('✨ 點一下畫面開始 ✨', 250, 470, 28, '#fff', 'center', '#f0abfc'); ctx.globalAlpha = 1;
+  if (best > 0) text('🏆 最高分 ' + best, 250, 500, 14, '#fde68a');
+}
+function drawPhoto() {
+  const save = { x: cam.x, z: cam.z, y: cam.y, yaw: cam.yaw, pitch: cam.pitch, bob: cam.bob };
+  const fx = Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), idol = { x: cam.x, z: cam.z, y: cam.y - SETTINGS.眼睛高度 };
+  cam.x = idol.x + fx * 4.2; cam.z = idol.z + fz * 4.2; cam.yaw = wrapA(cam.yaw + Math.PI); cam.y = idol.y + 1.2; cam.pitch = 20; cam.bob = 0;
+  drawWorld(idol); drawPetals();
+  Object.assign(cam, save);
+  // 取景框
+  ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 3;
+  for (const [x, y, sx, sy] of [[30, 30, 1, 1], [W - 30, 30, -1, 1], [30, H - 110, 1, -1], [W - 30, H - 110, -1, -1]]) { ctx.beginPath(); ctx.moveTo(x, y + sy * 30); ctx.lineTo(x, y); ctx.lineTo(x + sx * 30, y); ctx.stroke(); }
+  text('📸 拍照模式', 100, 36, 18, '#fff', 'left', 900);
+  ctx.fillStyle = 'rgba(30,10,70,.85)'; rr(ctx, W - 120, 16, 104, 40, 20); ctx.fill(); text('✖ 離開 (C)', W - 68, 36, 15, '#fff');
+  ['👋', '✌️', '💖', '🦇'].forEach((ic, i) => { const x = 280 + i * 80; ctx.fillStyle = photo.pose === i ? '#a855f7' : 'rgba(30,10,70,.85)'; ctx.beginPath(); ctx.arc(x, 462, 28, 0, 7); ctx.fill(); ctx.strokeStyle = '#e9d5ff'; ctx.lineWidth = 2; ctx.stroke(); text(ic, x, 463, 24, '#fff'); text(String(i + 1), x + 20, 440, 11, '#e9d5ff'); });
+  if (photo.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${photo.flash})`; ctx.fillRect(0, 0, W, H); }
+  if (photo.shot && photo.shotT > 0) { ctx.save(); ctx.translate(110, 330); ctx.rotate(-0.12); ctx.fillStyle = '#fff'; ctx.fillRect(-8, -8, 216, 166); ctx.drawImage(photo.shot, 0, 0, 200, 130); text('宇宙星光 #' + photos, 100, 145, 12, '#5b21b6'); ctx.restore(); }
+}
+function drawWardrobe() {
+  drawWorld(); ctx.fillStyle = 'rgba(15,5,35,.75)'; ctx.fillRect(0, 0, W, H);
+  glowText('👗 衣櫃', 120, 50, 32, '#fff');
+  text('已收集 ' + (unlocked.filter(Boolean).length - 1) + ' / ' + SETTINGS.衣服數 + ' 套', 300, 52, 16, '#e9d5ff');
+  ctx.fillStyle = 'rgba(30,10,70,.85)'; rr(ctx, W - 120, 16, 104, 40, 20); ctx.fill(); text('✖ 關閉 (B)', W - 68, 36, 15, '#fff');
+  OUTFITS.forEach((o, i) => {
+    const x = WGRID.x + (i % 6) * WGRID.cell, y = WGRID.y + Math.floor(i / 6) * WGRID.cell, c = WGRID.cell - 6;
+    ctx.fillStyle = i === outfit ? '#7c3aed' : 'rgba(60,25,120,.85)'; rr(ctx, x, y, c, c, 12); ctx.fill();
+    if (i === wardrobe.sel) { ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 3; ctx.stroke(); }
+    if (unlocked[i]) { ctx.fillStyle = o.top; ctx.beginPath(); ctx.arc(x + c / 2 - 8, y + c / 2 - 4, 11, 0, 7); ctx.fill(); ctx.fillStyle = o.skirt; ctx.beginPath(); ctx.arc(x + c / 2 + 8, y + c / 2 + 4, 11, 0, 7); ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 1.5; ctx.stroke(); }
+    else text('❓', x + c / 2, y + c / 2, 22, '#fff');
+  });
+  const o = OUTFITS[wardrobe.sel];
+  const sp = ctx.createRadialGradient(610, 300, 10, 610, 280, 180); sp.addColorStop(0, 'rgba(216,180,254,.4)'); sp.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = sp; ctx.fillRect(420, 80, 380, 400);
+  drawIdol(ctx, 610, 420, 300, { pose: 'peace', t: T, outfit: unlocked[wardrobe.sel] ? wardrobe.sel : outfit });
+  text(unlocked[wardrobe.sel] ? o.name : '???(還沒找到)', 610, 450, 20, '#fde68a', 'center', 900);
+  text(unlocked[wardrobe.sel] ? (wardrobe.sel === outfit ? '✅ 正在穿' : '點一下或按空白鍵換上') : '去星球上找禮物盒 🎁', 610, 478, 14, '#e9d5ff');
+}
+function drawPaused() {
+  ctx.fillStyle = 'rgba(10,3,30,.65)'; ctx.fillRect(0, 0, W, H);
+  glowText('⏸️ 暫停中', W / 2, H / 2 - 20, 48, '#fff'); text('按 P 或點一下畫面繼續', W / 2, H / 2 + 34, 18, '#e9d5ff');
+}
+
+// ===================== 主畫面 =====================
+function render() {
+  const st = state === 'paused' ? prevState : state;
+  if (st === 'title') { drawTitle(); hintLine('點一下畫面或按空白鍵開始!'); }
+  else if (st === 'explore') { drawWorld(); drawPetals(); drawFirstPerson(); drawHUD(); hintLine('WASD 走 · 拖曳轉頭 · F 飛 · E 唱歌 · C 拍照 · B 衣櫃 · P 暫停 · M 聲音'); }
+  else if (st === 'mini') { drawMini(); hintLine(perf.phase === 'fail' ? 'E 再唱一次 · Q 先離開' : '🥁 星星碰到黃圈時按空白鍵(或點畫面)'); }
+  else if (st === 'concert') { drawConcert(); hintLine('🥁 星星碰到黃圈時按空白鍵(或點畫面)'); }
+  else if (st === 'result') { drawResult(); hintLine('點一下或按空白鍵繼續'); }
+  else if (st === 'photo') { drawPhoto(); hintLine('1~4 換姿勢 · 空白鍵或點畫面拍照 · C 離開'); }
+  else if (st === 'wardrobe') { drawWardrobe(); hintLine('方向鍵選 · 空白鍵換上 · 也可以直接點 · B 關閉'); }
+  drawFx(); drawToasts();
+  if (state === 'paused') drawPaused();
+}
+
+// ===================== 主迴圈 =====================
+let last = 0;
+function loop(ts) {
+  const dt = Math.min(((ts - last) / 1000) || 0, 0.05); last = ts;
+  try { update(dt); render(); } catch (e) { console.error(e); }
+  requestAnimationFrame(loop);
+}
+if (window.__TEST__) window.__TEST__({ get state() { return state; }, set state(v) { state = v; }, update, render, onAction, keys, cam, fans, objs, get perf() { return perf; }, get joined() { return joined; }, get shards() { return shards; }, get mics() { return mics; }, get result() { return result; }, get unlocked() { return unlocked; }, get outfit() { return outfit; }, get T() { return T; }, hit, SETTINGS, L: null, CONCERT_BEATS, get nearFan() { return nearFan; } });
+else requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

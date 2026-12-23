@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>毛毛隊星空大冒險</title>
+<style>
+/* VOICE 可愛、熱鬧、給小朋友
+   IDEA 用蠟筆畫在黑卡紙上的太空冒險繪本
+   PICTURE 整個遊戲畫面就是主圖
+   COLOUR 深紫星空 + 糖果粉、薄荷、檸檬黃
+   LAYOUT 畫面 → 按鈕 → 提示,從上往下排 */
+:root{color-scheme:light}
+*{box-sizing:border-box}
+html,body{margin:0;background:#1b1430;color:#fff;font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif}
+body{display:flex;flex-direction:column;align-items:center;padding:8px 0;gap:8px}
+#cv{display:block;width:min(100%,480px,calc((100vh - 76px)*480/680));height:auto;aspect-ratio:480/680;border-radius:16px;box-shadow:0 6px 24px rgba(0,0,0,.5);touch-action:none;outline:none;cursor:pointer;background:#2a1b4f}
+.bar{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+button{font:inherit;font-size:16px;min-height:40px;padding:6px 16px;border-radius:999px;border:3px solid #3b2148;background:#ff8ccf;color:#3b2148;font-weight:bold;cursor:pointer}
+button:focus-visible{outline:3px solid #ffe27a}
+.tip{font-size:13px;opacity:.85;text-align:center;padding:0 10px;margin:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="cv" width="480" height="680" tabindex="0" aria-label="毛毛隊星空大冒險 遊戲畫面"></canvas>
+<div class="bar">
+  <button id="btnPause">⏸ 暫停</button>
+  <button id="btnMute">🔊 聲音開</button>
+</div>
+<p class="tip">⬅️➡️⬆️⬇️(或 WASD)移動・自動射擊・P 暫停・M 聲音|滑鼠或手指也能帶著飛船飛</p>
+<script>
+{
+// ================= 設定(想改難度就改這裡) =================
+const SETTINGS = {
+  寬: 480, 高: 680,
+  生命: 4, 最多生命: 7,
+  過關分數: 20,             // 第 1~4 關:每關要拿到的分數
+  過關打倒: 15,             // 第 1~4 關:每關要打倒的外星人數
+  關卡數: 5,                // 第 5 關是大魔王
+  外星人速度: [55, 72, 90, 108, 95],     // 每關外星人往下飛的速度
+  最多大外星人: [2, 3, 4, 5, 0],          // 同時最多幾隻大外星人
+  生成間隔: [2.2, 1.8, 1.5, 1.2, 99],     // 幾秒出現一隻新的大外星人
+  外星人大小: [0, 13, 20, 30],            // 小、中、大 的半徑
+  主角速度: 300, 滑鼠速度: 520,
+  發射間隔: 0.26, 子彈速度: 540,
+  變強秒數: 15,             // 撿到能量:三連發幾秒
+  無敵秒數: 2,              // 被碰到後閃爍幾秒
+  連擊門檻: 5,              // 連續打中幾次開始分數加倍
+  連擊間隔: 1.6,            // 兩次打中隔多久內算「連續」
+  星星間隔: 1.7,
+  掉寶機率: { 能量: 0.06, 愛心: 0.035 },
+  魔王血量: 90, 魔王大小: 70, 魔王高度: 175,
+};
+const W = SETTINGS.寬, H = SETTINGS.高;
+const LINE = '#3b2148';
+const 動物 = [
+  { 名: '小白兔', 毛: '#ffffff', 深: '#e8d8ee', 船: '#7fe3c4', 彈: '#a8ffe6' },
+  { 名: '小橘貓', 毛: '#ffab52', 深: '#d9741f', 船: '#7fc4ff', 彈: '#b3e1ff' },
+  { 名: '小狗狗', 毛: '#b07a48', 深: '#76502e', 船: '#ffe27a', 彈: '#fff3a8' },
+];
+const 軟糖色 = ['#ff7fbf', '#7fe07f', '#ffd84f', '#7fc8ff', '#c49bff', '#ffa06b'];
+const 關卡 = [
+  { 名: '🍭 棒棒糖星系', 說: '撿星星、打外星人!', 上: '#2a1b4f', 下: '#4b2468', 雲: ['#ff8ccf', '#9b7bff', '#6fd3ff'], 星球: [0, 4] },
+  { 名: '🍩 甜甜圈星系', 說: '外星人變快又變多了!', 上: '#13284f', 下: '#1d4f6e', 雲: ['#6ff0d0', '#7fb0ff', '#c79bff'], 星球: [2, 5] },
+  { 名: '🍊 橘子汽水星系', 說: '更快!更多!小心喔!', 上: '#3a1f45', 下: '#6b2f4a', 雲: ['#ffb36b', '#ff7fa0', '#ffe17a'], 星球: [1, 2] },
+  { 名: '🍀 薄荷糖星系', 說: '外星人超級多!加油!', 上: '#123a37', 下: '#1f4f3a', 雲: ['#9cff8a', '#5fe0c8', '#fff17a'], 星球: [3, 0] },
+  { 名: '👑 大魔王城堡', 說: '軟糖外星人大王出現了!', 上: '#2b0f3a', 下: '#4a1036', 雲: ['#ff5fa8', '#b45cff', '#ff9f5f'], 星球: [4, 5] },
+];
+
+const cv = document.getElementById('cv');
+let ctx = cv.getContext('2d');
+const btnPause = document.getElementById('btnPause');
+const btnMute = document.getElementById('btnMute');
+
+// ================= 小工具 =================
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const d2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+function hash(n) { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return (s - Math.floor(s)) * 2 - 1; }
+function newCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function withCtx(c, fn) { const old = ctx; ctx = c.getContext('2d'); fn(); ctx = old; }
+const F = s => `bold ${s}px "Chalkboard SE","Comic Sans MS","PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif`;
+
+// ================= 蠟筆美術 =================
+let boil = 0; // 蠟筆線條每 1/6 秒微微抖動
+function blobPath(cx, cy, rx, ry, seed, wob = 0.045) {
+  ctx.beginPath(); const n = 20;
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2, j = 1 + wob * hash(seed * 7.3 + i * 1.7 + boil * 3.1);
+    const x = cx + Math.cos(a) * rx * j, y = cy + Math.sin(a) * ry * j;
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  }
+  ctx.closePath();
+}
+// 填色 + 兩層蠟筆描邊
+function shape(fn, fill, line, lw = 3) {
+  fn();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (line) {
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.strokeStyle = line; ctx.lineWidth = lw; ctx.stroke();
+    ctx.save(); ctx.globalAlpha *= 0.4; ctx.translate(1.3, 1); fn(); ctx.lineWidth = lw * 0.7; ctx.stroke(); ctx.restore();
+  }
+}
+function blob(cx, cy, rx, ry, seed, fill, line, lw) { shape(() => blobPath(cx, cy, rx, ry, seed), fill, line, lw); }
+// 蠟筆斜線紋路
+function hatch(cx, cy, rx, ry, seed, color = 'rgba(255,255,255,.2)') {
+  ctx.save(); blobPath(cx, cy, rx, ry, seed); ctx.clip();
+  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+  for (let k = -rx - ry; k < rx + ry; k += 6) { ctx.moveTo(cx + k, cy - ry); ctx.lineTo(cx + k + ry * 0.8, cy + ry); }
+  ctx.stroke(); ctx.restore();
+}
+function rr(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+}
+function starPath(cx, cy, R, r, rot) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = rot + i * Math.PI / 5 - Math.PI / 2, rad = i % 2 ? r : R; ctx.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad); }
+  ctx.closePath();
+}
+function heartPath(cx, cy, s) {
+  ctx.beginPath(); ctx.moveTo(cx, cy + s * 0.9);
+  ctx.bezierCurveTo(cx - s * 1.5, cy - s * 0.1, cx - s * 0.7, cy - s * 1.2, cx, cy - s * 0.45);
+  ctx.bezierCurveTo(cx + s * 0.7, cy - s * 1.2, cx + s * 1.5, cy - s * 0.1, cx, cy + s * 0.9); ctx.closePath();
+}
+function crayText(str, x, y, size, fill, line = LINE, align = 'center') {
+  ctx.font = F(size); ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.lineWidth = Math.max(3, size * 0.22); ctx.strokeStyle = line; ctx.strokeText(str, x, y);
+  ctx.fillStyle = fill; ctx.fillText(str, x, y);
+}
+
+// 小動物的頭
+function drawHead(type, x, y, s, blink, seed) {
+  const a = 動物[type];
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  if (type === 0) { // 兔耳朵
+    blob(-6, -20, 4.5, 11, seed + 1, a.毛, LINE, 2.2); blob(6, -20, 4.5, 11, seed + 2, a.毛, LINE, 2.2);
+    blob(-6, -19, 2, 7, seed + 3, '#ffb3cf', null); blob(6, -19, 2, 7, seed + 4, '#ffb3cf', null);
+  }
+  if (type === 1) { // 貓耳朵
+    shape(() => { ctx.beginPath(); ctx.moveTo(-13, -5); ctx.lineTo(-10, -20); ctx.lineTo(-2, -11); ctx.closePath(); }, a.毛, LINE, 2.2);
+    shape(() => { ctx.beginPath(); ctx.moveTo(13, -5); ctx.lineTo(10, -20); ctx.lineTo(2, -11); ctx.closePath(); }, a.毛, LINE, 2.2);
+  }
+  blob(0, 0, 14, 13, seed, a.毛, LINE, 2.4);
+  hatch(0, 0, 14, 13, seed, type === 0 ? 'rgba(190,160,215,.25)' : 'rgba(255,255,255,.2)');
+  if (type === 1) { // 貓咪額頭條紋
+    ctx.strokeStyle = a.深; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(-4, -12); ctx.lineTo(-3, -7); ctx.moveTo(0, -13); ctx.lineTo(0, -7); ctx.moveTo(4, -12); ctx.lineTo(3, -7); ctx.stroke();
+  }
+  if (type === 2) { // 狗狗垂耳 + 嘴巴
+    blob(-13, 2, 5, 10, seed + 5, a.深, LINE, 2.2); blob(13, 2, 5, 10, seed + 6, a.深, LINE, 2.2);
+    blob(0, 6, 7, 5, seed + 7, '#e9c49a', null);
+  }
+  if (blink) {
+    ctx.strokeStyle = LINE; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(-7, -1); ctx.lineTo(-3, -1); ctx.moveTo(3, -1); ctx.lineTo(7, -1); ctx.stroke();
+  } else {
+    for (const ex of [-5, 5]) {
+      ctx.fillStyle = LINE; ctx.beginPath(); ctx.arc(ex, -1, 2.6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex + 0.9, -2, 0.9, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.fillStyle = 'rgba(255,110,150,.45)';
+  ctx.beginPath(); ctx.ellipse(-9, 4, 3, 2, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(9, 4, 3, 2, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = type === 2 ? LINE : '#ff7fa8'; ctx.beginPath(); ctx.ellipse(0, 3, 2.2, 1.6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = LINE; ctx.lineWidth = 1.4; ctx.beginPath();
+  ctx.arc(-1.8, 4.6, 1.8, 0, Math.PI); ctx.moveTo(3.6, 4.6); ctx.arc(1.8, 4.6, 1.8, 0, Math.PI); ctx.stroke();
+  if (type === 1) {
+    ctx.lineWidth = 1; ctx.beginPath();
+    ctx.moveTo(-6, 4); ctx.lineTo(-15, 2); ctx.moveTo(-6, 5.5); ctx.lineTo(-15, 7);
+    ctx.moveTo(6, 4); ctx.lineTo(15, 2); ctx.moveTo(6, 5.5); ctx.lineTo(15, 7); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// 小動物坐在飛船裡
+function drawShip(type, x, y, t, blink, tilt = 0) {
+  const a = 動物[type];
+  ctx.save(); ctx.translate(x, y); ctx.rotate(tilt * 0.12);
+  const fl = 10 + Math.sin(t * 30) * 4;
+  shape(() => { ctx.beginPath(); ctx.moveTo(-9, 20); ctx.quadraticCurveTo(0, 20 + fl * 2.2, 9, 20); ctx.closePath(); }, '#ff9a3c', null);
+  shape(() => { ctx.beginPath(); ctx.moveTo(-5, 20); ctx.quadraticCurveTo(0, 20 + fl * 1.4, 5, 20); ctx.closePath(); }, '#fff27a', null);
+  shape(() => { ctx.beginPath(); ctx.moveTo(-15, 0); ctx.lineTo(-34, 22); ctx.lineTo(-11, 19); ctx.closePath(); }, '#ff9ccf', LINE, 2.4);
+  shape(() => { ctx.beginPath(); ctx.moveTo(15, 0); ctx.lineTo(34, 22); ctx.lineTo(11, 19); ctx.closePath(); }, '#ff9ccf', LINE, 2.4);
+  blob(0, 6, 21, 19, 11, a.船, LINE, 2.6); hatch(0, 6, 21, 19, 11);
+  ctx.fillStyle = LINE; for (const dx of [-9, 0, 9]) { ctx.beginPath(); ctx.arc(dx, 15, 2, 0, Math.PI * 2); ctx.fill(); }
+  blob(0, -10, 17, 16, 12, 'rgba(190,235,255,.6)', null);
+  drawHead(type, 0, -9, 0.95, blink, 20 + type);
+  blob(0, -10, 17, 16, 12, null, LINE, 2.2);
+  ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(0, -10, 12, -2.6, -1.9); ctx.stroke();
+  // 卡通雷射槍 + 小手
+  shape(() => rr(16, -16, 7, 18, 3), '#ff7fbf', LINE, 2);
+  blob(19.5, -15, 3, 2, 14, '#ffe27a', null);
+  blob(19, 0, 4, 4, 13, a.毛, LINE, 1.8);
+  ctx.restore();
+}
+
+// 軟糖外星人
+function drawGummy(e) {
+  const s = Math.sin(e.t * 6 + e.seed), sx = 1 + 0.08 * s, sy = 1 - 0.08 * s, r = e.r;
+  ctx.save(); ctx.translate(e.x, e.y);
+  ctx.strokeStyle = LINE; ctx.lineWidth = 2; ctx.beginPath();
+  ctx.moveTo(0, -r * sy * 0.9); ctx.quadraticCurveTo(r * 0.35, -r * 1.3, r * 0.15, -r * 1.5); ctx.stroke();
+  blob(r * 0.15, -r * 1.5, r * 0.16 + 1.5, r * 0.16 + 1.5, e.seed + 3, e.color, LINE, 1.6);
+  ctx.globalAlpha = 0.92;
+  blob(0, 0, r * sx, r * sy, e.seed, e.color, LINE, r > 20 ? 2.6 : 2);
+  ctx.globalAlpha = 1;
+  if (r > 20) hatch(0, 0, r * sx, r * sy, e.seed);
+  ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.beginPath(); ctx.ellipse(-r * .38, -r * .4, r * .22, r * .12, -0.6, 0, Math.PI * 2); ctx.fill();
+  for (const ex of [-r * 0.32, r * 0.32]) {
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex, -r * 0.05, r * 0.24, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = LINE; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = LINE; ctx.beginPath(); ctx.arc(ex, r * 0.03, r * 0.12, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.strokeStyle = LINE; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(0, r * 0.28, r * 0.22, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+  ctx.restore();
+}
+
+// 軟糖外星人大王
+function drawBoss(b) {
+  const s = Math.sin(b.t * 4), sx = 1 + 0.05 * s, sy = 1 - 0.05 * s, r = b.r;
+  ctx.save(); ctx.translate(b.x, b.y);
+  ctx.globalAlpha = 0.95;
+  blob(0, 0, r * sx, r * sy, b.seed, b.hp < b.max / 2 ? '#ff4f8f' : '#ff7fbf', LINE, 3.4);
+  ctx.globalAlpha = 1;
+  hatch(0, 0, r * sx, r * sy, b.seed, 'rgba(255,255,255,.18)');
+  // 皇冠
+  shape(() => {
+    ctx.beginPath(); ctx.moveTo(-34, -r * sy + 8); ctx.lineTo(-38, -r * sy - 28); ctx.lineTo(-18, -r * sy - 10);
+    ctx.lineTo(0, -r * sy - 36); ctx.lineTo(18, -r * sy - 10); ctx.lineTo(38, -r * sy - 28); ctx.lineTo(34, -r * sy + 8); ctx.closePath();
+  }, '#ffd84f', LINE, 3);
+  for (const gx of [-20, 0, 20]) blob(gx, -r * sy - 4, 4, 4, gx + 50, gx ? '#7fc8ff' : '#ff5f7f', LINE, 1.5);
+  ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.ellipse(-r * .4, -r * .35, r * .2, r * .1, -0.6, 0, Math.PI * 2); ctx.fill();
+  for (const ex of [-22, 22]) {
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex, -4, 14, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = LINE; ctx.lineWidth = 2.5; ctx.stroke();
+    const px = clamp((player.x - b.x) * 0.02, -5, 5);
+    ctx.fillStyle = LINE; ctx.beginPath(); ctx.arc(ex + px, 0, 6.5, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.strokeStyle = LINE; ctx.lineWidth = 4; ctx.beginPath(); // 生氣眉毛
+  ctx.moveTo(-36, -24); ctx.lineTo(-12, -16); ctx.moveTo(36, -24); ctx.lineTo(12, -16); ctx.stroke();
+  shape(() => { ctx.beginPath(); ctx.arc(0, 22, 18, 0.1 * Math.PI, 0.9 * Math.PI); ctx.closePath(); }, '#7a2048', LINE, 2.5);
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(-9, 27); ctx.lineTo(-5, 34); ctx.lineTo(-1, 27); ctx.moveTo(9, 27); ctx.lineTo(5, 34); ctx.lineTo(1, 27); ctx.fill();
+  if (b.flash > 0) { ctx.globalAlpha = 0.6; blobPath(0, 0, r * sx, r * sy, b.seed); ctx.fillStyle = '#fff'; ctx.fill(); ctx.globalAlpha = 1; }
+  ctx.restore();
+}
+
+function drawItem(it) {
+  const y = it.y + Math.sin(it.t * 4) * 3;
+  ctx.save();
+  ctx.globalAlpha = 0.25 + 0.15 * Math.sin(it.t * 6);
+  ctx.fillStyle = it.kind === 'star' ? '#ffe27a' : it.kind === 'heart' ? '#ff8fa8' : '#d9a8ff';
+  ctx.beginPath(); ctx.arc(it.x, y, 20, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 1;
+  if (it.kind === 'star') shape(() => starPath(it.x, y, 14, 6.5, it.t * 1.5), '#ffd84f', LINE, 2.2);
+  else if (it.kind === 'heart') shape(() => heartPath(it.x, y, 11), '#ff5f7f', LINE, 2.2);
+  else { // 能量糖果
+    shape(() => { ctx.beginPath(); ctx.moveTo(it.x - 10, y); ctx.lineTo(it.x - 20, y - 8); ctx.lineTo(it.x - 20, y + 8); ctx.closePath(); }, '#ffb3f0', LINE, 2);
+    shape(() => { ctx.beginPath(); ctx.moveTo(it.x + 10, y); ctx.lineTo(it.x + 20, y - 8); ctx.lineTo(it.x + 20, y + 8); ctx.closePath(); }, '#ffb3f0', LINE, 2);
+    blob(it.x, y, 12, 11, 33, '#b76bff', LINE, 2.2);
+    shape(() => { ctx.beginPath(); ctx.moveTo(it.x + 2, y - 8); ctx.lineTo(it.x - 4, y + 1); ctx.lineTo(it.x + 1, y + 1); ctx.lineTo(it.x - 2, y + 8); ctx.lineTo(it.x + 5, y - 2); ctx.lineTo(it.x, y - 2); ctx.closePath(); }, '#ffe27a', null);
+  }
+  ctx.restore();
+}
+
+// ================= 背景(預先畫好) =================
+function makeBg(p) {
+  const c = newCanvas(W, H);
+  withCtx(c, () => {
+    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, p.上); g.addColorStop(1, p.下);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.lineCap = 'round';
+    for (let b = 0; b < 7; b++) { // 蠟筆星雲
+      const cx = rand(0, W), cy = rand(0, H), rx = rand(80, 160), ry = rand(50, 110), col = p.雲[b % p.雲.length];
+      ctx.strokeStyle = col;
+      for (let k = 0; k < 170; k++) {
+        const a = rand(0, Math.PI * 2), d = Math.sqrt(Math.random());
+        const x = cx + Math.cos(a) * rx * d, y = cy + Math.sin(a) * ry * d, len = rand(10, 24);
+        ctx.globalAlpha = rand(0.06, 0.17) * (1.2 - d); ctx.lineWidth = rand(3, 6);
+        for (const oy of [-H, 0, H]) { ctx.beginPath(); ctx.moveTo(x, y + oy); ctx.lineTo(x + len, y + oy - len * 0.5); ctx.stroke(); }
+      }
+    }
+    ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(255,255,255,.5)';
+    for (let i = 0; i < 70; i++) { ctx.beginPath(); ctx.arc(rand(0, W), rand(0, H), rand(0.5, 1.3), 0, Math.PI * 2); ctx.fill(); }
+  });
+  return c;
+}
+function makePlanet(kind) {
+  const c = newCanvas(140, 170);
+  withCtx(c, () => {
+    const x = 70, y = 70;
+    if (kind === 0 || kind === 1) { // 棒棒糖星球
+      shape(() => rr(x - 4, y + 30, 8, 60, 3), '#fff', LINE, 2.5);
+      blob(x, y, 44, 44, 5 + kind, kind ? '#ff9f4f' : '#ff7fbf', LINE, 3); hatch(x, y, 44, 44, 5 + kind);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath();
+      for (let a = 0; a < Math.PI * 6; a += 0.2) { const rad = a * 2.2; ctx.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad); }
+      ctx.stroke();
+    } else if (kind === 2) { // 甜甜圈星球
+      blob(x, y, 48, 42, 8, '#f2b36b', LINE, 3);
+      blob(x, y - 3, 42, 35, 9, '#ff9ccf', null); hatch(x, y - 3, 42, 35, 9);
+      ctx.globalCompositeOperation = 'destination-out'; blobPath(x, y, 14, 11, 10); ctx.fill(); ctx.globalCompositeOperation = 'source-over';
+      blob(x, y, 14, 11, 10, null, LINE, 3);
+      for (let i = 0; i < 22; i++) {
+        const a = rand(0, Math.PI * 2), d = rand(20, 36);
+        ctx.strokeStyle = pick(['#fff', '#7fe0ff', '#ffe27a', '#8cf0a0']); ctx.lineWidth = 3;
+        const sx = x + Math.cos(a) * d, sy = y - 3 + Math.sin(a) * d * 0.8, r = rand(0, 3);
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(r) * 6, sy + Math.sin(r) * 6); ctx.stroke();
+      }
+    } else if (kind === 3) { // 軟糖星球
+      shape(() => { ctx.beginPath(); ctx.moveTo(x - 45, y + 30); ctx.quadraticCurveTo(x - 48, y - 45, x, y - 45); ctx.quadraticCurveTo(x + 48, y - 45, x + 45, y + 30); ctx.closePath(); }, '#7fe07f', LINE, 3);
+      ctx.fillStyle = 'rgba(255,255,255,.75)';
+      for (let i = 0; i < 30; i++) { ctx.fillRect(x + rand(-38, 38), y + rand(-38, 24), 3, 3); }
+    } else { // 拐杖糖環星球
+      blob(x, y, 36, 36, 12 + kind, kind === 4 ? '#b07bff' : '#6fb8ff', LINE, 3); hatch(x, y, 36, 36, 12 + kind);
+      ctx.lineCap = 'butt';
+      for (const [col, off] of [['#fff', 0], ['#ff4f6f', 10]]) {
+        ctx.strokeStyle = col; ctx.lineWidth = 7; ctx.setLineDash([10, 10]); ctx.lineDashOffset = off;
+        ctx.beginPath(); ctx.ellipse(x, y, 62, 15, -0.3, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+  });
+  return c;
+}
+const bgs = 關卡.map(makeBg);
+const planetImgs = [0, 1, 2, 3, 4, 5].map(makePlanet);
+const grain = newCanvas(W, H);
+withCtx(grain, () => { for (let i = 0; i < 1800; i++) { ctx.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.06)'; ctx.fillRect(rand(0, W), rand(0, H), 2, 2); } });
+const bgStars = []; for (let i = 0; i < 60; i++) bgStars.push({ x: rand(0, W), y: rand(0, H), s: rand(1, 2.6), sp: rand(30, 100), tw: rand(0, 6) });
+
+// ================= 聲音(全部用程式做出來) =================
+let AC = null, master = null, muted = false, nextNote = 0, noteIdx = 0, curSong = null;
+function 開聲音() {
+  try {
+    if (!AC) {
+      const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+      AC = new A(); master = AC.createGain(); master.gain.value = muted ? 0 : 0.45; master.connect(AC.destination);
+      nextNote = AC.currentTime + 0.1;
+    }
+    if (AC.state === 'suspended') AC.resume();
+  } catch (e) { AC = null; }
+}
+function noteAt(f, t0, dur, type, vol, slide) {
+  if (!AC || !master) return;
+  try {
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t0);
+    if (slide) o.frequency.exponentialRampToValueAtTime(slide, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(master); o.start(t0); o.stop(t0 + dur + 0.03);
+  } catch (e) {}
+}
+function tone(f, dur, type = 'square', vol = 0.15, slide = 0, delay = 0) { if (AC) noteAt(f, AC.currentTime + delay, dur, type, vol, slide); }
+const mf = m => 440 * Math.pow(2, (m - 69) / 12);
+const SFX = {
+  shoot: () => tone(900, 0.05, 'triangle', 0.025, 1300),
+  pop: () => { tone(420, 0.1, 'sine', 0.22, 1100); tone(1300, 0.05, 'triangle', 0.06, 0, 0.04); },
+  star: () => { tone(988, 0.08, 'square', 0.07); tone(1319, 0.12, 'square', 0.07, 0, 0.07); },
+  power: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.1, 'square', 0.07, 0, i * 0.06)),
+  heart: () => [660, 880, 1100].forEach((f, i) => tone(f, 0.12, 'triangle', 0.15, 0, i * 0.08)),
+  hurt: () => { tone(400, 0.3, 'sawtooth', 0.09, 120); },
+  click: () => tone(700, 0.06, 'triangle', 0.12),
+  start: () => [523, 784, 1047].forEach((f, i) => tone(f, 0.12, 'square', 0.07, 0, i * 0.08)),
+  clear: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.14, 'square', 0.07, 0, i * 0.1)),
+  boss: () => [220, 208, 196, 185].forEach((f, i) => tone(f, 0.25, 'square', 0.08, 0, i * 0.22)),
+  bossShoot: () => tone(300, 0.15, 'triangle', 0.1, 500),
+  bossHit: () => tone(250, 0.05, 'square', 0.04, 180),
+  win: () => [523, 659, 784, 1047, 880, 1047, 1319].forEach((f, i) => tone(f, 0.18, 'square', 0.08, 0, i * 0.12)),
+  lose: () => [523, 440, 392, 330].forEach((f, i) => tone(f, 0.25, 'triangle', 0.15, 0, i * 0.2)),
+};
+function sfx(n) { if (SFX[n] && AC && !muted) SFX[n](); }
+const SONGS = {
+  main: { bpm: 150, mel: [76, 79, 84, 79, 76, 79, 81, 0, 77, 81, 84, 81, 77, 76, 74, 0, 76, 79, 84, 86, 84, 81, 79, 76, 74, 77, 76, 74, 72, 0, 72, 0], bass: [48, 53, 48, 43] },
+  boss: { bpm: 168, mel: [69, 72, 76, 72, 69, 72, 76, 79, 77, 76, 74, 72, 74, 0, 74, 0, 72, 74, 76, 77, 79, 77, 76, 74, 72, 71, 69, 71, 72, 0, 76, 0], bass: [45, 41, 43, 40] },
+};
+function musicTick() {
+  if (!AC || !master) return;
+  if (muted) { nextNote = AC.currentTime + 0.05; return; }
+  const song = (level === 5 && (state === 'play' || state === 'banner' || state === 'pause')) ? SONGS.boss : SONGS.main;
+  if (song !== curSong) { curSong = song; noteIdx = 0; }
+  if (nextNote < AC.currentTime - 0.1) nextNote = AC.currentTime + 0.05; // 停過一下就重新對拍
+  const step = 60 / song.bpm / 2;
+  while (nextNote < AC.currentTime + 0.2) {
+    const m = song.mel[noteIdx % song.mel.length];
+    if (m) noteAt(mf(m), nextNote, step * 0.9, 'triangle', 0.08);
+    if (noteIdx % 2 === 0) noteAt(mf(song.bass[Math.floor(noteIdx / 8) % song.bass.length]), nextNote, step * 1.6, 'square', 0.025);
+    nextNote += step; noteIdx++;
+  }
+}
+function toggleMute() {
+  muted = !muted;
+  try { if (master) master.gain.value = muted ? 0 : 0.45; } catch (e) {}
+  btnMute.textContent = muted ? '🔇 聲音關' : '🔊 聲音開';
+}
+
+// ================= 最高分 =================
+function 讀最高分() { try { return parseInt(localStorage.getItem('maomao_hi') || '0', 10) || 0; } catch (e) { return 0; } }
+let hi = 讀最高分(), newRecord = false;
+function 存最高分() {
+  if (score > hi) { hi = score; newRecord = true; try { localStorage.setItem('maomao_hi', String(hi)); } catch (e) {} }
+}
+
+// ================= 遊戲狀態 =================
+let state = 'title', sel = 0;
+let level = 1, score = 0, levelScore = 0, levelKills = 0, lives = SETTINGS.生命;
+let player = { x: W / 2, y: H - 110, inv: 0, tilt: 0 };
+let bullets = [], enemies = [], items = [], eBullets = [], parts = [], texts = [], planets = [], boss = null;
+let fireT = 0, spawnT = 0, starT = 0, planetT = 0, powerT = 0, combo = 0, lastHit = -9, shake = 0, time = 0, bgY = 0;
+let banner = null, endTimer = 0, pausedFrom = null, target = null;
+const hudPop = { score: 0, lives: 0 };
+const keys = {};
+let 用過鍵盤 = false;
+
+function startGame() {
+  開聲音();
+  level = 1; score = 0; lives = SETTINGS.生命; newRecord = false;
+  player = { x: W / 2, y: H - 110, inv: 0, tilt: 0 };
+  bullets = []; enemies = []; items = []; eBullets = []; parts = []; texts = []; planets = []; boss = null;
+  fireT = 0; powerT = 0; combo = 0; lastHit = -9; shake = 0; endTimer = 0; target = null; pausedFrom = null;
+  sfx('start');
+  startLevel(1);
+}
+function startLevel(n) {
+  level = n; levelScore = 0; levelKills = 0; spawnT = 1; starT = 1.2; planetT = 0;
+  enemies = []; eBullets = [];
+  state = 'banner';
+  banner = { big: `第 ${n} 關`, mid: 關卡[n - 1].名, sub: 關卡[n - 1].說, t: 2.4, age: 0,
+    done: () => { state = 'play'; if (n === SETTINGS.關卡數) { 召喚魔王(); sfx('boss'); } } };
+}
+function 過關() {
+  for (const e of enemies) burst(e.x, e.y, e.color, 8);
+  enemies = []; eBullets = [];
+  sfx('clear');
+  for (let i = 0; i < 40; i++) confetti();
+  state = 'banner';
+  banner = { big: `第 ${level} 關 過關!🎉`, mid: '毛毛隊好厲害!', sub: '', t: 1.8, age: 0, done: () => startLevel(level + 1) };
+}
+function skipBanner() { if (banner && banner.age > 0.5) banner.t = 0; }
+function togglePause() {
+  if (state === 'play' || state === 'banner') { pausedFrom = state; state = 'pause'; btnPause.textContent = '▶️ 繼續'; }
+  else if (state === 'pause') { state = pausedFrom; pausedFrom = null; btnPause.textContent = '⏸ 暫停'; }
+}
+
+// ================= 物件 =================
+function makeGummy(size, x, y, vx) {
+  const sp = SETTINGS.外星人速度[level - 1];
+  const tv = sp * (size === 3 ? 1 : size === 2 ? 1.15 : 1.3);
+  return { size, x, y, r: SETTINGS.外星人大小[size], vx: vx === undefined ? rand(-40, 40) : vx,
+    vy: y < 0 ? tv : -50, tv, t: rand(0, 6), f: rand(1.5, 3), amp: rand(25, 55), color: pick(軟糖色), seed: Math.floor(rand(1, 999)) };
+}
+function 大外星人數() { let n = 0; for (const e of enemies) if (e.size === 3) n++; return n; }
+function 召喚魔王() {
+  boss = { x: W / 2, y: -100, r: SETTINGS.魔王大小, hp: SETTINGS.魔王血量, max: SETTINGS.魔王血量, t: 0, shootT: 2.2, spawnT: 5, flash: 0, ready: false, seed: 77 };
+}
+function burst(x, y, c, n, starry) {
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, Math.PI * 2), s = rand(60, 230);
+    parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.4, 0.9), max: 0.9, c, s: rand(2.5, 6), k: starry || Math.random() < 0.3 ? 'star' : 'dot', g: 120 });
+  }
+  if (parts.length > 400) parts.splice(0, parts.length - 400);
+}
+function confetti() {
+  parts.push({ x: rand(0, W), y: rand(-40, 0), vx: rand(-30, 30), vy: rand(60, 160), life: 3, max: 3, c: pick(軟糖色.concat(['#fff'])), s: rand(3, 6), k: Math.random() < 0.5 ? 'star' : 'dot', g: 20 });
+  if (parts.length > 400) parts.splice(0, parts.length - 400);
+}
+function floatText(x, y, t, c) { texts.push({ x, y, t, c, life: 1 }); }
+
+function addScore(base, x, y) {
+  if (time - lastHit <= SETTINGS.連擊間隔) combo++; else combo = 1;
+  lastHit = time;
+  const pts = combo >= SETTINGS.連擊門檻 ? base * 2 : base;
+  score += pts; levelScore += pts; hudPop.score = 1;
+  floatText(x, y, pts > base ? `+${pts}🔥` : `+${pts}`, pts > base ? '#ffb36b' : '#fff');
+}
+function 打中外星人(e) {
+  levelKills++;
+  addScore(1, e.x, e.y - e.r);
+  burst(e.x, e.y, e.color, e.size * 5);
+  sfx('pop');
+  if (e.size > 1) {
+    enemies.push(makeGummy(e.size - 1, e.x - 6, e.y, -rand(70, 110)));
+    enemies.push(makeGummy(e.size - 1, e.x + 6, e.y, rand(70, 110)));
+    enemies[enemies.length - 1].color = enemies[enemies.length - 2].color = e.color;
+  }
+  const r = Math.random();
+  if (r < SETTINGS.掉寶機率.能量) items.push({ kind: 'power', x: e.x, y: e.y, t: 0 });
+  else if (r < SETTINGS.掉寶機率.能量 + SETTINGS.掉寶機率.愛心 && lives < SETTINGS.最多生命) items.push({ kind: 'heart', x: e.x, y: e.y, t: 0 });
+}
+function 打中魔王() {
+  boss.hp--; boss.flash = 0.08;
+  addScore(1, boss.x + rand(-30, 30), boss.y - boss.r);
+  burst(boss.x + rand(-40, 40), boss.y + rand(10, 50), '#ffb3d9', 3);
+  sfx('bossHit');
+  if (boss.hp <= 0) {
+    for (let i = 0; i < 6; i++) burst(boss.x + rand(-50, 50), boss.y + rand(-50, 50), pick(軟糖色), 14, true);
+    for (const e of enemies) burst(e.x, e.y, e.color, 8);
+    enemies = []; eBullets = []; boss = null;
+    shake = 0.6; sfx('win');
+    state = 'bossdead'; endTimer = 2.4;
+  }
+}
+function hurt() {
+  if (player.inv > 0 || state !== 'play') return;
+  lives--; player.inv = SETTINGS.無敵秒數; shake = 0.4; combo = 0; hudPop.lives = 1;
+  burst(player.x, player.y, '#ffffff', 14);
+  floatText(player.x, player.y - 40, '哎呀!', '#ff8fa8');
+  sfx('hurt');
+  if (lives <= 0) {
+    lives = 0; state = 'dying'; endTimer = 1.6;
+    burst(player.x, player.y, 動物[sel].船, 30, true); sfx('lose');
+  }
+}
+
+// ================= 更新 =================
+function updatePlayer(dt) {
+  let dx = 0, dy = 0;
+  if (keys.ArrowLeft || keys.a) dx--; if (keys.ArrowRight || keys.d) dx++;
+  if (keys.ArrowUp || keys.w) dy--; if (keys.ArrowDown || keys.s) dy++;
+  if (dx || dy) {
+    target = null; const l = Math.hypot(dx, dy);
+    player.x += dx / l * SETTINGS.主角速度 * dt; player.y += dy / l * SETTINGS.主角速度 * dt;
+  } else if (target) {
+    const tx = target.x - player.x, ty = target.y - player.y, d = Math.hypot(tx, ty);
+    if (d > 1) { const mv = Math.min(d, SETTINGS.滑鼠速度 * dt); player.x += tx / d * mv; player.y += ty / d * mv; dx = clamp(tx / 40, -1, 1); }
+  }
+  player.tilt += (dx - player.tilt) * Math.min(1, dt * 10);
+  player.x = clamp(player.x, 30, W - 30); player.y = clamp(player.y, 300, H - 60);
+  player.inv = Math.max(0, player.inv - dt);
+}
+function updateObjects(dt) {
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i]; b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.y < -20 || b.x < -20 || b.x > W + 20) bullets.splice(i, 1);
+  }
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const e = enemies[i]; e.t += dt;
+    e.vy += (e.tv - e.vy) * Math.min(1, dt * 2);
+    e.x += (e.vx + Math.cos(e.t * e.f) * e.amp) * dt; e.y += e.vy * dt;
+    if (e.x < e.r) { e.x = e.r; e.vx = Math.abs(e.vx); } if (e.x > W - e.r) { e.x = W - e.r; e.vx = -Math.abs(e.vx); }
+    if (e.y > H + 50) enemies.splice(i, 1);
+  }
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]; it.t += dt; it.y += 85 * dt;
+    if (it.y > H + 30) items.splice(i, 1);
+  }
+  for (let i = eBullets.length - 1; i >= 0; i--) {
+    const b = eBullets[i]; b.t += dt; b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.y > H + 20 || b.x < -20 || b.x > W + 20) eBullets.splice(i, 1);
+  }
+}
+function updateBoss(dt) {
+  const b = boss; b.t += dt; b.flash = Math.max(0, b.flash - dt);
+  if (!b.ready) { b.y += 70 * dt; if (b.y >= SETTINGS.魔王高度) { b.y = SETTINGS.魔王高度; b.ready = true; b.t = 0; } return; }
+  const angry = b.hp < b.max / 2;
+  b.x = W / 2 + Math.sin(b.t * (angry ? 0.9 : 0.6)) * (W / 2 - b.r - 10);
+  b.y = SETTINGS.魔王高度 + Math.sin(b.t * 1.3) * 15;
+  b.shootT -= dt;
+  if (b.shootT <= 0) {
+    b.shootT = angry ? 2.4 : 3.2;
+    const n = angry ? 7 : 5, sp = angry ? 160 : 130;
+    for (let i = 0; i < n; i++) { const a = Math.PI / 2 + (i - (n - 1) / 2) * 0.28; eBullets.push({ x: b.x, y: b.y + b.r * 0.6, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: 0 }); }
+    sfx('bossShoot');
+  }
+  b.spawnT -= dt;
+  if (b.spawnT <= 0) {
+    b.spawnT = angry ? 6 : 8;
+    enemies.push(makeGummy(2, clamp(b.x - 50, 30, W - 30), b.y + 40, -70), makeGummy(2, clamp(b.x + 50, 30, W - 30), b.y + 40, 70));
+  }
+}
+function updatePlay(dt) {
+  updatePlayer(dt);
+  // 自動發射
+  fireT -= dt;
+  if (fireT <= 0) {
+    fireT = SETTINGS.發射間隔; const sp = SETTINGS.子彈速度;
+    if (powerT > 0) for (const vx of [-130, 0, 130]) bullets.push({ x: player.x, y: player.y - 30, vx, vy: -sp });
+    else bullets.push({ x: player.x, y: player.y - 30, vx: 0, vy: -sp });
+    sfx('shoot');
+  }
+  powerT = Math.max(0, powerT - dt);
+  // 出現外星人
+  spawnT -= dt;
+  if (spawnT <= 0) {
+    spawnT = SETTINGS.生成間隔[level - 1] * rand(0.7, 1.3);
+    if (大外星人數() < SETTINGS.最多大外星人[level - 1]) enemies.push(makeGummy(3, rand(40, W - 40), -40));
+  }
+  // 掉星星
+  starT -= dt;
+  if (starT <= 0) { starT = SETTINGS.星星間隔 * rand(0.7, 1.3); items.push({ kind: 'star', x: rand(30, W - 30), y: -20, t: 0 }); }
+  updateObjects(dt);
+  if (boss) updateBoss(dt);
+  // 子彈打到東西
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i]; let hit = false;
+    for (let j = enemies.length - 1; j >= 0; j--) {
+      const e = enemies[j];
+      if (d2(b, e) < (e.r + 6) ** 2) { enemies.splice(j, 1); 打中外星人(e); hit = true; break; }
+    }
+    if (!hit && boss && boss.ready && d2(b, boss) < (boss.r + 6) ** 2) { 打中魔王(); hit = true; }
+    if (hit) bullets.splice(i, 1);
+    if (state !== 'play') return;
+  }
+  // 撿東西
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    if (d2(it, player) < 32 ** 2) {
+      items.splice(i, 1);
+      if (it.kind === 'star') { score++; levelScore++; hudPop.score = 1; floatText(it.x, it.y, '+1⭐', '#ffe27a'); burst(it.x, it.y, '#ffe27a', 8, true); sfx('star'); }
+      else if (it.kind === 'power') { powerT = SETTINGS.變強秒數; floatText(it.x, it.y, '三連發!💪', '#d9a8ff'); burst(it.x, it.y, '#d9a8ff', 12, true); sfx('power'); }
+      else { lives = Math.min(SETTINGS.最多生命, lives + 1); hudPop.lives = 1; floatText(it.x, it.y, '+1❤️', '#ff8fa8'); burst(it.x, it.y, '#ff8fa8', 12, true); sfx('heart'); }
+    }
+  }
+  // 被碰到
+  for (let j = enemies.length - 1; j >= 0; j--) {
+    const e = enemies[j];
+    if (player.inv <= 0 && d2(e, player) < (e.r * 0.8 + 16) ** 2) { enemies.splice(j, 1); burst(e.x, e.y, e.color, 8); hurt(); if (state !== 'play') return; }
+  }
+  for (let j = eBullets.length - 1; j >= 0; j--) {
+    if (player.inv <= 0 && d2(eBullets[j], player) < 24 ** 2) { eBullets.splice(j, 1); hurt(); if (state !== 'play') return; }
+  }
+  if (boss && boss.ready && d2(boss, player) < (boss.r * 0.85 + 16) ** 2) { hurt(); if (state !== 'play') return; }
+  // 過關?
+  if (level < SETTINGS.關卡數 && levelScore >= SETTINGS.過關分數 && levelKills >= SETTINGS.過關打倒) 過關();
+}
+function updateScenery(dt) {
+  bgY = (bgY + 18 * dt) % H;
+  for (const s of bgStars) { s.y += s.sp * dt; s.tw += dt * 3; if (s.y > H) { s.y = -5; s.x = rand(0, W); } }
+  planetT -= dt;
+  if (planetT <= 0) {
+    planetT = rand(5, 8);
+    const pool = 關卡[level - 1].星球;
+    planets.push({ img: planetImgs[pick(pool)], x: Math.random() < 0.5 ? rand(-40, 90) : rand(W - 90, W + 40), y: -170, sp: rand(25, 40), sc: rand(0.55, 0.95) });
+  }
+  for (let i = planets.length - 1; i >= 0; i--) { planets[i].y += planets[i].sp * dt; if (planets[i].y > H + 20) planets.splice(i, 1); }
+}
+function updateFx(dt) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt; p.vx *= 0.99; p.life -= dt;
+    if (p.life <= 0) parts.splice(i, 1);
+  }
+  for (let i = texts.length - 1; i >= 0; i--) { const t = texts[i]; t.y -= 40 * dt; t.life -= dt; if (t.life <= 0) texts.splice(i, 1); }
+  shake = Math.max(0, shake - dt);
+  hudPop.score = Math.max(0, hudPop.score - dt * 4); hudPop.lives = Math.max(0, hudPop.lives - dt * 3);
+}
+function update(dt) {
+  if (state === 'pause') return;
+  time += dt; boil = Math.floor(time * 6);
+  updateScenery(dt);
+  updateFx(dt);
+  if (state === 'play') updatePlay(dt);
+  else if (state === 'banner') {
+    updatePlayer(dt); updateObjects(dt);
+    banner.age += dt; banner.t -= dt;
+    if (banner.t <= 0) { const f = banner.done; banner = null; f(); }
+  } else if (state === 'dying' || state === 'bossdead') {
+    if (state === 'bossdead') updatePlayer(dt);
+    updateObjects(dt);
+    if (state === 'bossdead' && Math.random() < 0.5) confetti();
+    endTimer -= dt;
+    if (endTimer <= 0) { 存最高分(); state = state === 'dying' ? 'lose' : 'win'; if (state === 'win') sfx('clear'); }
+  } else if (state === 'win') { if (Math.random() < 0.4) confetti(); }
+  musicTick();
+}
+
+// ================= 畫面 =================
+function drawWorld() {
+  const bg = bgs[(state === 'title' ? 0 : level - 1)];
+  ctx.drawImage(bg, 0, bgY - H); ctx.drawImage(bg, 0, bgY);
+  for (const p of planets) { const w = 140 * p.sc, h = 170 * p.sc; ctx.globalAlpha = 0.9; ctx.drawImage(p.img, p.x - w / 2, p.y, w, h); }
+  ctx.globalAlpha = 1;
+  for (const s of bgStars) {
+    ctx.globalAlpha = 0.5 + 0.5 * Math.sin(s.tw); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath();
+    ctx.moveTo(s.x - s.s, s.y); ctx.lineTo(s.x + s.s, s.y); ctx.moveTo(s.x, s.y - s.s); ctx.lineTo(s.x, s.y + s.s); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawBattle() {
+  for (const it of items) drawItem(it);
+  for (const e of enemies) drawGummy(e);
+  if (boss) drawBoss(boss);
+  for (const b of eBullets) {
+    blob(b.x, b.y, 9, 9, 40, '#ff7fbf', LINE, 2);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(b.x, b.y, 4.5, b.t * 6, b.t * 6 + 4); ctx.stroke();
+  }
+  const bc = 動物[sel].彈;
+  for (const b of bullets) {
+    ctx.fillStyle = bc; ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(b.x, b.y, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(b.x, b.y, 4.5, 0, Math.PI * 2); ctx.fill();
+  }
+  if (state !== 'dying' && state !== 'lose') {
+    ctx.save();
+    if (player.inv > 0 && Math.floor(time * 12) % 2) ctx.globalAlpha = 0.35;
+    if (powerT > 0) { ctx.globalAlpha *= 0.3 + 0.15 * Math.sin(time * 8); ctx.fillStyle = '#d9a8ff'; ctx.beginPath(); ctx.arc(player.x, player.y, 44, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = player.inv > 0 && Math.floor(time * 12) % 2 ? 0.35 : 1; }
+    drawShip(sel, player.x, player.y, time, (time % 3.2) < 0.13, player.tilt);
+    ctx.restore();
+  }
+}
+function drawFx() {
+  for (const p of parts) {
+    ctx.globalAlpha = clamp(p.life / p.max * 1.5, 0, 1); ctx.fillStyle = p.c;
+    if (p.k === 'star') { starPath(p.x, p.y, p.s * 1.4, p.s * 0.6, p.life * 4); ctx.fill(); }
+    else { ctx.beginPath(); ctx.arc(p.x, p.y, p.s, 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+  for (const t of texts) { ctx.globalAlpha = clamp(t.life * 2, 0, 1); crayText(t.t, t.x, t.y, 20, t.c); }
+  ctx.globalAlpha = 1;
+}
+function bar(x, y, w, h, p, col, label) {
+  shape(() => rr(x, y, w, h, h / 2), 'rgba(0,0,0,.35)', null);
+  if (p > 0) shape(() => rr(x, y, Math.max(h, w * clamp(p, 0, 1)), h, h / 2), col, null);
+  shape(() => rr(x, y, w, h, h / 2), null, LINE, 2);
+  ctx.font = F(11); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 3; ctx.strokeStyle = LINE; ctx.strokeText(label, x + w / 2, y + h / 2 + 1); ctx.fillStyle = '#fff'; ctx.fillText(label, x + w / 2, y + h / 2 + 1);
+}
+function drawHUD() {
+  ctx.fillStyle = 'rgba(30,16,50,.6)'; ctx.fillRect(0, 0, W, 64);
+  ctx.strokeStyle = 'rgba(255,140,207,.6)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, 64); ctx.lineTo(W, 64); ctx.stroke();
+  crayText(`第 ${level} 關`, 12, 20, 18, '#fff', LINE, 'left');
+  ctx.save(); ctx.translate(W / 2 - 20, 20); const sb = 1 + hudPop.score * 0.35; ctx.scale(sb, sb); crayText('⭐ ' + score, 0, 0, 20, '#ffe27a'); ctx.restore();
+  for (let i = 0; i < lives; i++) {
+    ctx.save(); ctx.translate(W - 18 - i * 22, 20); const lb = 1 + hudPop.lives * 0.4; ctx.scale(lb, lb);
+    shape(() => heartPath(0, 0, 8), '#ff5f7f', LINE, 1.8); ctx.restore();
+  }
+  if (level < SETTINGS.關卡數) {
+    bar(12, 40, 150, 15, levelScore / SETTINGS.過關分數, '#ffd84f', `分數 ${Math.min(levelScore, SETTINGS.過關分數)}/${SETTINGS.過關分數}`);
+    bar(172, 40, 150, 15, levelKills / SETTINGS.過關打倒, '#7fe07f', `打倒 ${Math.min(levelKills, SETTINGS.過關打倒)}/${SETTINGS.過關打倒}`);
+  } else if (boss) {
+    bar(12, 40, 310, 15, boss.hp / boss.max, '#ff5fa8', `👑 軟糖外星人大王 ${boss.hp}/${boss.max}`);
+  }
+  if (powerT > 0) bar(334, 40, 134, 15, powerT / SETTINGS.變強秒數, '#c49bff', `💪 三連發 ${Math.ceil(powerT)}秒`);
+  if (combo >= 2 && time - lastHit <= SETTINGS.連擊間隔) {
+    const big = combo >= SETTINGS.連擊門檻;
+    crayText(big ? `🔥 連擊 ${combo}!分數加倍` : `連擊 ${combo}`, W - 12, 82, big ? 17 : 15, big ? '#ffb36b' : '#fff', LINE, 'right');
+  }
+}
+function panel(x, y, w, h) { shape(() => rr(x, y, w, h, 22), 'rgba(40,20,70,.88)', '#ff8ccf', 4); }
+function button(b, label, col) { shape(() => rr(b.x, b.y, b.w, b.h, 22), col, LINE, 3); crayText(label, b.x + b.w / 2, b.y + b.h / 2 + 1, 19, '#fff'); }
+const 再玩鈕 = { x: W / 2 - 175, y: 500, w: 165, h: 56 }, 換角鈕 = { x: W / 2 + 10, y: 500, w: 165, h: 56 };
+const 卡片X = [W / 2 - 140, W / 2, W / 2 + 140], 卡片Y = 320;
+
+function drawTitle() {
+  const bob = Math.sin(time * 2) * 6;
+  crayText('毛毛隊', W / 2, 100 + bob * 0.5, 58, '#ff8ccf');
+  crayText('星空大冒險', W / 2, 165 + bob * 0.5, 44, '#ffe27a');
+  crayText('選一隻小動物 👇', W / 2, 228, 18, '#fff');
+  for (let i = 0; i < 3; i++) {
+    const x = 卡片X[i], y = 卡片Y + Math.sin(time * 2.4 + i) * 6;
+    if (i === sel) { blob(x, 卡片Y, 62, 62, 90 + i, 'rgba(255,226,122,.22)', '#ffe27a', 4); }
+    ctx.save(); ctx.translate(x, y); ctx.scale(1.35, 1.35); drawShip(i, 0, 0, time + i, (time + i) % 3.2 < 0.13, 0); ctx.restore();
+    crayText(動物[i].名, x, 卡片Y + 78, 17, i === sel ? '#ffe27a' : '#fff');
+  }
+  panel(30, 430, W - 60, 140);
+  crayText('⬅️➡️⬆️⬇️ 移動・會自動射擊', W / 2, 455, 15, '#fff');
+  crayText('🖱️ 滑鼠或手指也能帶著飛船飛', W / 2, 480, 15, '#fff');
+  const ix = [75, 180, 290, 395], iy = 525;
+  const fake = (kind, x) => drawItem({ kind, x, y: iy, t: time });
+  fake('star', ix[0]); fake('power', ix[1]); fake('heart', ix[2]);
+  drawGummy({ x: ix[3], y: iy + 2, r: 15, t: time, seed: 5, color: '#7fe07f' });
+  ctx.font = F(12); ctx.textAlign = 'center'; ctx.fillStyle = '#ffe6f5';
+  ctx.fillText('+1 分', ix[0], iy + 30); ctx.fillText('三連發 15 秒', ix[1], iy + 30); ctx.fillText('+1 條命', ix[2], iy + 30); ctx.fillText('打牠!別碰到', ix[3], iy + 30);
+  if (Math.floor(time * 2) % 2) crayText('👆 點一隻小動物就開始!', W / 2, 600, 21, '#8cf0d0');
+  crayText(`🏆 最高分 ${hi}`, W / 2, 635, 15, '#fff');
+}
+function drawBanner() {
+  const k = clamp(banner.age * 4, 0, 1), s = 0.6 + 0.4 * k;
+  ctx.save(); ctx.translate(W / 2, H / 2 - 30); ctx.scale(s, s); ctx.globalAlpha = k;
+  panel(-200, -80, 400, 160);
+  crayText(banner.big, 0, -36, 34, '#ffe27a');
+  crayText(banner.mid, 0, 8, 22, '#fff');
+  if (banner.sub) crayText(banner.sub, 0, 44, 17, '#8cf0d0');
+  ctx.restore();
+}
+function drawEnd(win) {
+  ctx.fillStyle = 'rgba(20,10,40,.45)'; ctx.fillRect(0, 0, W, H);
+  panel(30, 120, W - 60, 470);
+  if (win) { crayText('🎉 你贏了! 🎉', W / 2, 170, 38, '#ffe27a'); crayText('毛毛隊打敗了軟糖外星人大王!', W / 2, 215, 18, '#fff'); }
+  else { crayText('差一點點!', W / 2, 170, 38, '#ff8ccf'); crayText(`毛毛隊在第 ${level} 關休息一下,再出發吧 💪`, W / 2, 215, 16, '#fff'); }
+  const y = 320 + Math.sin(time * 3) * (win ? 10 : 3);
+  ctx.save(); ctx.translate(W / 2, y); ctx.scale(1.7, 1.7); drawShip(sel, 0, 0, time, !win, win ? Math.sin(time * 4) * 0.6 : 0); ctx.restore();
+  crayText(`這次分數 ⭐ ${score}`, W / 2, 420, 24, '#fff');
+  crayText(newRecord ? `🏆 新紀錄!最高分 ${hi}` : `🏆 最高分 ${hi}`, W / 2, 458, 18, newRecord ? '#ffe27a' : '#ffe6f5');
+  button(再玩鈕, '🔄 再玩一次', '#ff7fbf');
+  button(換角鈕, '🐾 換小動物', '#5fc8a8');
+}
+function draw() {
+  ctx.save();
+  if (shake > 0) ctx.translate(rand(-1, 1) * shake * 14, rand(-1, 1) * shake * 14);
+  drawWorld();
+  if (state !== 'title') drawBattle();
+  drawFx();
+  ctx.restore();
+  if (state === 'title') drawTitle();
+  else {
+    drawHUD();
+    if (banner && (state === 'banner' || (state === 'pause' && pausedFrom === 'banner'))) drawBanner();
+    if (state === 'win' || state === 'lose') drawEnd(state === 'win');
+    if (state === 'pause') {
+      ctx.fillStyle = 'rgba(20,10,40,.55)'; ctx.fillRect(0, 0, W, H);
+      crayText('⏸ 暫停中', W / 2, H / 2 - 20, 40, '#ffe27a');
+      crayText('按 P 或點一下畫面繼續', W / 2, H / 2 + 28, 18, '#fff');
+    }
+  }
+  ctx.drawImage(grain, 0, 0);
+  ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, H - 24, W, 24);
+  ctx.font = F(12); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+  ctx.fillText(用過鍵盤 ? '⬅️➡️⬆️⬇️ 移動・P 暫停・M 聲音' : '👆 鍵盤沒反應?先點一下畫面,或用滑鼠/手指帶著飛船飛', W / 2, H - 12);
+}
+
+// ================= 操作 =================
+function 取得焦點() { try { window.focus(); cv.focus(); } catch (e) {} }
+function 鍵名(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c.indexOf('Digit') === 0) return c.slice(5);
+  if (c === 'Space') return ' ';
+  if (c === 'Enter' || c === 'NumpadEnter') return 'Enter';
+  if (c.indexOf('Arrow') === 0) return c;
+  const k = e.key || '';
+  return k.length === 1 ? k.toLowerCase() : k;
+}
+const 遊戲鍵 = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's', ' ', 'Enter', 'p', 'm', 'Escape', '1', '2', '3'];
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e);
+  if (遊戲鍵.indexOf(k) < 0) return;
+  e.preventDefault(); 用過鍵盤 = true; 開聲音();
+  if (keys[k]) return; // 按住不放時不重複觸發
+  keys[k] = true;
+  if (k === 'm') { toggleMute(); return; }
+  if (k === 'p' || k === 'Escape') { togglePause(); return; }
+  if (state === 'title') {
+    if (k === 'ArrowLeft' || k === 'a') { sel = (sel + 2) % 3; sfx('click'); }
+    else if (k === 'ArrowRight' || k === 'd') { sel = (sel + 1) % 3; sfx('click'); }
+    else if (k === '1' || k === '2' || k === '3') { sel = +k - 1; sfx('click'); }
+    else if (k === ' ' || k === 'Enter') startGame();
+  } else if (state === 'win' || state === 'lose') { if (k === ' ' || k === 'Enter') startGame(); }
+  else if (state === 'banner' && (k === ' ' || k === 'Enter')) skipBanner();
+});
+window.addEventListener('keyup', e => { keys[鍵名(e)] = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+function 畫面座標(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+const 在裡面 = (p, b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+let pointerDown = false, pointerTouch = false;
+cv.addEventListener('pointerdown', e => {
+  取得焦點(); 開聲音();
+  const p = 畫面座標(e);
+  if (state === 'title') {
+    for (let i = 0; i < 3; i++) if ((p.x - 卡片X[i]) ** 2 + (p.y - 卡片Y) ** 2 < 70 ** 2) sel = i;
+    startGame(); return;
+  }
+  if (state === 'win' || state === 'lose') {
+    if (在裡面(p, 換角鈕)) { state = 'title'; sfx('click'); } else startGame();
+    return;
+  }
+  if (state === 'pause') { togglePause(); return; }
+  if (state === 'banner') skipBanner();
+  pointerDown = true; pointerTouch = e.pointerType === 'touch';
+  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  target = { x: p.x, y: p.y - (pointerTouch ? 50 : 0) };
+});
+cv.addEventListener('pointermove', e => {
+  if (state !== 'play' && state !== 'banner' && state !== 'bossdead') return;
+  if (e.pointerType === 'touch' && !pointerDown) return;
+  const p = 畫面座標(e);
+  target = { x: p.x, y: p.y - (pointerDown && pointerTouch ? 50 : 0) };
+});
+window.addEventListener('pointerup', () => { pointerDown = false; });
+window.addEventListener('pointercancel', () => { pointerDown = false; });
+window.addEventListener('pointerdown', 取得焦點);
+btnPause.addEventListener('click', () => { 開聲音(); if (state === 'play' || state === 'banner' || state === 'pause') togglePause(); 取得焦點(); });
+btnMute.addEventListener('click', () => { 開聲音(); toggleMute(); 取得焦點(); });
+取得焦點();
+
+// ================= 主迴圈 =================
+let last = 0;
+function loop(ts) {
+  requestAnimationFrame(loop);
+  if (!last) last = ts;
+  const dt = Math.min(Math.max((ts - last) / 1000, 0), 0.05); last = ts;
+  update(dt); draw();
+}
+/*START*/requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

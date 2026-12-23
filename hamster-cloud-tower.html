@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>倉鼠雲上大冒險</title>
+<style>
+/* VOICE: 可愛、開心、給 7~11 歲小朋友
+   IDEA: 夜晚森林城市裡,一座一路疊到雲上的發光磚塊塔
+   PICTURE: 遊戲畫面本身(像素風+發光)
+   COLOUR and TYPE: 深藍紫夜空、暖橘發光磚塊;粗黑體
+   LAYOUT: 遊戲畫面在上,按鈕和提示在下 */
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:#1a1640;color:#f4efff;font:16px/1.5 "PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;padding:8px 0}
+#wrap{display:flex;flex-direction:column;align-items:center;gap:8px}
+canvas{display:block;width:min(100%,800px);height:auto;touch-action:none;border-radius:14px;box-shadow:0 0 0 3px #3b3275,0 8px 30px rgba(0,0,0,.45);outline:none;cursor:pointer;-webkit-user-select:none;user-select:none}
+.bar{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+button{font:inherit;font-weight:700;font-size:16px;min-height:44px;padding:8px 18px;border:0;border-radius:12px;background:#ffb347;color:#3a1f05;box-shadow:0 4px 0 #b8621c;cursor:pointer}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #b8621c}
+button:focus-visible{outline:3px solid #fff}
+.tip{margin:0;font-size:14px;color:#cfc6ff;text-align:center;padding:0 12px}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="cv" width="800" height="520" tabindex="0"></canvas>
+  <div class="bar">
+    <button id="bPause" type="button">⏸ 暫停</button>
+    <button id="bSound" type="button">🔊 聲音:開</button>
+  </div>
+  <p class="tip">👆 點一下畫面 = 放下磚塊(空白鍵也可以)・P 暫停・M 聲音</p>
+</div>
+<script>
+{
+// ================= 設定(想改難度就改這裡) =================
+const SETTINGS = {
+  lives: 5,                         // 幾條命
+  bricksPerLevel: [10, 15, 20, 25], // 每關要疊幾塊
+  slideSpeed: [140, 175, 210, 245], // 每關磚塊滑動速度(越來越快)
+  brickW: 120, brickH: 26,          // 磚塊大小
+  slideGap: 90,                     // 滑動中的磚塊離塔頂多高
+  gravity: 1600,                    // 磚塊掉下去的速度
+  perfect: 6, good: 20,             // 誤差幾點以內算「完美」「很好」;超過磚塊一半就會掉下去
+  points: { perfect: 5, good: 3, ok: 1, seed: 2, fullHeart: 2 },
+  seedChance: 0.55, heartChance: 0.12,   // 每塊磚出現瓜子/愛心的機會
+  squirrelEvery: [3.5, 6.5], squirrelShake: 2.6, squirrelAmp: 24, // 松鼠多久來一次、搖幾秒、搖多大
+  birdEvery: [3, 5.5], birdPush: [14, 24], birdSpeed: 240,        // 小鳥多久來一次、撞歪多少
+  windStrength: [50, 110],                                        // 大風的力氣
+  brickColors: [
+    { base:'#ff9f43', light:'#ffd29a', dark:'#b8621c', glow:'#ffb766' },
+    { base:'#ff6fa8', light:'#ffc1da', dark:'#b83a6e', glow:'#ff8fc0' },
+    { base:'#a78bfa', light:'#e2d8ff', dark:'#6a4fc7', glow:'#c3aefc' },
+    { base:'#44d8f0', light:'#c0f7ff', dark:'#1c8aa6', glow:'#7ef0ff' }
+  ]
+};
+const LV_INFO = [
+  { name:'森林城市的地面', lines:['點一下,把滑來滑去的磚塊放下去!','對得越準分數越高 ✨'], enemy:null },
+  { name:'屋頂和樹梢', lines:['調皮松鼠來了!牠會搖晃整座塔','等塔晃回中間再放,比較準喔'], enemy:'squirrel' },
+  { name:'星星的夜空', lines:['小鳥飛來了!牠會把塔頂撞歪','看清楚塔頂跑到哪裡再瞄準'], enemy:'bird' },
+  { name:'雲的旁邊', lines:['大風吹起來了!掉下去的磚塊會被吹歪','看右上角的旗子,提早一點點放'], enemy:'wind' }
+];
+
+// ================= 基本工具 =================
+const S = SETTINGS, W = 800, H = 520, BW = S.brickW, BH = S.brickH, GROUND = H - 50;
+const TOTAL = S.bricksPerLevel.reduce((a, b) => a + b, 0);
+const TOP_H = TOTAL * BH;
+const FONT = '"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif';
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+let seedN = 7;
+function srand() { seedN = (seedN * 16807) % 2147483647; return (seedN - 1) / 2147483646; }
+function hexLerp(a, b, t) {
+  const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+  const r = Math.round(lerp(pa >> 16, pb >> 16, t)), g = Math.round(lerp((pa >> 8) & 255, (pb >> 8) & 255, t)), bl = Math.round(lerp(pa & 255, pb & 255, t));
+  return 'rgb(' + r + ',' + g + ',' + bl + ')';
+}
+
+// ================= 美術:像素角色 =================
+function makeSprite(rows, pal, sc) {
+  const c = document.createElement('canvas');
+  c.width = rows[0].length * sc; c.height = rows.length * sc;
+  const g = c.getContext('2d');
+  rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) { const p = pal[r[x]]; if (p) { g.fillStyle = p; g.fillRect(x * sc, y * sc, sc, sc); } } });
+  return c;
+}
+const HAM_ROWS = [
+  '......YYYY......',
+  '....YYYYYYYY....',
+  '...YYHHYYYYYY...',
+  '..YYHYYYYYYYYY..',
+  '.PBOOOOOOOOOOBP.',
+  '.BBBWWWWWWWWBBB.',
+  '.BBWWKWWWWKWWBB.',
+  '.BWWWKWWWWKWWWB.',
+  '.BWRRWWPPWWRRWB.',
+  '.BWWWWWKKWWWWWB.',
+  '..BWWWWWWWWWWB..',
+  '...BBWWWWWWBB...',
+  '..BWWWWWWWWWWB..',
+  '.BWWWWWWWWWWWWB.',
+  '..BWWBBBBBBWWB..',
+  '...PPP....PPP...'
+];
+const HAM_PAL = { Y:'#ffd23f', H:'#fff6b8', O:'#e89a1a', P:'#ff9fb8', B:'#a0643a', W:'#fffaf2', K:'#2b1d1d', R:'#ffb8cc' };
+const hamBlinkRows = HAM_ROWS.slice();
+hamBlinkRows[6] = '.BBWWBWWWWBWWBB.';
+hamBlinkRows[7] = '.BWWWWWWWWWWWWB.';
+const SQ_ROWS = [
+  'OO..........',
+  'OOO.....DD..',
+  'OOOO...DOOD.',
+  'OOOO..DOOKOD',
+  '.OOO..DOOOOP',
+  '.OOOO.DOCCO.',
+  '..OOOODOCCO.',
+  '...OOODOCCO.',
+  '....DOOOCCO.',
+  '.....DOOOOD.',
+  '.....D.DD.D.'
+];
+const SQ_PAL = { O:'#e8893a', D:'#9a4f1e', C:'#ffe3b8', K:'#222222', P:'#ff9fb8' };
+const BIRD_A = ['....LLLL....','...LLLLKL...','...LLLLLLYY.','.NNLLLLLL...','NNNNLLLLL...','.NNWWWWLL...','...WWWWL....','....YY......'];
+const BIRD_B = ['NN..LLLL....','.NNLLLLKL...','..NLLLLLLYY.','...LLLLLL...','...LLLLLL...','...WWWWLL...','...WWWWL....','....YY......'];
+const BIRD_PAL = { L:'#6cc4ff', N:'#3a7fd1', W:'#e8f6ff', K:'#1a1a2e', Y:'#ffc94a' };
+const HEART_ROWS = ['.RR.RR.','RHRRRRR','RRRRRRR','.RRRRR.','..RRR..','...R...'];
+const HEART_PAL = { R:'#ff4d6d', H:'#ffc2cf' };
+const HEART_EMPTY_PAL = { R:'#4a4170', H:'#5d5390' };
+const SEED_ROWS = ['..D..','.DSD.','DSWSD','DSWSD','DSSSD','.DSD.','..D..'];
+const SEED_PAL = { D:'#1c1c24', S:'#4a4a58', W:'#f2f2f2' };
+const SPR = {
+  ham: makeSprite(HAM_ROWS, HAM_PAL, 3), hamBlink: makeSprite(hamBlinkRows, HAM_PAL, 3),
+  sq: makeSprite(SQ_ROWS, SQ_PAL, 3), birdA: makeSprite(BIRD_A, BIRD_PAL, 3), birdB: makeSprite(BIRD_B, BIRD_PAL, 3),
+  heart: makeSprite(HEART_ROWS, HEART_PAL, 3), heartE: makeSprite(HEART_ROWS, HEART_EMPTY_PAL, 3),
+  seed: makeSprite(SEED_ROWS, SEED_PAL, 4), heartBig: makeSprite(HEART_ROWS, HEART_PAL, 4)
+};
+// 畫一張像素圖:cx = 中間, by = 腳底
+function drawSpr(spr, cx, by, flip, sc) {
+  ctx.save(); ctx.translate(Math.round(cx), Math.round(by));
+  if (flip) ctx.scale(-1, 1);
+  if (sc) ctx.scale(sc, sc);
+  ctx.drawImage(spr, -spr.width / 2, -spr.height);
+  ctx.restore();
+}
+function rr(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+}
+function txt(s, x, y, size, col, align, stroke, glow) {
+  ctx.save(); ctx.font = 'bold ' + size + 'px ' + FONT; ctx.textAlign = align || 'center'; ctx.textBaseline = 'middle';
+  if (stroke) { ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(3, size / 6); ctx.strokeStyle = stroke; ctx.strokeText(s, x, y); }
+  if (glow) { ctx.shadowColor = glow; ctx.shadowBlur = 16; }
+  ctx.fillStyle = col; ctx.fillText(s, x, y); ctx.restore();
+}
+// 像素圓形(一排一排畫,所以有格子感)
+function blob(cx, cy, r, col) {
+  ctx.fillStyle = col; const s = 6;
+  for (let y = -r; y <= r; y += s) {
+    const hw = Math.sqrt(Math.max(0, r * r - y * y));
+    const x0 = Math.round((cx - hw) / s) * s, x1 = Math.round((cx + hw) / s) * s;
+    ctx.fillRect(x0, Math.round((cy + y) / s) * s, x1 - x0, s);
+  }
+}
+// 發光磚塊:cx = 中間, top = 上緣(螢幕座標)
+function drawBrick(cx, top, col, flash) {
+  const x = Math.round(cx - BW / 2), y = Math.round(top);
+  ctx.save(); ctx.shadowColor = col.glow; ctx.shadowBlur = 12; ctx.fillStyle = col.base; ctx.fillRect(x, y, BW, BH); ctx.restore();
+  ctx.fillStyle = col.light; ctx.fillRect(x, y, BW, 4);
+  ctx.fillStyle = col.dark; ctx.fillRect(x, y + BH - 4, BW, 4); ctx.fillRect(x, y + 11, BW, 2);
+  for (let i = 30; i < BW; i += 30) ctx.fillRect(x + i, y + 4, 2, 7);
+  for (let i = 15; i < BW; i += 30) ctx.fillRect(x + i, y + 13, 2, 9);
+  ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillRect(x + 6, y + 6, 6, 3); ctx.fillRect(x + 66, y + 15, 6, 3);
+  ctx.strokeStyle = col.dark; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, BW - 2, BH - 2);
+  if (flash > 0) { ctx.fillStyle = 'rgba(255,255,255,' + Math.min(1, flash * 2) + ')'; ctx.fillRect(x, y, BW, BH); }
+}
+
+// ================= 場景資料(固定的亂數,每次都長一樣) =================
+const stars = []; for (let i = 0; i < 140; i++) stars.push({ x: srand() * W, y: srand() * H, s: srand() < .2 ? 3 : 2, p: srand() * 6 });
+const farB = []; { let x = -10; while (x < W + 20) { const w = 40 + srand() * 50, h = 60 + srand() * 120, win = []; for (let i = 0; i < 40; i++) win.push(srand() < .55); farB.push({ x, w, h, win }); x += w + 4; } }
+const tallB = [{ x: 20, w: 70, h: 430 }, { x: 120, w: 58, h: 580 }, { x: 640, w: 74, h: 500 }, { x: 728, w: 62, h: 660 }].map(b => { b.win = []; for (let i = 0; i < 300; i++) b.win.push(srand() < .4 ? (srand() < .5 ? '#7ef0ff' : '#ff8fc0') : null); return b; });
+const trees = [{ x: 60, r: 36, h: 64 }, { x: 150, r: 28, h: 46 }, { x: 240, r: 24, h: 38 }, { x: 590, r: 28, h: 44 }, { x: 680, r: 40, h: 76 }, { x: 770, r: 26, h: 40 }];
+const houses = [{ x: 190, w: 64, h: 54, c: '#5b3f7a', roof: '#c2557a' }, { x: 530, w: 70, h: 60, c: '#3f5b7a', roof: '#e07b3c' }];
+const lanterns = []; for (let i = 0; i < 12; i++) lanterns.push({ x: srand() < .5 ? 30 + srand() * 230 : 540 + srand() * 230, y: 650 + srand() * 650, p: srand() * 6 });
+const clouds = []; for (let i = 0; i < 22; i++) clouds.push({ x: srand() * W, y: 520 + srand() * 1450, w: 70 + srand() * 100, sp: 6 + srand() * 12 });
+const flies = []; for (let i = 0; i < 16; i++) flies.push({ x: srand() * W, y: 10 + srand() * 90, p: srand() * 6 });
+
+// ================= 聲音(全部用程式做出來) =================
+const A = { ctx: null, master: null, music: null, on: true, next: 0, step: 0 };
+function initAudio() {
+  if (A.ctx) { try { if (A.ctx.state === 'suspended') A.ctx.resume(); } catch (e) {} return; }
+  try {
+    const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+    A.ctx = new C(); A.master = A.ctx.createGain(); A.master.gain.value = A.on ? 0.55 : 0; A.master.connect(A.ctx.destination);
+    A.music = A.ctx.createGain(); A.music.gain.value = 0.22; A.music.connect(A.master);
+    A.next = A.ctx.currentTime + 0.1;
+  } catch (e) { A.ctx = null; }
+}
+function tone(f, d, type, v, f2, delay, dest) {
+  if (!A.ctx) return;
+  try {
+    const t = A.ctx.currentTime + (delay || 0), o = A.ctx.createOscillator(), g = A.ctx.createGain();
+    o.type = type || 'square'; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v || 0.15, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g); g.connect(dest || A.master); o.start(t); o.stop(t + d + 0.05);
+  } catch (e) {}
+}
+function noise(d, v, freq, delay) {
+  if (!A.ctx) return;
+  try {
+    const t = A.ctx.currentTime + (delay || 0), n = Math.floor(A.ctx.sampleRate * d), buf = A.ctx.createBuffer(1, n, A.ctx.sampleRate), data = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) data[i] = Math.random() * 2 - 1;
+    const src = A.ctx.createBufferSource(), f = A.ctx.createBiquadFilter(), g = A.ctx.createGain();
+    src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq || 800; f.Q.value = 0.8;
+    g.gain.setValueAtTime(v || 0.2, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    src.connect(f); f.connect(g); g.connect(A.master); src.start(t); src.stop(t + d + 0.05);
+  } catch (e) {}
+}
+const midi = n => 440 * Math.pow(2, (n - 69) / 12);
+function sfx(k) {
+  switch (k) {
+    case 'click': tone(660, .08, 'square', .1); break;
+    case 'drop': tone(500, .15, 'triangle', .12, 260); break;
+    case 'land': noise(.12, .3, 300); tone(180, .1, 'square', .12, 120); break;
+    case 'perfect': [784, 988, 1175, 1568].forEach((f, i) => tone(f, .14, 'square', .09, null, i * .06)); break;
+    case 'good': tone(660, .1, 'square', .1); tone(880, .14, 'square', .1, null, .07); break;
+    case 'ok': tone(523, .14, 'triangle', .14); break;
+    case 'miss': tone(420, .5, 'sawtooth', .1, 110); noise(.3, .2, 500, .25); break;
+    case 'seed': tone(1200, .08, 'square', .08, 1800); tone(1600, .1, 'square', .07, 2200, .06); break;
+    case 'heart': [523, 659, 784, 1047].forEach((f, i) => tone(f, .15, 'triangle', .14, null, i * .07)); break;
+    case 'clear': [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, .2, 'square', .09, null, i * .1)); break;
+    case 'win': [523, 523, 659, 784, 659, 784, 1047, 1047].forEach((f, i) => tone(f, .25, 'square', .1, null, i * .13)); break;
+    case 'lose': [392, 330, 294, 262].forEach((f, i) => tone(f, .3, 'triangle', .14, null, i * .18)); break;
+    case 'squirrel': for (let i = 0; i < 5; i++) tone(1400 + Math.random() * 500, .04, 'square', .06, null, i * .06); break;
+    case 'shake': noise(.15, .12, 200); break;
+    case 'tweet': tone(2000, .08, 'sine', .1, 2700); tone(2200, .08, 'sine', .1, 2900, .12); break;
+    case 'bump': tone(300, .12, 'square', .1, 500); noise(.08, .15, 1200); break;
+    case 'wind': noise(.9, .12, 500); break;
+  }
+}
+// 輕快可愛的背景音樂(一直循環)
+const MEL = [72, 76, 79, 76, 81, 79, 76, 74, 72, 74, 76, 79, 76, 74, 72, 0, 77, 81, 84, 81, 79, 76, 74, 76, 72, 76, 74, 71, 72, 0, 79, 0];
+const BASS = [48, 45, 41, 43];
+function updateMusic() {
+  if (!A.ctx || !A.on || state === 'paused') return;
+  const now = A.ctx.currentTime;
+  if (A.next < now - 0.3) A.next = now + 0.05;
+  while (A.next < now + 0.25) {
+    const st = A.step % 32, n = MEL[st];
+    if (n) tone(midi(n), .2, 'triangle', .5, null, A.next - now, A.music);
+    if (st % 2 === 0) { const b = BASS[Math.floor(st / 8)] + (st % 4 === 2 ? 7 : 0); tone(midi(b), .22, 'sine', .6, null, A.next - now, A.music); }
+    if (st % 4 === 2) tone(3000, .03, 'square', .05, null, A.next - now, A.music);
+    A.next += 0.24; A.step++;
+  }
+}
+function setSound(on) {
+  A.on = on; try { if (A.master) A.master.gain.value = on ? 0.55 : 0; } catch (e) {}
+  const b = document.getElementById('bSound'); if (b) b.textContent = on ? '🔊 聲音:開' : '🔇 聲音:關';
+}
+
+// ================= 最高分(存不了也沒關係) =================
+let best = 0;
+try { best = parseInt(localStorage.getItem('hamsterCloudBest') || '0', 10) || 0; } catch (e) { best = 0; }
+let newRecord = false;
+function saveBest() {
+  if (score > best) { best = score; newRecord = true; try { localStorage.setItem('hamsterCloudBest', String(best)); } catch (e) {} }
+}
+
+// ================= 遊戲狀態 =================
+let state = 'title', level = 0, placed = 0, score = 0, lives = S.lives, retry = false;
+let tower = [], cur = null, pickups = [], debris = [], parts = [], texts = [], streaks = [];
+let cam = 0, wob = 0, shake = 0, time = 0, waitT = 0, waitAct = null, nextDir = -1;
+let squirrel = null, sqTimer = 0, bird = null, birdTimer = 0, wind = { dir: 1, str: 70 };
+let snap = null, scoreBump = 0, heartBump = 0, perfectRun = 0, usedKeys = false, stateT = 0;
+const ham = { mode: 'stand', x: W / 2, y: 0, fx: 0, fy: 0, t: 0, to: null, px: 0, py: 0, blink: 2, cheer: 0 };
+
+const topH = () => tower.length * BH;
+const topX = () => tower.length ? tower[tower.length - 1].x : W / 2;
+const sy = wy => GROUND - (wy - cam);                 // 世界高度 → 螢幕 y
+const syP = (wy, p) => GROUND - wy + cam * p;         // 有遠近感(遠的東西動得慢)
+const target = () => S.bricksPerLevel[level];
+
+function demoTower() {
+  tower = [{ x: 400, lv: 0 }, { x: 392, lv: 1 }, { x: 405, lv: 2 }, { x: 398, lv: 3 }];
+  ham.mode = 'stand'; cam = 0;
+}
+demoTower();
+
+function newGame() {
+  level = 0; placed = 0; score = 0; lives = S.lives; tower = []; cur = null; retry = false; newRecord = false;
+  pickups = []; debris = []; parts = []; texts = []; cam = 0;
+  ham.mode = 'stand'; ham.cheer = 0;
+  startLevel(); state = 'intro'; stateT = 0;
+}
+function startLevel() {
+  snap = { tower: tower.map(b => ({ x: b.x, lv: b.lv })), score };
+  squirrel = null; bird = null; wob = 0; waitT = 0; waitAct = null;
+  sqTimer = 2; birdTimer = 2; pickups = []; debris = [];
+  changeWind(true);
+}
+function retryLevel() {
+  tower = snap.tower.map(b => ({ x: b.x, lv: b.lv })); score = snap.score; lives = S.lives; placed = 0; cur = null;
+  ham.mode = 'stand'; retry = true; parts = []; texts = [];
+  startLevel(); state = 'intro'; stateT = 0;
+}
+function nextLevel() {
+  level++; placed = 0; retry = false; startLevel(); state = 'playing'; spawnBrick();
+}
+function changeWind(silent) {
+  wind.dir = Math.random() < .5 ? -1 : 1; wind.str = rand(S.windStrength[0], S.windStrength[1]);
+  if (!silent && level === 3) { sfx('wind'); texts.push({ x: W / 2, y: topH() + 150, s: wind.dir > 0 ? '風往右吹 →' : '← 風往左吹', c: '#c0f7ff', life: 1.3, size: 22 }); }
+}
+
+// 新的磚塊出現
+function spawnBrick() {
+  nextDir *= -1;
+  const L = BW / 2 + 10, R = W - BW / 2 - 10;
+  cur = { x: nextDir > 0 ? L : R, dir: nextDir, y: topH() + S.slideGap, vx: 0, vy: 0, st: 'slide' };
+  pickups.forEach(p => poof(p.x, p.y, '#fff3a8', 6)); pickups = [];
+  const py = cur.y + BH + 22;
+  const freeX = () => { let x, n = 0; do { x = rand(L + 20, R - 20); n++; } while (n < 30 && (Math.abs(x - cur.x) < 150 || pickups.some(p => Math.abs(p.x - x) < 70))); return x; };
+  if (Math.random() < S.seedChance) pickups.push({ x: freeX(), y: py, k: 'seed', t: Math.random() * 6 });
+  if (Math.random() < (lives < S.lives ? S.heartChance * 1.6 : S.heartChance)) pickups.push({ x: freeX(), y: py, k: 'heart', t: Math.random() * 6 });
+  if (level === 3 && placed > 0 && Math.random() < .4) changeWind();
+  startHop('cur');
+}
+function startHop(to, px, py) {
+  const hx = hamX(), hy = ham.y;
+  ham.fx = hx; ham.fy = hy; ham.mode = 'hop'; ham.to = to; ham.t = 0; ham.px = px || 0; ham.py = py || 0;
+}
+function hamX() { return ham.mode === 'stand' ? topX() + wob : ham.x; }
+
+// 點一下 → 放下磚塊
+function drop() {
+  if (state !== 'playing' || !cur || cur.st !== 'slide' || ham.mode !== 'ride') return;
+  cur.st = 'fall'; cur.vy = 0; cur.vx = level === 3 ? wind.dir * wind.str : 0; sfx('drop');
+}
+function land() {
+  const tx = topX() + wob, d = cur.x - tx, ad = Math.abs(d);
+  if (ad > BW / 2) { miss(d); return; }
+  let g, pts, c;
+  if (ad <= S.perfect) { cur.x = tx; g = '完美!'; pts = S.points.perfect; c = '#fff36b'; perfectRun++; sfx('perfect'); }
+  else if (ad <= S.good) { g = '很好!'; pts = S.points.good; c = '#9dffb0'; perfectRun = 0; sfx('good'); }
+  else { g = '還可以'; pts = S.points.ok; c = '#ffffff'; perfectRun = 0; sfx('ok'); }
+  sfx('land');
+  const x = clamp(cur.x - wob, BW / 2 + 10, W - BW / 2 - 10);   // 塔不會歪到磚塊碰不到的地方
+  tower.push({ x, lv: level, flash: pts === S.points.perfect ? 0.5 : 0 });
+  addScore(pts);
+  const ly = topH();
+  texts.push({ x: cur.x, y: ly + 40, s: g + ' +' + pts, c, life: 1.1, size: pts === S.points.perfect ? 28 : 22 });
+  if (perfectRun >= 2) texts.push({ x: cur.x, y: ly + 72, s: '連續完美 ×' + perfectRun + '!', c: '#ffb3e6', life: 1.2, size: 18 });
+  for (let i = 0; i < 10; i++) parts.push({ x: cur.x + (i < 5 ? -BW / 2 : BW / 2), y: ly - BH, vx: (i < 5 ? -1 : 1) * rand(20, 90), vy: rand(20, 80), life: rand(.4, .7), c: 'rgba(255,255,255,.7)', s: rand(4, 8) });
+  if (pts === S.points.perfect) for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; parts.push({ x: cur.x, y: ly - BH / 2, vx: Math.cos(a) * 180, vy: Math.sin(a) * 180, life: .6, c: i % 2 ? '#fff36b' : '#ffffff', s: 5, star: true }); }
+  cur = null; ham.mode = 'stand'; if (pts === S.points.perfect) ham.cheer = .5;
+  placed++;
+  if (placed >= target()) { waitT = .7; waitAct = levelClear; }
+  else { waitT = .22; waitAct = spawnBrick; }
+}
+function miss(d) {
+  const sgn = d >= 0 ? 1 : -1;
+  debris.push({ x: cur.x, y: cur.y, vx: sgn * 150 + cur.vx * .5, vy: 160, r: 0, vr: sgn * 5, lv: level });
+  startHop('tower');
+  cur = null; lives--; heartBump = 1; shake = .35; perfectRun = 0; sfx('miss');
+  texts.push({ x: clamp(topX(), 120, W - 120), y: topH() + 120, s: '哎呀!少一條命', c: '#ff8fa8', life: 1.2, size: 24 });
+  if (lives <= 0) { waitT = 1.1; waitAct = () => { state = 'lose'; stateT = 0; saveBest(); sfx('lose'); }; }
+  else { waitT = .9; waitAct = spawnBrick; }
+}
+function addScore(n) { score += n; scoreBump = 1; }
+function levelClear() {
+  if (level >= S.bricksPerLevel.length - 1) { win(); return; }
+  state = 'clear'; stateT = 0; sfx('clear'); squirrel = null; bird = null; wob = 0;
+  confetti(40);
+}
+function win() {
+  state = 'win'; stateT = 0; squirrel = null; bird = null; wob = 0; saveBest(); sfx('win');
+  const side = topX() < W / 2 ? 1 : -1;
+  startHop('point', clamp(topX() + side * 130, 40, W - 40), TOP_H + 6);
+  confetti(120);
+}
+function confetti(n) {
+  const cols = ['#ff6fa8', '#fff36b', '#7ef0ff', '#9dffb0', '#c3aefc', '#ffb347'];
+  for (let i = 0; i < n; i++) parts.push({ x: rand(0, W), y: cam + H + rand(0, 120), vx: rand(-60, 60), vy: rand(-120, -20), life: rand(1.5, 3), c: cols[i % cols.length], s: rand(5, 9), conf: true, r: rand(0, 6) });
+}
+function poof(x, y, c, n) { for (let i = 0; i < n; i++) parts.push({ x, y, vx: rand(-90, 90), vy: rand(-90, 90), life: rand(.3, .5), c, s: 4 }); }
+
+// 暫停
+function togglePause() {
+  if (state === 'playing') { state = 'paused'; }
+  else if (state === 'paused') { state = 'playing'; }
+  const b = document.getElementById('bPause'); if (b) b.textContent = state === 'paused' ? '▶ 繼續' : '⏸ 暫停';
+}
+// 所有「點一下」都走這裡
+function press() {
+  initAudio();
+  if (state === 'title') { sfx('click'); newGame(); }
+  else if (state === 'intro') { if (stateT < .25) return; sfx('click'); state = 'playing'; spawnBrick(); }
+  else if (state === 'playing') drop();
+  else if (state === 'clear') { if (stateT < .5) return; sfx('click'); nextLevel(); }
+  else if (state === 'lose') { if (stateT < .6) return; sfx('click'); retryLevel(); }
+  else if (state === 'win') { if (stateT < 1.2) return; sfx('click'); newGame(); }
+  else if (state === 'paused') togglePause();
+}
+
+// ================= 每一格的更新 =================
+function update(dt) {
+  time += dt;
+  try { updateMusic(); } catch (e) {}
+  if (state === 'paused') return;
+  stateT += dt;
+  scoreBump = Math.max(0, scoreBump - dt * 4); heartBump = Math.max(0, heartBump - dt * 3); shake = Math.max(0, shake - dt);
+  // 鏡頭跟著塔往上
+  const camT = Math.max(0, topH() - 230);
+  cam += (camT - cam) * Math.min(1, dt * 4);
+  // 特效
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.conf) { p.vy -= 60 * dt; p.vx *= .99; p.r += dt * 5; } else if (!p.star) p.vy -= 200 * dt; else { p.vx *= .92; p.vy *= .92; }
+    if (p.life <= 0) parts.splice(i, 1);
+  }
+  for (let i = texts.length - 1; i >= 0; i--) { const t = texts[i]; t.life -= dt; t.y += 40 * dt; if (t.life <= 0) texts.splice(i, 1); }
+  tower.forEach(b => { if (b.flash > 0) b.flash -= dt; });
+  for (let i = streaks.length - 1; i >= 0; i--) { const s = streaks[i]; s.x += s.v * dt; if (s.x < -200 || s.x > W + 200) streaks.splice(i, 1); }
+  // 倉鼠
+  ham.blink -= dt; if (ham.blink < -0.12) ham.blink = rand(2, 4);
+  ham.cheer = Math.max(0, ham.cheer - dt);
+  if (ham.mode === 'ride' && cur) { ham.x = cur.x; ham.y = cur.y + BH; }
+  else if (ham.mode === 'stand') { ham.x = topX(); ham.y = topH(); }
+  else if (ham.mode === 'party') { ham.x = ham.px; ham.y = ham.py; }
+  else if (ham.mode === 'hop') {
+    ham.t += dt / .4;
+    let tx, ty;
+    if (ham.to === 'cur' && cur) { tx = cur.x; ty = cur.y + BH; }
+    else if (ham.to === 'point') { tx = ham.px; ty = ham.py; }
+    else { tx = topX() + wob; ty = topH(); }
+    const k = Math.min(1, ham.t);
+    ham.x = lerp(ham.fx, tx, k); ham.y = lerp(ham.fy, ty, k) + Math.sin(k * Math.PI) * 46;
+    if (ham.t >= 1) { ham.mode = ham.to === 'cur' && cur ? 'ride' : ham.to === 'point' ? 'party' : 'stand'; }
+  }
+  // 掉下去的磚塊
+  for (let i = debris.length - 1; i >= 0; i--) { const d = debris[i]; d.vy -= 900 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.r += d.vr * dt; if (sy(d.y) > H + 80) debris.splice(i, 1); }
+  if (state !== 'playing') return;
+
+  // ---- 以下是遊戲中才會動的 ----
+  if (waitT > 0) { waitT -= dt; if (waitT <= 0 && waitAct) { const f = waitAct; waitAct = null; f(); } }
+  if (cur) {
+    if (cur.st === 'slide') {
+      const L = BW / 2 + 10, R = W - BW / 2 - 10;
+      cur.x += cur.dir * S.slideSpeed[level] * dt;
+      if (cur.x > R) { cur.x = R; cur.dir = -1; } if (cur.x < L) { cur.x = L; cur.dir = 1; }
+      // 碰到瓜子 / 愛心
+      for (let i = pickups.length - 1; i >= 0; i--) {
+        const p = pickups[i];
+        if (Math.abs(p.x - cur.x) < BW / 2 + 8) {
+          pickups.splice(i, 1);
+          if (p.k === 'seed') { addScore(S.points.seed); texts.push({ x: p.x, y: p.y + 20, s: '瓜子 +' + S.points.seed, c: '#fff36b', life: .9, size: 20 }); sfx('seed'); poof(p.x, p.y, '#fff36b', 10); }
+          else if (lives < S.lives) { lives++; heartBump = 1; texts.push({ x: p.x, y: p.y + 20, s: '+1 條命!', c: '#ff8fa8', life: 1, size: 22 }); sfx('heart'); poof(p.x, p.y, '#ff4d6d', 12); }
+          else { addScore(S.points.fullHeart); texts.push({ x: p.x, y: p.y + 20, s: '命是滿的 +' + S.points.fullHeart, c: '#ff8fa8', life: 1, size: 18 }); sfx('heart'); poof(p.x, p.y, '#ff4d6d', 12); }
+        }
+      }
+    } else if (cur.st === 'fall') {
+      cur.vy += S.gravity * dt; cur.y -= cur.vy * dt; cur.x += cur.vx * dt;
+      if (cur.y <= topH()) { cur.y = topH(); land(); }
+    }
+  }
+  pickups.forEach(p => p.t += dt);
+  // 第 2 關:調皮松鼠搖塔
+  if (level === 1) {
+    if (!squirrel) { sqTimer -= dt; if (sqTimer <= 0 && tower.length > 0) { squirrel = { t: 0, ph: 'up', side: Math.random() < .5 ? -1 : 1 }; sfx('squirrel'); } }
+    else {
+      squirrel.t += dt;
+      if (squirrel.ph === 'up' && squirrel.t > .5) { squirrel.ph = 'shake'; squirrel.t = 0; sfx('shake'); texts.push({ x: clamp(topX(), 130, W - 130), y: topH() + 10, s: '搖搖搖~', c: '#ffcf9a', life: 1, size: 18 }); }
+      else if (squirrel.ph === 'shake') {
+        const k = Math.max(0, 1 - squirrel.t / S.squirrelShake);
+        wob = S.squirrelAmp * Math.sin(squirrel.t * Math.PI * 2 * 2.4) * k;
+        if (squirrel.t >= S.squirrelShake) { wob = 0; squirrel.ph = 'down'; squirrel.t = 0; }
+      } else if (squirrel.ph === 'down' && squirrel.t > .5) { squirrel = null; sqTimer = rand(S.squirrelEvery[0], S.squirrelEvery[1]); }
+    }
+  }
+  // 第 3 關:小鳥撞歪塔頂
+  if (level === 2) {
+    if (!bird) { birdTimer -= dt; if (birdTimer <= 0 && tower.length > 0) { const dir = Math.random() < .5 ? 1 : -1; bird = { x: dir > 0 ? -40 : W + 40, dir, hit: false, t: 0, lift: 0 }; sfx('tweet'); } }
+    else {
+      bird.t += dt; bird.x += bird.dir * S.birdSpeed * dt; if (bird.hit) bird.lift += 120 * dt;
+      const tx = topX() + wob;
+      if (!bird.hit && ((bird.dir > 0 && bird.x >= tx - BW / 2 - 12) || (bird.dir < 0 && bird.x <= tx + BW / 2 + 12))) {
+        bird.hit = true;
+        const top = tower[tower.length - 1], below = tower.length > 1 ? tower[tower.length - 2].x : W / 2;
+        top.x = clamp(clamp(top.x + bird.dir * rand(S.birdPush[0], S.birdPush[1]), below - 50, below + 50), BW / 2 + 10, W - BW / 2 - 10);
+        sfx('bump'); shake = .15;
+        texts.push({ x: clamp(top.x, 120, W - 120), y: topH() + 20, s: '啾!塔頂歪了', c: '#bfe6ff', life: 1, size: 18 });
+        for (let i = 0; i < 8; i++) parts.push({ x: bird.x, y: topH() - BH / 2, vx: rand(-80, 80), vy: rand(0, 90), life: rand(.6, 1), c: '#e8f6ff', s: 5 });
+      }
+      if (bird.x < -60 || bird.x > W + 60) { bird = null; birdTimer = rand(S.birdEvery[0], S.birdEvery[1]); }
+    }
+  }
+  // 第 4 關:大風
+  if (level === 3 && Math.random() < dt * wind.str / 18) streaks.push({ x: wind.dir > 0 ? -150 : W + 150, y: rand(70, H - 40), len: rand(40, 120), v: wind.dir * wind.str * 5 });
+}
+
+// ================= 畫畫面 =================
+function drawScene() {
+  const alt = clamp(cam / TOP_H, 0, 1);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, hexLerp('#141238', '#2f3f9a', alt)); g.addColorStop(1, hexLerp('#3a2766', '#9585e6', alt));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // 星星
+  stars.forEach(s => { const y = ((s.y + cam * .12) % H + H) % H; ctx.fillStyle = 'rgba(255,255,240,' + ((.35 + .4 * alt) * (.55 + .45 * Math.sin(time * 2 + s.p))) + ')'; ctx.fillRect(Math.round(s.x), Math.round(y), s.s, s.s); });
+  // 月亮
+  const my = 80 + Math.min(cam * .04, 40);
+  ctx.save(); ctx.shadowColor = '#fff6c8'; ctx.shadowBlur = 40; blob(690, my, 30, '#fff6c8'); ctx.restore(); blob(678, my - 8, 6, '#f0e2a0'); blob(700, my + 8, 5, '#f0e2a0');
+  // 遠方城市
+  const fb = syP(-10, .5);
+  if (fb - 190 < H) farB.forEach(b => {
+    ctx.fillStyle = '#2a2152'; ctx.fillRect(Math.round(b.x), Math.round(fb - b.h), Math.round(b.w), Math.round(b.h + 80));
+    let i = 0; for (let yy = fb - b.h + 10; yy < fb - 8; yy += 16) for (let xx = b.x + 7; xx < b.x + b.w - 8; xx += 14) { if (b.win[i++ % 40]) { ctx.fillStyle = 'rgba(255,214,107,' + (.55 + .3 * Math.sin(time + i)) + ')'; ctx.fillRect(Math.round(xx), Math.round(yy), 6, 7); } }
+  });
+  // 高樓(第 2 關的屋頂)
+  tallB.forEach(b => {
+    const base = syP(0, .8), top = base - b.h;
+    if (top > H) return;
+    ctx.fillStyle = '#33285e'; ctx.fillRect(b.x, Math.round(top), b.w, Math.round(b.h + 60));
+    ctx.fillStyle = '#4a3c80'; ctx.fillRect(b.x, Math.round(top), b.w, 6);
+    let i = 0; for (let yy = top + 14; yy < base - 10; yy += 18) { if (yy < -10 || yy > H) { i += 4; continue; } for (let xx = b.x + 8; xx < b.x + b.w - 8; xx += 14) { const c = b.win[i++ % 300]; if (c) { ctx.fillStyle = c; ctx.globalAlpha = .7; ctx.fillRect(Math.round(xx), Math.round(yy), 6, 8); ctx.globalAlpha = 1; } } }
+    ctx.fillStyle = '#4a3c80'; ctx.fillRect(b.x + b.w / 2 - 2, Math.round(top - 30), 4, 30);
+    if (Math.sin(time * 3 + b.x) > 0) { ctx.save(); ctx.shadowColor = '#ff4d6d'; ctx.shadowBlur = 12; ctx.fillStyle = '#ff4d6d'; ctx.fillRect(b.x + b.w / 2 - 4, Math.round(top - 36), 8, 8); ctx.restore(); }
+  });
+  // 天燈(第 3 關)
+  lanterns.forEach(l => {
+    const y = syP(l.y, .9) + Math.sin(time + l.p) * 6; if (y < -30 || y > H + 30) return;
+    ctx.save(); ctx.shadowColor = '#ffb347'; ctx.shadowBlur = 20; ctx.fillStyle = '#ff9f43'; ctx.fillRect(Math.round(l.x), Math.round(y), 14, 18); ctx.restore();
+    ctx.fillStyle = '#ffe0a0'; ctx.fillRect(Math.round(l.x) + 3, Math.round(y) + 4, 8, 10); ctx.fillStyle = '#b8621c'; ctx.fillRect(Math.round(l.x) - 1, Math.round(y) + 16, 16, 3);
+  });
+  // 雲(第 4 關越來越多)
+  clouds.forEach(c => { if (state !== 'paused') c.x += c.sp * (1 / 60) * .5; if (c.x > W + 120) c.x = -160; const y = syP(c.y, .9); if (y > -40 && y < H + 40) drawCloud(c.x, y, c.w, .8); });
+  // 終點的雲朵王國
+  const cy = sy(TOP_H);
+  if (cy > -100 && cy < H + 120) {
+    for (let x = -30; x < W + 60; x += 64) blob(x, cy + 36 + Math.sin(x) * 6, 52, '#b9b0f2');
+    for (let x = -30; x < W + 60; x += 64) blob(x, cy + 26 + Math.sin(x) * 6, 50, '#f4f1ff');
+    ctx.fillStyle = '#f4f1ff'; ctx.fillRect(0, Math.round(cy + 40), W, 200);
+    const fx = topX() < W / 2 ? 700 : 100;
+    ctx.fillStyle = '#8a7fd0'; ctx.fillRect(fx, Math.round(cy - 70), 5, 74);
+    ctx.save(); ctx.shadowColor = '#fff36b'; ctx.shadowBlur = 16; ctx.fillStyle = '#ffd23f';
+    ctx.beginPath(); ctx.moveTo(fx + 5, cy - 70); ctx.lineTo(fx + 50 + Math.sin(time * 4) * 4, cy - 58); ctx.lineTo(fx + 5, cy - 46); ctx.fill(); ctx.restore();
+    txt('終點', fx + 3, cy - 86, 18, '#6a4fc7', 'center', '#fff');
+  }
+  // 近處:地面、房子、樹
+  const gy = sy(0);
+  if (gy - 130 < H) {
+    houses.forEach(h => {
+      ctx.fillStyle = h.c; ctx.fillRect(h.x, Math.round(gy - h.h), h.w, h.h);
+      ctx.fillStyle = h.roof; for (let i = 0; i < 6; i++) ctx.fillRect(h.x - 6 + i * 6, Math.round(gy - h.h - 6 - i * 6), h.w + 12 - i * 12, 6);
+      ctx.save(); ctx.shadowColor = '#ffd66b'; ctx.shadowBlur = 12; ctx.fillStyle = '#ffd66b'; ctx.fillRect(h.x + 10, Math.round(gy - h.h + 14), 14, 14); ctx.fillRect(h.x + h.w - 24, Math.round(gy - h.h + 14), 14, 14); ctx.restore();
+      ctx.fillStyle = '#2a1d3a'; ctx.fillRect(h.x + h.w / 2 - 7, Math.round(gy - 22), 14, 22);
+    });
+    trees.forEach(t => { ctx.fillStyle = '#5a3a2a'; ctx.fillRect(t.x - 5, Math.round(gy - t.h), 10, t.h); blob(t.x, gy - t.h - t.r * .5, t.r, '#1f5c45'); blob(t.x - t.r * .3, gy - t.h - t.r * .8, t.r * .45, '#2f7d5a'); });
+    // 路燈
+    [300, 500].forEach(x => { ctx.fillStyle = '#4a4170'; ctx.fillRect(x - 2, Math.round(gy - 60), 4, 60); ctx.save(); ctx.shadowColor = '#fff1a8'; ctx.shadowBlur = 24; ctx.fillStyle = '#fff1a8'; ctx.fillRect(x - 7, Math.round(gy - 70), 14, 10); ctx.restore(); });
+    ctx.fillStyle = '#2d5a3d'; ctx.fillRect(0, Math.round(gy), W, H); ctx.fillStyle = '#4caf6a'; ctx.fillRect(0, Math.round(gy), W, 6);
+    ctx.fillStyle = '#3b2c2a'; ctx.fillRect(0, Math.round(gy + 22), W, H);
+    // 地基
+    ctx.fillStyle = '#7b7a8c'; ctx.fillRect(W / 2 - 90, Math.round(gy), 180, 18); ctx.fillStyle = '#a7a6b8'; ctx.fillRect(W / 2 - 90, Math.round(gy), 180, 4);
+    // 螢火蟲
+    flies.forEach(f => { const x = f.x + Math.sin(time * .7 + f.p) * 20, y = sy(f.y + Math.sin(time + f.p) * 10); ctx.save(); ctx.shadowColor = '#d6ff7a'; ctx.shadowBlur = 10; ctx.fillStyle = 'rgba(214,255,122,' + (.5 + .5 * Math.sin(time * 3 + f.p)) + ')'; ctx.fillRect(Math.round(x), Math.round(y), 3, 3); ctx.restore(); });
+  }
+}
+function drawCloud(x, y, w, a) {
+  ctx.globalAlpha = a;
+  blob(x, y + 6, w * .3, '#b9b0f2'); blob(x + w * .32, y, w * .36, '#b9b0f2'); blob(x + w * .64, y + 6, w * .28, '#b9b0f2');
+  blob(x, y, w * .3, '#f4f1ff'); blob(x + w * .32, y - 6, w * .36, '#ffffff'); blob(x + w * .64, y, w * .28, '#f4f1ff');
+  ctx.globalAlpha = 1;
+}
+function drawTower() {
+  const i0 = Math.max(0, Math.floor((cam - 80) / BH)), i1 = Math.min(tower.length, Math.ceil((cam + H) / BH) + 1);
+  for (let i = i0; i < i1; i++) { const b = tower[i]; drawBrick(b.x + wob, sy((i + 1) * BH), S.brickColors[b.lv], b.flash || 0); }
+  debris.forEach(d => { ctx.save(); ctx.translate(d.x, sy(d.y) - BH / 2); ctx.rotate(d.r); drawBrick(0, -BH / 2, S.brickColors[d.lv], 0); ctx.restore(); });
+}
+function drawHamster() {
+  let x = hamX(), y = sy(ham.y);
+  if (ham.mode === 'party') y -= Math.abs(Math.sin(time * 6)) * 26;
+  else if (ham.cheer > 0) y -= Math.sin((ham.cheer / .5) * Math.PI) * 14;
+  else if (ham.mode !== 'hop') y -= Math.abs(Math.sin(time * 3)) * 2;
+  drawSpr(ham.blink < 0 ? SPR.hamBlink : SPR.ham, x, y);
+}
+function drawEnemies() {
+  if (squirrel) {
+    const tx = topX() + wob + squirrel.side * (BW / 2 + 16);
+    let up = 1; if (squirrel.ph === 'up') up = squirrel.t / .5; if (squirrel.ph === 'down') up = 1 - squirrel.t / .5;
+    const y = sy(topH() - BH - 40 + up * 40) + (squirrel.ph === 'shake' ? Math.sin(time * 40) * 2 : 0);
+    ctx.globalAlpha = clamp(up * 1.5, 0, 1); drawSpr(SPR.sq, tx, y, squirrel.side > 0); ctx.globalAlpha = 1;
+  }
+  if (bird) drawSpr(Math.floor(time * 10) % 2 ? SPR.birdA : SPR.birdB, bird.x, sy(topH() - BH / 2 - 12 - bird.lift) + Math.sin(time * 8) * 3, bird.dir < 0);
+}
+function drawCurrent() {
+  pickups.forEach(p => {
+    const y = sy(p.y) + Math.sin(p.t * 3) * 5;
+    ctx.save(); ctx.shadowColor = p.k === 'seed' ? '#fff36b' : '#ff4d6d'; ctx.shadowBlur = 18; ctx.fillStyle = p.k === 'seed' ? 'rgba(255,243,107,.35)' : 'rgba(255,77,109,.3)';
+    ctx.beginPath(); ctx.arc(p.x, y - 14, 18, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    drawSpr(p.k === 'seed' ? SPR.seed : SPR.heartBig, p.x, y);
+  });
+  if (cur) {
+    if (cur.st === 'slide') {   // 往下的虛線,幫忙瞄準
+      ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.setLineDash([4, 6]); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(cur.x, sy(cur.y)); ctx.lineTo(cur.x, sy(topH())); ctx.stroke(); ctx.setLineDash([]);
+    }
+    drawBrick(cur.x, sy(cur.y + BH), S.brickColors[level], 0);
+  }
+  drawHamster();
+}
+function drawFX() {
+  streaks.forEach(s => { ctx.strokeStyle = 'rgba(230,250,255,.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - Math.sign(s.v) * s.len, s.y); ctx.stroke(); });
+  parts.forEach(p => {
+    ctx.globalAlpha = clamp(p.life * 2, 0, 1); ctx.fillStyle = p.c;
+    if (p.conf) { ctx.save(); ctx.translate(p.x, sy(p.y)); ctx.rotate(p.r); ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); ctx.restore(); }
+    else ctx.fillRect(Math.round(p.x - p.s / 2), Math.round(sy(p.y) - p.s / 2), p.s, p.s);
+  });
+  ctx.globalAlpha = 1;
+  texts.forEach(t => { ctx.globalAlpha = clamp(t.life * 2, 0, 1); txt(t.s, clamp(t.x, 90, W - 90), sy(t.y), t.size, t.c, 'center', '#2a1d4a'); });
+  ctx.globalAlpha = 1;
+}
+function drawHUD() {
+  ctx.fillStyle = 'rgba(20,16,50,.72)'; rr(8, 8, W - 16, 46, 14); ctx.fill();
+  const sb = 1 + scoreBump * .3;
+  ctx.save(); ctx.translate(70, 31); ctx.scale(sb, sb); txt('⭐ ' + score, 0, 0, 22, '#fff36b', 'center'); ctx.restore();
+  for (let i = 0; i < S.lives; i++) { const s = i < lives ? SPR.heart : SPR.heartE; const b = (i === lives - 1 || i === lives) ? heartBump * .3 : 0; drawSpr(s, 150 + i * 27, 41 - b * 6, false, 1 + b); }
+  txt('第 ' + (level + 1) + ' 關', 400, 22, 17, '#ffffff', 'center');
+  ctx.fillStyle = '#3b3275'; rr(320, 34, 160, 12, 6); ctx.fill();
+  ctx.fillStyle = S.brickColors[level].base; rr(320, 34, Math.max(12, 160 * placed / target()), 12, 6); ctx.fill();
+  txt(placed + ' / ' + target() + ' 塊', 540, 31, 16, '#e2d8ff', 'center');
+  txt('🏆 最高 ' + Math.max(best, score), 700, 31, 16, '#ffd29a', 'center');
+  if (level === 3 && (state === 'playing' || state === 'paused')) {
+    const fx = 740, fy = 70;
+    ctx.fillStyle = 'rgba(20,16,50,.6)'; rr(fx - 50, fy - 8, 92, 56, 10); ctx.fill();
+    ctx.fillStyle = '#ddd'; ctx.fillRect(fx - 2, fy, 4, 42);
+    const len = 14 + wind.str * .3;
+    ctx.fillStyle = '#ff4d6d'; ctx.beginPath(); ctx.moveTo(fx, fy + 2); ctx.lineTo(fx + wind.dir * len, fy + 9 + Math.sin(time * 12) * 3); ctx.lineTo(fx, fy + 16); ctx.fill();
+    txt(wind.dir > 0 ? '風 →' : '← 風', fx - (wind.dir > 0 ? 26 : -26), fy + 32, 14, '#c0f7ff', 'center');
+  }
+}
+function panel(x, y, w, h) {
+  ctx.save(); ctx.shadowColor = '#c3aefc'; ctx.shadowBlur = 24; ctx.fillStyle = 'rgba(28,22,70,.92)'; rr(x, y, w, h, 20); ctx.fill(); ctx.restore();
+  ctx.strokeStyle = '#8f7ee0'; ctx.lineWidth = 3; rr(x, y, w, h, 20); ctx.stroke();
+}
+function blinkTxt(s, y) { if (Math.sin(time * 5) > -.4) txt(s, W / 2, y, 22, '#ffffff', 'center', '#6a4fc7'); }
+function drawLevelCard(lv, y) {
+  const info = LV_INFO[lv];
+  txt('第 ' + (lv + 1) + ' 關:' + info.name, W / 2, y, 30, '#fff36b', 'center', '#2a1d4a', '#ffb347');
+  txt('疊 ' + S.bricksPerLevel[lv] + ' 塊磚塊!', W / 2, y + 40, 20, S.brickColors[lv].light, 'center');
+  if (info.enemy === 'squirrel') drawSpr(SPR.sq, W / 2, y + 112, false, 1.6);
+  else if (info.enemy === 'bird') drawSpr(Math.floor(time * 6) % 2 ? SPR.birdA : SPR.birdB, W / 2, y + 108, false, 1.6);
+  else if (info.enemy === 'wind') { for (let i = 0; i < 3; i++) { ctx.strokeStyle = '#c0f7ff'; ctx.lineWidth = 4; const o = (time * 80 + i * 30) % 90; ctx.beginPath(); ctx.moveTo(W / 2 - 50 + o, y + 70 + i * 14); ctx.lineTo(W / 2 - 10 + o, y + 70 + i * 14); ctx.stroke(); } }
+  else { drawBrick(W / 2, y + 74, S.brickColors[0], 0); drawSpr(SPR.ham, W / 2, y + 74 - Math.abs(Math.sin(time * 4)) * 8); }
+  info.lines.forEach((l, i) => txt(l, W / 2, y + 140 + i * 28, 18, '#ffffff', 'center'));
+}
+function drawOverlay() {
+  if (state === 'title') {
+    ctx.fillStyle = 'rgba(15,10,40,.35)'; ctx.fillRect(0, 0, W, H);
+    const bob = Math.sin(time * 2) * 4;
+    txt('倉鼠雲上大冒險', W / 2, 78 + bob, 56, '#fff36b', 'center', '#5a2a8a', '#ffb347');
+    txt('幫工人倉鼠把磚塊疊到雲上面!', W / 2, 132, 20, '#ffffff', 'center', '#2a1d4a');
+    ctx.fillStyle = 'rgba(28,22,70,.85)'; rr(150, 160, 500, 120, 16); ctx.fill();
+    txt('🖱️ 點一下畫面 = 放下磚塊', W / 2, 186, 19, '#ffffff');
+    txt('✨ 完美 +5   👍 很好 +3   🙂 還可以 +1', W / 2, 218, 17, '#e2d8ff');
+    drawSpr(SPR.seed, 268, 262); txt('瓜子 +2 分', 330, 250, 16, '#fff36b');
+    drawSpr(SPR.heart, 460, 260); txt('愛心 +1 命', 520, 250, 16, '#ff8fa8');
+    blinkTxt('👆 點一下開始!', 318);
+    if (best > 0) txt('🏆 最高分 ' + best, W / 2, 350, 16, '#ffd29a', 'center', '#2a1d4a');
+  } else if (state === 'intro') {
+    panel(150, 90, 500, 320);
+    if (retry) txt('再挑戰一次!你可以的 💪', W / 2, 120, 18, '#ff8fa8');
+    drawLevelCard(level, retry ? 160 : 140);
+    blinkTxt('👆 點一下開始', 385);
+  } else if (state === 'clear') {
+    panel(150, 70, 500, 370);
+    txt('第 ' + (level + 1) + ' 關完成!🎉', W / 2, 108, 32, '#9dffb0', 'center', '#2a1d4a', '#9dffb0');
+    txt('下一關 ↓', W / 2, 142, 16, '#cfc6ff');
+    drawLevelCard(level + 1, 178);
+    if (stateT > .5) blinkTxt('👆 點一下繼續', 412);
+  } else if (state === 'lose') {
+    panel(170, 120, 460, 250);
+    txt('哎呀,命用完了!', W / 2, 165, 32, '#ff8fa8', 'center', '#2a1d4a');
+    txt('沒關係,疊好的關卡都還在!', W / 2, 215, 19, '#ffffff');
+    txt('從第 ' + (level + 1) + ' 關的開頭再試一次 💪', W / 2, 245, 19, '#ffffff');
+    txt('分數 ' + score + '   🏆 最高 ' + best, W / 2, 285, 17, '#ffd29a');
+    if (stateT > .6) blinkTxt('👆 點一下再挑戰', 335);
+  } else if (state === 'win') {
+    if (stateT > .8) {
+      panel(180, 70, 440, 220);
+      txt('你疊到雲上面了!', W / 2, 115, 36, '#fff36b', 'center', '#5a2a8a', '#ffb347');
+      txt('🎉 工人倉鼠超開心! 🎉', W / 2, 160, 20, '#ffffff');
+      txt('總分 ' + score + '   🏆 最高 ' + best, W / 2, 200, 20, '#ffd29a');
+      if (newRecord) txt('✨ 新紀錄! ✨', W / 2, 232, 18, '#9dffb0');
+      if (stateT > 1.2) blinkTxt('👆 點一下再玩一次', 266);
+    }
+  } else if (state === 'paused') {
+    ctx.fillStyle = 'rgba(15,10,40,.55)'; ctx.fillRect(0, 0, W, H);
+    panel(250, 180, 300, 140);
+    txt('⏸ 暫停中', W / 2, 225, 32, '#ffffff');
+    txt('點一下或按 P 繼續', W / 2, 275, 18, '#cfc6ff');
+  }
+}
+function draw() {
+  ctx.save();
+  if (shake > 0) ctx.translate(rand(-1, 1) * shake * 18, rand(-1, 1) * shake * 18);
+  drawScene(); drawTower(); drawEnemies(); drawCurrent(); drawFX();
+  ctx.restore();
+  if (state !== 'title') drawHUD();
+  drawOverlay();
+  if (state === 'playing') {
+    ctx.fillStyle = 'rgba(20,16,50,.6)'; rr(W / 2 - 230, H - 30, 460, 24, 12); ctx.fill();
+    txt(usedKeys ? '空白鍵 或 點一下 = 放磚塊・P 暫停・M 聲音' : '👆 點一下畫面 = 放磚塊(鍵盤沒反應?直接用滑鼠玩)', W / 2, H - 18, 14, '#e2d8ff');
+  }
+}
+
+// ================= 操作(滑鼠/觸控/鍵盤) =================
+function getFocus() { try { window.focus(); cv.focus(); } catch (e) {} }
+// 用 e.code(實體按鍵位置)判斷,才不會被中文輸入法 / Caps Lock / Shift 影響
+function keyName(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c === 'Space') return ' ';
+  if (c === 'Enter' || c === 'NumpadEnter') return 'Enter';
+  if (c.indexOf('Arrow') === 0 || c === 'Escape') return c;
+  const k = e.key || '';
+  return k.length === 1 ? k.toLowerCase() : k;
+}
+const GAME_KEYS = [' ', 'Enter', 'ArrowDown', 'ArrowUp', 's', 'w', 'p', 'm', 'Escape'];
+window.addEventListener('keydown', e => {
+  const k = keyName(e);
+  if (GAME_KEYS.indexOf(k) < 0) return;
+  e.preventDefault(); usedKeys = true; initAudio();
+  if (e.repeat) return;
+  if (k === 'p' || k === 'Escape') togglePause();
+  else if (k === 'm') setSound(!A.on);
+  else press();
+});
+cv.addEventListener('pointerdown', e => { getFocus(); if (e.preventDefault) e.preventDefault(); press(); });
+window.addEventListener('pointerdown', getFocus);
+document.getElementById('bPause').addEventListener('click', () => { initAudio(); togglePause(); getFocus(); });
+document.getElementById('bSound').addEventListener('click', () => { initAudio(); setSound(!A.on); getFocus(); });
+getFocus();
+
+// ================= 主迴圈(只啟動一次) =================
+let last = 0;
+function loop(ts) {
+  const dt = last ? Math.min((ts - last) / 1000, 0.05) : 0.016; last = ts;
+  update(dt); draw();
+  requestAnimationFrame(loop);
+}
+window.__game = { update, draw, press, drop, keydown: null, get s() { return { state, level, placed, score, lives, tower: tower.length, cur, wob, ham: ham.mode, wind, best, bird, squirrel, pickups: pickups.length }; }, topX: () => topX() + wob, setLives: n => { lives = n; } };
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prism Lanes 節奏遊戲</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&family=Noto+Sans+TC:wght@500;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 明亮、熱鬧的手機音遊，像在舞台上
+   IDEA: 舞台中央往遠方延伸的發光軌道
+   PICTURE: 透視軌道本身就是畫面，旁邊飄著稜鏡碎片
+   COLOUR and TYPE: 深紫夜空底、青色 Tap、粉紅 Flick、綠色 Hold、金色 PERFECT；圓體字
+   LAYOUT: 全螢幕畫布，選單與結算浮在中央 */
+:root{color-scheme:dark;--bg:#1b1240;--ink:#fff;--cyan:#6ee7ff;--pink:#ff6fb5;--gold:#ffd45e;--glass:rgba(24,14,60,.78)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;
+  font:16px/1.5 "M PLUS Rounded 1c","Noto Sans TC",system-ui,sans-serif}
+#game{position:fixed;inset:0}
+#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.panel{position:absolute;inset:0;display:grid;place-items:center;padding:16px;background:rgba(10,6,30,.35)}
+.panel.hidden{display:none}
+.card{width:min(440px,100%);background:var(--glass);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.18);
+  border-radius:22px;padding:24px 22px;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+h1{margin:0;font-size:clamp(34px,8vw,48px);line-height:1.05;font-weight:800;letter-spacing:.02em;
+  background:linear-gradient(90deg,var(--cyan),#c9a6ff 50%,var(--pink));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{margin:6px 0 18px;color:#d6ccff;font-size:15px}
+.row{display:flex;align-items:center;gap:12px;margin:12px 0}
+.row label{flex:0 0 7.5em;font-size:15px}
+.row input[type=range]{flex:1;accent-color:var(--pink);height:28px}
+.val{flex:0 0 4.2em;text-align:right;font-weight:800;font-variant-numeric:tabular-nums}
+.tog{display:flex;align-items:center;gap:10px;margin:14px 0;font-size:15px;cursor:pointer}
+.tog input{width:22px;height:22px;accent-color:var(--pink)}
+button{font:inherit;font-weight:800;border:0;border-radius:14px;min-height:48px;padding:0 20px;cursor:pointer;color:#1b1240}
+button:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.go{width:100%;margin-top:8px;font-size:20px;background:linear-gradient(90deg,var(--cyan),var(--pink))}
+.ghost{background:rgba(255,255,255,.14);color:#fff}
+.btns{display:flex;gap:10px;margin-top:16px}.btns button{flex:1}
+.keys{margin-top:16px;font-size:13px;color:#c9bff5;line-height:1.7}
+kbd{display:inline-block;min-width:1.7em;text-align:center;padding:0 4px;border-radius:6px;background:rgba(255,255,255,.16);font:inherit;font-weight:800;color:#fff}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:13px;color:#e6defe}
+.legend i{display:inline-block;width:18px;height:8px;border-radius:3px;margin-right:5px;vertical-align:middle}
+#pauseBtn{position:absolute;top:10px;right:10px;width:48px;min-height:48px;padding:0;background:rgba(255,255,255,.14);color:#fff;font-size:18px;display:none}
+.rank{font-size:72px;line-height:1;font-weight:800;text-align:center;background:linear-gradient(180deg,#fff,var(--gold));-webkit-background-clip:text;background-clip:text;color:transparent}
+.badge{text-align:center;font-weight:800;color:var(--gold);min-height:1.5em;margin:4px 0}
+.big{text-align:center;font-size:36px;font-weight:800;font-variant-numeric:tabular-nums;margin:2px 0 12px}
+.grid{display:grid;grid-template-columns:1fr auto;gap:4px 16px;font-size:16px}
+.grid b{text-align:right;font-variant-numeric:tabular-nums}
+.note{font-size:12px;color:#a99ee0;margin-top:12px}
+</style>
+</head>
+<body>
+<div id="game">
+  <canvas id="cv"></canvas>
+  <button id="pauseBtn" aria-label="暫停">II</button>
+
+  <div id="menu" class="panel"><div class="card">
+    <h1>PRISM LANES</h1>
+    <p class="sub">原創節奏遊戲原型 · 曲目〈Prism Pulse〉150 BPM</p>
+    <div class="row"><label for="spd">流速 Speed</label><input id="spd" type="range" min="1" max="12" step="0.1" value="9.9"><span class="val" id="spdV">9.9</span></div>
+    <div class="row"><label for="ofs">延遲校正</label><input id="ofs" type="range" min="-150" max="150" step="5" value="0"><span class="val" id="ofsV">0 ms</span></div>
+    <label class="tog"><input id="auto" type="checkbox"> 自動播放（看譜面）</label>
+    <button class="go" id="startBtn">開始 START</button>
+    <div class="legend"><span><i style="background:var(--cyan)"></i>Tap 點擊</span><span><i style="background:#7dffb2"></i>Hold 長按</span><span><i style="background:var(--pink)"></i>Flick 往上滑</span></div>
+    <div class="keys">鍵盤：<kbd>S</kbd><kbd>D</kbd><kbd>F</kbd> <kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> 對應六條軌道（Flick 用鍵盤按下即可）· <kbd>Esc</kbd> 暫停<br>手機／觸控：直接點軌道，Flick 要按住往上滑。</div>
+  </div></div>
+
+  <div id="pause" class="panel hidden"><div class="card">
+    <h1 style="font-size:36px">PAUSE</h1>
+    <div class="btns"><button class="go" id="resumeBtn" style="margin:0">繼續</button></div>
+    <div class="btns"><button class="ghost" id="retryP">重來</button><button class="ghost" id="quitP">回選單</button></div>
+  </div></div>
+
+  <div id="result" class="panel hidden"><div class="card">
+    <div class="rank" id="rRank">S</div>
+    <div class="badge" id="rBadge"></div>
+    <div class="big" id="rScore">0</div>
+    <div class="grid" id="rGrid"></div>
+    <div class="btns"><button class="go" id="retryR" style="margin:0">再一次</button><button class="ghost" id="menuR">回選單</button></div>
+  </div></div>
+</div>
+
+<script>
+{
+/* ========== 基本設定 ========== */
+const cv = document.getElementById('cv'), g = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+const LANES = 6, KEYS = ['s','d','f','j','k','l'];
+const BPM = 150, BEAT = 60 / BPM, STEP = BEAT / 4, BARS = 44;
+const SONG_LEN = BARS * 4 * BEAT;
+const WIN = { perfect: .045, great: .085, good: .11, bad: .13 };        // 判定區間（秒）
+const WEIGHT = { perfect: 1, great: .8, good: .5, bad: .2, miss: 0 };
+const JCOL = { perfect: '#ffd45e', great: '#ff7ac8', good: '#6ee7ff', bad: '#9b8cff', miss: '#c8c8d8' };
+const NCOL = { tap: '#6ee7ff', flick: '#ff6fb5', hold: '#44e08a' };
+const SECTIONS = [['intro',0,4],['verse',4,12],['build',12,20],['chorus',20,28],['break',28,32],['chorus2',32,40],['outro',40,44]];
+const sectionOf = bar => (SECTIONS.find(s => bar >= s[1] && bar < s[2]) || ['end'])[0];
+
+let W = 0, H = 0;
+function resize(){ const d = Math.min(devicePixelRatio || 1, 2); W = cv.clientWidth; H = cv.clientHeight; cv.width = W*d; cv.height = H*d; g.setTransform(d,0,0,d,0,0); }
+const ro = new ResizeObserver(resize); ro.observe(cv); resize();
+
+function rng(seed){ return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+/* ========== 譜面產生（可以改這裡做自己的譜） ==========
+   每個音符：{ t: 秒, lane: 0~5, w: 寬度, type: 'tap'|'hold'|'flick', end: 長按結束秒 } */
+function buildChart(){
+  const R = rng(5537), notes = [];
+  const T = (bar, beat) => (bar*4 + beat) * BEAT;
+  function add(t, lane, o = {}){
+    const w = o.w || 1; lane = Math.max(0, Math.min(LANES - w, lane | 0));
+    const type = o.type || 'tap', end = type === 'hold' ? o.end : t;
+    for (const n of notes) if (n.lane < lane + w && lane < n.lane + n.w && t <= n.end + STEP*.9 && n.t <= end + STEP*.9) return null;
+    const n = { t, lane, w, type, end }; notes.push(n); return n;
+  }
+  let hand = 0;
+  const lh = () => Math.floor(R()*3), rh = () => 3 + Math.floor(R()*3);
+  const alt = () => (hand ^= 1) ? rh() : lh();
+
+  for (let bar = 0; bar < BARS; bar++){
+    const s = sectionOf(bar), b = x => T(bar, x), ib = bar % 4;
+    if (s === 'intro'){
+      add(b(0), bar%2 ? 3 : 2); add(b(2), bar%2 ? 2 : 3);
+      if (bar === 3){ add(b(3), 1); add(b(3.5), 4); }
+    } else if (s === 'verse'){
+      if (ib === 0){ add(b(0), lh(), {type:'hold', end:b(2)}); for (const x of [0,1,1.5,2,3]) add(b(x), rh()); }
+      else { if (ib === 3) add(b(3.5), 1 + Math.floor(R()*3), {type:'flick', w:2});
+             for (let x = 0; x < 4; x += .5) if (x % 1 === 0 || R() < .35) add(b(x), alt()); }
+    } else if (s === 'build'){
+      if (bar === 19){
+        for (const x of [0,.5,1,1.5]) add(b(x), alt());
+        [0,1,2,3,4,5,4,3].forEach((l,i) => add(b(2 + i*.25), l));
+      } else for (let x = 0; x < 4; x += .5) add(b(x), alt(), (x === 0 && bar%2 === 0) ? {w:2} : {});
+    } else if (s === 'chorus' || s === 'chorus2'){
+      const hard = s === 'chorus2', ch = ib%2 ? [1,4] : [0,5];
+      add(b(0), ch[0]); add(b(0), ch[1]);
+      if (ib === 3 && (hard || bar === 23 || bar === 27)){
+        // 連打 trill：兩條相鄰軌道 16 分音符交替
+        const a = 1 + Math.floor(R()*3), c = a + 1, st = hard ? .5 : 2;
+        if (!hard) for (const x of [.5,1,1.5]) add(b(x), alt());
+        for (let x = st, i = 0; x < 3.99; x += .25, i++) add(b(x), i%2 ? c : a);
+      } else {
+        if (ib === 1 || (hard && ib === 2)) add(b(.5), R() < .5 ? lh() : rh(), {type:'hold', end:b(2.5)});
+        if (ib === 2) add(b(3.5), Math.floor(R()*5), {type:'flick', w:2});
+        for (let x = .5; x < 4; x += .5){ add(b(x), alt()); if (R() < (hard ? .45 : .25)) add(b(x + .25), alt()); }
+      }
+    } else if (s === 'break'){
+      if (bar === 31){ add(b(0),2); add(b(1),3); [5,4,3,2,1,0,1,2].forEach((l,i) => add(b(2 + i*.25), l)); }
+      else { const side = bar%2; add(b(0), side ? 5 : 0, {type:'hold', end:b(3.5)});
+             for (let x = 0; x < 4; x++) add(b(x + .5), side ? lh() : rh()); }
+    } else if (s === 'outro'){
+      if (bar === 40){ add(b(0),0); add(b(0),5); for (let x = .5; x < 4; x += .5) add(b(x), alt()); }
+      if (bar === 41){ add(b(0),0,{type:'hold',end:b(3)}); add(b(0),5,{type:'hold',end:b(3)}); for (const x of [.5,1.5,2.5]) add(b(x), x === 1.5 ? 3 : 2); }
+      if (bar === 42){ [[1,4],[2,3],[1,4],[2,3]].forEach((p,x) => { add(b(x),p[0]); add(b(x),p[1]); }); }
+      if (bar === 43) for (const l of [0,2,4]) add(b(0), l, {type:'flick', w:2});
+    }
+  }
+  notes.sort((a,b) => a.t - b.t || a.lane - b.lane);
+  return notes.map(n => ({...n, headHit:false, done:false, holding:false}));
+}
+
+/* ========== 音樂（全部用 Web Audio 即時合成） ========== */
+let ctx, music, sfx, noiseBuf;
+function initAudio(){
+  if (ctx) return;
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const comp = ctx.createDynamicsCompressor(); comp.connect(ctx.destination);
+  const master = ctx.createGain(); master.gain.value = .8; master.connect(comp);
+  music = ctx.createGain(); music.connect(master);
+  sfx = ctx.createGain(); sfx.gain.value = .5; sfx.connect(master);
+  noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random()*2 - 1;
+}
+const mf = m => 440 * 2 ** ((m - 69) / 12);
+function env(node, t, a, peak, dec){ const v = ctx.createGain(); v.gain.setValueAtTime(.0001, t); v.gain.exponentialRampToValueAtTime(peak, t + a); v.gain.exponentialRampToValueAtTime(.0001, t + a + dec); node.connect(v); return v; }
+function osc(type, f, t, dur){ const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); o.start(t); o.stop(t + dur + .1); return o; }
+function noise(t, dur){ const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.start(t); s.stop(t + dur + .05); return s; }
+function filt(type, f){ const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; return b; }
+function kick(t){ const o = osc('sine',150,t,.35); o.frequency.exponentialRampToValueAtTime(42, t + .12); env(o,t,.003,.9,.3).connect(music); }
+function snare(t, v = 1){ const n = noise(t,.2), f = filt('highpass',1200); n.connect(f); env(f,t,.002,.4*v,.16).connect(music); env(osc('triangle',190,t,.1),t,.002,.3*v,.08).connect(music); }
+function hat(t, open){ const n = noise(t,.3), f = filt('highpass',7500); n.connect(f); env(f,t,.001,open ? .1 : .07,open ? .18 : .035).connect(music); }
+function crash(t){ const n = noise(t,1.6), f = filt('highpass',4000); n.connect(f); env(f,t,.005,.2,1.4).connect(music); }
+function bass(t, m, d){ const o = osc('sawtooth',mf(m),t,d), f = filt('lowpass',520); o.connect(f); env(f,t,.005,.22,d).connect(music); }
+function pluck(t, m, d, v){ const o = osc('square',mf(m),t,d), f = filt('lowpass',2400); o.connect(f); env(f,t,.002,.045*v,d*1.6).connect(music); }
+function lead(t, m, d){ for (const det of [-8,8]){ const o = osc('sawtooth',mf(m),t,d); o.detune.value = det; const f = filt('lowpass',3200); o.connect(f); env(f,t,.012,.055,d).connect(music); } }
+function pad(t, ch, d){ for (const m of ch){ const o = osc('triangle',mf(m),t,d), v = ctx.createGain(); v.gain.setValueAtTime(.0001,t); v.gain.linearRampToValueAtTime(.045,t + d*.3); v.gain.linearRampToValueAtTime(.0001,t + d); o.connect(v); v.connect(music); } }
+
+const PROG = [[45,[57,60,64]],[41,[53,57,60]],[48,[55,60,64]],[43,[55,59,62]]];   // Am – F – C – G
+const PHRASE = (() => {        // 副歌旋律：8 小節，兩次副歌共用
+  const R = rng(150), out = {}, rh = [[[0,3],[3,3],[6,2],[8,2],[10,2],[12,4]], [[0,2],[2,2],[4,2],[6,2],[8,3],[11,3],[14,2]]];
+  let idx = 3;
+  for (let bar = 0; bar < 8; bar++){
+    const tones = PROG[bar%4][1].flatMap(m => [m + 12, m + 24]).sort((a,b) => a - b);
+    for (const [st,d] of rh[bar%2]){ idx = Math.max(0, Math.min(tones.length - 1, idx + Math.floor(R()*3) - 1)); out[bar*16 + st] = [tones[idx], d]; }
+  }
+  return out;
+})();
+function playStep(i, t){
+  const bar = Math.floor(i/16), st = i % 16, s = sectionOf(bar);
+  if (s === 'end'){ if (i === BARS*16){ kick(t); crash(t); } return; }
+  const [root, ch] = PROG[bar%4], full = s === 'build' || s.startsWith('chorus') || s === 'outro';
+  if (st % 4 === 0 && (s !== 'intro' && s !== 'break' || bar === 31)) kick(t);
+  if ((st === 4 || st === 12) && full) snare(t);
+  if (bar === 19 && st >= 8 && st % 2 === 0) snare(t, .6);
+  if (st % 2 === 0 && s !== 'break') hat(t, st % 4 === 2 && s.startsWith('chorus'));
+  if (st === 0 && [12,20,32,40].includes(bar)) crash(t);
+  if (s !== 'intro' && st % 2 === 0) bass(t, root + (st % 8 === 6 ? 12 : 0), STEP*1.8);
+  if (st === 0 && ['intro','verse','break'].includes(s)) pad(t, ch, BEAT*4);
+  if (s !== 'intro' && (full || st % 2 === 0)){ const arp = [...ch, ch[0] + 12]; pluck(t, arp[st % 4] + 12, STEP*.9, s === 'break' ? .5 : 1); }
+  if (s.startsWith('chorus')){ const m = PHRASE[((bar - 20) % 8) * 16 + st] || PHRASE[((bar - 32) % 8) * 16 + st]; if (m && (bar < 28 || bar >= 32)) lead(t, m[0], m[1]*STEP); }
+}
+function sfxHit(type, r){
+  if (!ctx || r === 'miss') return; const t = ctx.currentTime;
+  if (type === 'flick'){ const n = noise(t,.15), f = filt('bandpass',1800); f.frequency.exponentialRampToValueAtTime(6000, t + .12); n.connect(f); env(f,t,.002,.35,.12).connect(sfx); }
+  else env(osc('sine', r === 'perfect' ? 1760 : 1320, t, .08), t, .001, .22, .06).connect(sfx);
+}
+
+/* ========== 遊戲狀態 ========== */
+let state = 'menu', notes = [], t0 = 0, nextStep = 0, speed = 9.9, offset = 0, auto = false;
+let stats, combo = 0, maxCombo = 0, scoreSum = 0, units = 1, judgeFx = null, lastFrame = 0;
+const laneHeld = new Array(LANES).fill(0), laneFlash = new Array(LANES).fill(0);
+let fx = [], sparks = [];
+const songTime = () => ctx.currentTime - t0 - offset / 1000;
+const approach = () => .35 + (12 - speed) * .22;      // 音符從最遠處掉到判定線的秒數
+
+try { const p = JSON.parse(localStorage.getItem('prismLanes') || '{}'); if (p.speed) speed = p.speed; if (p.offset != null) offset = p.offset; } catch(e){}
+$('spd').value = speed; $('ofs').value = offset;
+function syncUI(){ speed = +$('spd').value; offset = +$('ofs').value; auto = $('auto').checked;
+  $('spdV').textContent = speed.toFixed(1); $('ofsV').textContent = offset + ' ms';
+  try { localStorage.setItem('prismLanes', JSON.stringify({speed, offset})); } catch(e){} }
+['spd','ofs','auto'].forEach(id => $(id).addEventListener('input', syncUI)); syncUI();
+
+function show(id){ for (const p of ['menu','pause','result']) $(p).classList.toggle('hidden', p !== id); $('pauseBtn').style.display = id ? 'none' : 'block'; }
+function start(){
+  initAudio(); ctx.resume(); syncUI();
+  notes = buildChart(); units = notes.length + notes.filter(n => n.type === 'hold').length;
+  stats = {perfect:0, great:0, good:0, bad:0, miss:0}; combo = maxCombo = scoreSum = 0; fx = []; sparks = []; judgeFx = null;
+  laneHeld.fill(0); t0 = ctx.currentTime + 2; nextStep = 0; state = 'play'; show(null);
+}
+function setPause(on){
+  if (on && state === 'play'){ state = 'pause'; ctx.suspend(); laneHeld.fill(0); show('pause'); }
+  else if (!on && state === 'pause'){ state = 'play'; ctx.resume(); show(null); }
+}
+function toMenu(){ state = 'menu'; if (ctx) ctx.resume(); nextStep = 1e9; show('menu'); }
+function finish(){
+  state = 'result'; const sc = Math.round(1e6 * scoreSum / units);
+  $('rRank').textContent = sc >= 950000 ? 'S' : sc >= 900000 ? 'A' : sc >= 800000 ? 'B' : sc >= 700000 ? 'C' : 'D';
+  $('rBadge').textContent = stats.perfect === units ? 'ALL PERFECT' : (stats.good + stats.bad + stats.miss === 0 ? 'FULL COMBO' : '');
+  $('rScore').textContent = sc.toLocaleString();
+  $('rGrid').innerHTML = [['PERFECT',stats.perfect,JCOL.perfect],['GREAT',stats.great,JCOL.great],['GOOD',stats.good,JCOL.good],['BAD',stats.bad,JCOL.bad],['MISS',stats.miss,JCOL.miss],['最大連擊 MAX COMBO',maxCombo,'#fff']]
+    .map(([k,v,c]) => `<span style="color:${c}">${k}</span><b>${v}</b>`).join('');
+  show('result');
+}
+function schedule(){
+  if (state !== 'play') return;
+  while (nextStep <= BARS*16 && t0 + nextStep*STEP < ctx.currentTime + .2){ playStep(nextStep, t0 + nextStep*STEP); nextStep++; }
+}
+setInterval(schedule, 25);
+
+/* ========== 判定 ========== */
+function grade(dt){ const a = Math.abs(dt); return a <= WIN.perfect ? 'perfect' : a <= WIN.great ? 'great' : a <= WIN.good ? 'good' : a <= WIN.bad ? 'bad' : 'miss'; }
+function record(r, n){
+  stats[r]++; scoreSum += WEIGHT[r];
+  if (r === 'perfect' || r === 'great') maxCombo = Math.max(maxCombo, ++combo); else combo = 0;   // GOOD 以下斷連擊
+  judgeFx = { r, at: performance.now() };
+  if (n && r !== 'miss') burst(n, r);
+}
+function hitHead(n, dt){
+  const r = grade(dt); n.headHit = true; record(r, n); sfxHit(n.type, r);
+  if (n.type === 'hold') n.holding = true; else n.done = true;
+}
+function press(lane, src){
+  if (state !== 'play') return;
+  laneFlash[lane] = 1; const t = songTime(); let best = null, bd = 1e9;
+  for (const n of notes){
+    if (n.t - t > WIN.bad) break;
+    if (n.headHit || lane < n.lane || lane >= n.lane + n.w) continue;
+    const d = Math.abs(n.t - t); if (d <= WIN.bad && d < bd){ best = n; bd = d; }
+  }
+  if (!best) return;
+  if (best.type === 'flick' && src){ src.flick = { n: best, dt: t - best.t }; return; }   // 觸控要等往上滑
+  hitHead(best, t - best.t);
+}
+const covered = n => { for (let i = n.lane; i < n.lane + n.w; i++) if (laneHeld[i] > 0) return true; return false; };
+function update(){
+  const t = songTime();
+  for (const n of notes){
+    if (n.t > t + .2) break;
+    if (n.done) continue;
+    if (!n.headHit){
+      if (auto && t >= n.t){ hitHead(n, 0); continue; }
+      if (t - n.t > WIN.bad){ record('miss'); if (n.type === 'hold') record('miss'); n.headHit = n.done = true; }
+    } else if (n.type === 'hold'){
+      if (t >= n.end){ record('perfect', n); n.done = true; n.holding = false; }
+      else if (!(auto || covered(n))){ n.holding = false; n.done = true; if (n.end - t > WIN.good){ record('miss'); } else record('great', n); }
+      else if (Math.random() < .25) sparks.push(spark(n, '#7dffb2'));
+    }
+  }
+  if (t > SONG_LEN + 1.2 && notes.every(n => n.done)) finish();
+}
+
+/* ========== 輸入 ========== */
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase(), lane = KEYS.indexOf(k);
+  if (lane >= 0 && state === 'play'){ e.preventDefault(); if (!e.repeat){ laneHeld[lane]++; press(lane); } }
+  else if (k === 'escape' || k === 'p'){ setPause(state === 'play'); }
+  else if ((k === 'enter') && state === 'menu') start();
+});
+addEventListener('keyup', e => { const lane = KEYS.indexOf(e.key.toLowerCase()); if (lane >= 0) laneHeld[lane] = Math.max(0, laneHeld[lane] - 1); });
+addEventListener('blur', () => { laneHeld.fill(0); setPause(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); });
+const ptrs = new Map();
+function laneAt(x){ const G = geo(), left = G.cx - G.bw/2, l = Math.floor((x - left) / (G.bw / LANES)); return l < -1 || l > LANES ? -1 : Math.max(0, Math.min(LANES - 1, l)); }
+cv.addEventListener('pointerdown', e => {
+  if (state !== 'play') return; e.preventDefault();
+  const lane = laneAt(e.offsetX); if (lane < 0) return;
+  const src = { lane, y: e.clientY, at: performance.now(), flick: null };
+  ptrs.set(e.pointerId, src); laneHeld[lane]++; try { cv.setPointerCapture(e.pointerId); } catch(_){}
+  press(lane, src);
+});
+cv.addEventListener('pointermove', e => {
+  const src = ptrs.get(e.pointerId); if (!src || !src.flick) return;
+  if (src.y - e.clientY > 24 && performance.now() - src.at < 350){ const { n, dt } = src.flick; src.flick = null; if (!n.headHit) hitHead(n, dt); }
+});
+const up = e => { const src = ptrs.get(e.pointerId); if (!src) return; laneHeld[src.lane] = Math.max(0, laneHeld[src.lane] - 1); ptrs.delete(e.pointerId); };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+$('startBtn').onclick = start; $('retryR').onclick = start; $('retryP').onclick = () => { ctx.resume(); start(); };
+$('menuR').onclick = toMenu; $('quitP').onclick = toMenu; $('resumeBtn').onclick = () => setPause(false); $('pauseBtn').onclick = () => setPause(true);
+
+/* ========== 畫面 ========== */
+function geo(){
+  const judgeY = H * .84, topY = H * .04, D = 6, smin = 1 / (1 + D);
+  return { judgeY, D, vy: (topY - judgeY*smin) / (1 - smin), bw: Math.min(W * .96, H * 1.05, 820), cx: W / 2 };
+}
+function proj(G, p, x){ const s = 1 / (1 + p * G.D); return { x: G.cx + (x / LANES - .5) * G.bw * s, y: G.vy + (G.judgeY - G.vy) * s, s }; }
+function quad(G, p1, p2, x1, x2, fill){
+  const a = proj(G,p1,x1), b = proj(G,p1,x2), c = proj(G,p2,x2), d = proj(G,p2,x1);
+  g.fillStyle = fill; g.beginPath(); g.moveTo(a.x,a.y); g.lineTo(b.x,b.y); g.lineTo(c.x,c.y); g.lineTo(d.x,d.y); g.closePath(); g.fill();
+}
+function burst(n, r){ fx.push({ x1: n.lane, x2: n.lane + n.w, at: performance.now(), col: JCOL[r] }); for (let i = 0; i < 7; i++) sparks.push(spark(n, JCOL[r])); }
+function spark(n, col){ const G = geo(), p = proj(G, 0, n.lane + Math.random()*n.w); return { x: p.x, y: G.judgeY, vx: (Math.random() - .5) * 4, vy: -2 - Math.random()*5, life: 1, col }; }
+const shards = Array.from({length: 16}, (_, i) => { const R = rng(i + 9); return { x: R(), y: R()*.8, s: 14 + R()*46, rot: R()*6, vr: (R() - .5)*.01, hue: [190, 300, 330, 50][i%4] }; });
+
+function draw(){
+  const nowMs = performance.now(); lastFrame = nowMs;
+  const playing = state !== 'menu' && ctx, t = playing ? songTime() : nowMs / 1000, G = geo(), appr = approach();
+  const pulse = playing && t > 0 ? Math.max(0, 1 - ((t / BEAT) % 1) * 3) : 0;
+  const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#2b1a66'); bg.addColorStop(.55, '#3d2a8f'); bg.addColorStop(1, '#130b33');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  for (const s of shards){ s.rot += s.vr; g.save(); g.translate(s.x*W, s.y*H); g.rotate(s.rot); g.fillStyle = `hsla(${s.hue},90%,75%,${.1 + pulse*.08})`;
+    g.beginPath(); g.moveTo(0, -s.s); g.lineTo(s.s*.7, s.s*.5); g.lineTo(-s.s*.7, s.s*.5); g.closePath(); g.fill(); g.restore(); }
+
+  // 軌道
+  quad(G, 1, -.07, 0, LANES, 'rgba(12,7,36,.78)');
+  for (let i = 0; i < LANES; i++){
+    laneFlash[i] *= .86; const a = Math.max(laneHeld[i] ? .3 : 0, laneFlash[i] * .45);
+    if (a > .01){ const top = proj(G, .45, 0).y, gr = g.createLinearGradient(0, G.judgeY, 0, top); gr.addColorStop(0, `rgba(140,225,255,${a})`); gr.addColorStop(1, 'rgba(140,225,255,0)'); quad(G, .45, 0, i, i + 1, gr); }
+  }
+  g.lineWidth = 1.5;
+  for (let i = 0; i <= LANES; i++){ const a = proj(G, 1, i), b = proj(G, -.07, i); g.strokeStyle = `rgba(255,255,255,${i % 3 === 0 ? .55 : .18})`; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
+  if (playing) for (let bar = Math.max(0, Math.floor(t / (BEAT*4))); bar <= BARS; bar++){
+    const p = (bar*4*BEAT - t) / appr; if (p > 1) break; if (p < 0) continue; quad(G, p - .002, p + .002, 0, LANES, 'rgba(255,255,255,.22)');
+  }
+  quad(G, -.014, .014, 0, LANES, `rgba(255,255,255,${.75 + pulse*.25})`);
+  quad(G, -.03, .03, 0, LANES, 'rgba(180,140,255,.18)');
+  g.font = '800 13px "M PLUS Rounded 1c",sans-serif'; g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,.45)';
+  for (let i = 0; i < LANES; i++){ const p = proj(G, -.055, i + .5); g.fillText(KEYS[i].toUpperCase(), p.x, p.y); }
+
+  // 音符
+  if (playing){
+    const vis = [];
+    for (const n of notes){ const p = (n.t - t) / appr; if (p > 1.05) break; if (n.done) continue; if (n.type === 'hold' || p > -.06) vis.push([n, p]); }
+    for (const [n, p] of vis) if (n.type === 'hold'){
+      const pe = Math.min(1.05, (n.end - t) / appr), ph = n.holding ? 0 : Math.max(p, -.06);
+      if (pe > ph) quad(G, ph, pe, n.lane + .14, n.lane + n.w - .14, n.holding ? 'rgba(125,255,178,.6)' : 'rgba(125,255,178,.38)');
+      if (pe < 1.05) quad(G, pe - .012, pe + .012, n.lane + .1, n.lane + n.w - .1, '#7dffb2');
+    }
+    for (let i = 0; i < vis.length; i++){       // 同時押的連接線
+      const [a, p] = vis[i]; if (a.headHit) continue; const same = vis.filter(([b]) => !b.headHit && Math.abs(b.t - a.t) < .001);
+      if (same.length > 1 && same[0][0] === a){ const xs = same.map(([b]) => b.lane + b.w/2); quad(G, p - .004, p + .004, Math.min(...xs), Math.max(...xs), 'rgba(255,255,255,.7)'); }
+    }
+    for (let i = vis.length - 1; i >= 0; i--){
+      const [n, p0] = vis[i]; if (n.headHit && !n.holding) continue; const p = n.holding ? 0 : p0, th = .03;
+      quad(G, p - th, p + th, n.lane + .04, n.lane + n.w - .04, NCOL[n.type]);
+      quad(G, p - th*.35, p + th*.35, n.lane + .2, n.lane + n.w - .2, 'rgba(255,255,255,.9)');
+      if (n.type === 'flick'){
+        const c = n.lane + n.w/2, tip = proj(G, p + th + .07, c), l = proj(G, p + th + .012, c - .32*n.w), r = proj(G, p + th + .012, c + .32*n.w);
+        g.fillStyle = '#ff6fb5'; g.beginPath(); g.moveTo(tip.x, tip.y); g.lineTo(r.x, r.y); g.lineTo(l.x, l.y); g.closePath(); g.fill();
+        g.strokeStyle = '#fff'; g.lineWidth = 2 * tip.s; g.stroke();
+      }
+    }
+  }
+  // 特效
+  fx = fx.filter(f => nowMs - f.at < 300);
+  for (const f of fx){ const k = 1 - (nowMs - f.at) / 300, top = proj(G, .3, 0).y, gr = g.createLinearGradient(0, G.judgeY, 0, top);
+    gr.addColorStop(0, f.col + 'cc'); gr.addColorStop(1, f.col + '00'); g.globalAlpha = k; quad(G, .3, 0, f.x1, f.x2, gr); g.globalAlpha = 1; }
+  sparks = sparks.filter(s => (s.life -= .03) > 0);
+  for (const s of sparks){ s.x += s.vx; s.y += s.vy; s.vy += .15; g.globalAlpha = s.life; g.fillStyle = s.col; g.fillRect(s.x - 2, s.y - 2, 4, 4); } g.globalAlpha = 1;
+
+  // HUD
+  if (playing){
+    const sc = Math.round(1e6 * scoreSum / units);
+    g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,.7)'; g.font = '800 12px "M PLUS Rounded 1c",sans-serif'; g.fillText('SCORE', 16, 26);
+    g.fillStyle = '#fff'; g.font = '800 26px "M PLUS Rounded 1c",sans-serif'; g.fillText(String(sc).padStart(7, '0'), 16, 54);
+    g.fillStyle = 'rgba(255,255,255,.15)'; g.fillRect(0, 0, W, 4);
+    g.fillStyle = '#ff6fb5'; g.fillRect(0, 0, W * Math.max(0, Math.min(1, t / SONG_LEN)), 4);
+    if (auto){ g.fillStyle = '#ffd45e'; g.font = '800 14px "M PLUS Rounded 1c",sans-serif'; g.fillText('AUTO', 16, 76); }
+    g.textAlign = 'center';
+    if (t < 0){ g.fillStyle = '#fff'; g.font = '800 40px "M PLUS Rounded 1c",sans-serif'; g.fillText(t < -1 ? 'READY' : 'GO!', W/2, H*.42); }
+    if (combo >= 2){ const pop = 1 + pulse*.06;
+      g.save(); g.translate(W/2, H*.3); g.scale(pop, pop); g.fillStyle = 'rgba(255,255,255,.95)'; g.font = `800 ${Math.round(Math.min(64, H*.08))}px "M PLUS Rounded 1c",sans-serif`; g.fillText(combo, 0, 0);
+      g.font = '800 14px "M PLUS Rounded 1c",sans-serif'; g.fillStyle = '#ffd45e'; g.fillText('COMBO', 0, 22); g.restore(); }
+    if (judgeFx && nowMs - judgeFx.at < 500){ const k = (nowMs - judgeFx.at) / 500, sc2 = 1.25 - Math.min(k*4, 1)*.25;
+      g.save(); g.translate(W/2, G.judgeY - H*.2); g.scale(sc2, sc2); g.globalAlpha = 1 - k*k; g.fillStyle = JCOL[judgeFx.r];
+      g.font = `800 ${Math.round(Math.min(40, H*.05))}px "M PLUS Rounded 1c",sans-serif`; g.fillText(judgeFx.r.toUpperCase(), 0, 0); g.restore(); }
+  }
+}
+function frame(){ requestAnimationFrame(frame); if (state === 'play'){ schedule(); update(); } draw(); }
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

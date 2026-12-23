@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨燈巫師大戰</title>
+<style>
+/* VOICE: 古風、俏皮的水墨對決
+   IDEA: 一張鋪在魔法學院課桌上的宣紙
+   PICTURE: 遊戲畫面本身
+   COLOUR and TYPE: 宣紙米色、墨黑、燈籠金與朱紅;楷體
+   LAYOUT: 畫面在上,按鈕與提示在下 */
+:root{color-scheme:light}
+html,body{margin:0;background:#2b2621;color:#f3ead8;font-family:"Kaiti TC","BiauKai","STKaiti","KaiTi","DFKai-SB","標楷體",serif}
+body{padding:8px 0;display:flex;flex-direction:column;align-items:center;gap:6px}
+#cv{width:min(100%,800px);height:auto;display:block;touch-action:none;border-radius:6px;box-shadow:0 4px 18px rgba(0,0,0,.5);outline:none}
+.bar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+button{font-family:inherit;font-size:16px;min-height:40px;padding:6px 16px;border-radius:8px;border:1px solid #8a7a5a;background:#efe4cc;color:#2a2018;cursor:pointer}
+button:focus-visible{outline:3px solid #e0a526}
+.tip{font-size:14px;opacity:.85;text-align:center;padding:0 10px;max-width:800px}
+</style>
+</head>
+<body>
+<canvas id="cv" width="800" height="580" tabindex="0"></canvas>
+<div class="bar"><button id="btnPause">⏸ 暫停 (P)</button><button id="btnMute">🔊 聲音 (M)</button></div>
+<div class="tip">👆 先點一下畫面 · 把卡牌拖到桌上召喚生物 · 點發光的生物單獨攻擊 · 空白鍵=全部攻擊 · Enter=結束回合</div>
+<script>
+{
+'use strict';
+// =====================================================
+// 設定(想改難度、數字就改這裡)
+// =====================================================
+const SETTINGS = {
+  巫師血量: 20,
+  起手張數: 3,
+  後手多拿: 1,
+  每回合抽: 1,
+  魔力上限: 10,
+  桌上上限: 5,
+  手牌上限: 7,
+  攻擊幾次會累: 3,
+  補血量: 5,
+  加攻量: 2,
+  抽牌量: 2,
+  // 每副牌 20 張
+  牌組: [['c1', 5], ['c2', 4], ['c3', 3], ['c5', 2], ['draw', 2], ['buff', 2], ['heal', 2]],
+  卡: {
+    ink: {
+      c1: { name: '墨點狐狸', cost: 1, atk: 1, hp: 2, art: 'inkFox', text: '便宜好用' },
+      c2: { name: '墨水烏鴉', cost: 2, atk: 2, hp: 2, art: 'crow', text: '召喚後馬上能攻擊', haste: true },
+      c3: { name: '墨點蛇', cost: 3, atk: 1, hp: 6, art: 'snake', text: '每回合幫巫師擋一次', guard: true },
+      c5: { name: '水墨神龍', cost: 5, atk: 5, hp: 5, art: 'dragon', text: '最強的王牌!' }
+    },
+    lantern: {
+      c1: { name: '小火螢', cost: 1, atk: 1, hp: 2, art: 'firefly', text: '便宜好用' },
+      c2: { name: '燈籠狐狸', cost: 2, atk: 2, hp: 2, art: 'lanternFox', text: '召喚後馬上能攻擊', haste: true },
+      c3: { name: '紙燈籠獅', cost: 3, atk: 1, hp: 6, art: 'lion', text: '每回合幫巫師擋一次', guard: true },
+      c5: { name: '金火鳳凰', cost: 5, atk: 5, hp: 5, art: 'phoenix', text: '最強的王牌!' }
+    },
+    寶物: {
+      draw: { name: '書卷・抽牌', cost: 1, art: 'tDraw', text: '抽2張牌', treasure: true },
+      buff: { name: '墨勁・加攻', cost: 1, art: 'tBuff', text: '下一次攻擊+2', treasure: true },
+      heal: { name: '靈泉・補血', cost: 2, art: 'tHeal', text: '巫師補5滴血', treasure: true }
+    }
+  }
+};
+const CARD_KEYS = ['c1', 'c2', 'c3', 'c5', 'draw', 'buff', 'heal'];
+function defOf(side, key) { return SETTINGS.卡[side][key] || SETTINGS.卡.寶物[key]; }
+
+// =====================================================
+// 基本工具
+// =====================================================
+const W = 800, H = 580, TAU = Math.PI * 2;
+const FONT = '"Kaiti TC","BiauKai","STKaiti","KaiTi","DFKai-SB","標楷體","Noto Serif TC",serif';
+const F = (s, b = true) => (b ? 'bold ' : '') + s + 'px ' + FONT;
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const INK = '#1b1712', GOLD = '#d99a1e', RED = '#c0392b', ORANGE = '#e07b28', PAPER = '#f6ecd4';
+let UID = 0;
+function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const rnd = mulberry(20261122);
+
+const cv = document.getElementById('cv');
+const DPR = Math.min(2, window.devicePixelRatio || 1);
+cv.width = W * DPR; cv.height = H * DPR;
+const ctx = cv.getContext('2d');
+ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+function makeCanvas(w, h, sc) {
+  const k = sc || DPR;
+  const c = document.createElement('canvas'); c.width = w * k; c.height = h * k;
+  const g = c.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0);
+  return { c, g, w, h };
+}
+function rr(g, x, y, w, h, r) {
+  g.beginPath(); g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
+  g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h); g.lineTo(x + r, y + h);
+  g.quadraticCurveTo(x, y + h, x, y + h - r); g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y); g.closePath();
+}
+
+// =====================================================
+// 毛筆繪圖工具
+// =====================================================
+function chaikin(pts, n) {
+  for (let k = 0; k < n; k++) {
+    const out = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      out.push([a[0] * .75 + b[0] * .25, a[1] * .75 + b[1] * .25], [a[0] * .25 + b[0] * .75, a[1] * .25 + b[1] * .75]);
+    }
+    out.push(pts[pts.length - 1]); pts = out;
+  }
+  return pts;
+}
+// 一筆毛筆:頭尾細、中間粗,用很多半透明墨點疊出來
+function brush(g, pts, w, color, alpha = 0.5, progress = 1) {
+  if (pts.length < 2) return;
+  const p = chaikin(pts, 3);
+  let L = 0; const seg = [];
+  for (let i = 0; i < p.length - 1; i++) { const d = Math.hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]); seg.push(d); L += d; }
+  if (L <= 0) return;
+  const end = L * progress;
+  g.save(); g.fillStyle = color; g.globalAlpha *= alpha;
+  let s = 0;
+  for (let i = 0; i < p.length - 1; i++) {
+    const d = seg[i], n = Math.max(1, Math.ceil(d / 1.3));
+    for (let j = 0; j < n; j++) {
+      const ss = s + d * j / n; if (ss > end) break;
+      const t = ss / L;
+      const tp = Math.min(1, t / 0.12) * Math.pow(Math.max(0, Math.min(1, (1 - t) / 0.3)), 0.8);
+      const r = Math.max(0.4, w * 0.5 * (0.35 + 0.65 * tp));
+      g.beginPath(); g.arc(p[i][0] + (p[i + 1][0] - p[i][0]) * j / n, p[i][1] + (p[i + 1][1] - p[i][1]) * j / n, r, 0, TAU); g.fill();
+    }
+    s += d;
+  }
+  g.restore();
+}
+// 水彩暈染
+function wash(g, path, color, alpha = 0.35, blur = 4) {
+  g.save(); g.globalAlpha *= alpha; g.fillStyle = color; g.shadowColor = color; g.shadowBlur = blur;
+  g.beginPath(); path(g); g.fill(); g.restore();
+}
+const ell = (x, y, rx, ry) => g => g.ellipse(x, y, rx, ry, 0, 0, TAU);
+const poly = pts => g => { g.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]); g.closePath(); };
+function dot(g, x, y, r, color, a = 0.9) { g.save(); g.globalAlpha *= a; g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.restore(); }
+function glow(g, x, y, r, color) {
+  const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, color); gr.addColorStop(1, 'rgba(255,200,80,0)');
+  g.save(); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.restore();
+}
+function circPts(x, y, rx, ry, a0 = 0, a1 = TAU, n = 28) { const o = []; for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; o.push([x + Math.cos(a) * rx, y + Math.sin(a) * ry]); } return o; }
+
+// =====================================================
+// 美術:生物(畫在 100×80 的格子裡)
+// =====================================================
+function foxBody(g, fill, line, fillA) {
+  wash(g, ell(50, 54, 24, 12), fill, fillA);
+  brush(g, [[32, 60], [44, 46], [62, 46], [70, 54]], 4, line, 0.7);
+  brush(g, [[36, 64], [64, 64]], 3, line, 0.6);
+  brush(g, [[40, 63], [38, 75]], 3, line, 0.7); brush(g, [[60, 63], [62, 75]], 3, line, 0.7);
+  wash(g, poly([[66, 52], [72, 32], [92, 42]]), fill, fillA + 0.05);
+  brush(g, [[66, 52], [72, 32], [92, 42], [66, 52]], 3, line, 0.7);
+  brush(g, [[71, 36], [71, 22], [78, 32]], 3, line, 0.8);
+  brush(g, [[78, 34], [86, 23], [86, 38]], 3, line, 0.8);
+  dot(g, 80, 40, 2.2, INK);
+  dot(g, 91, 42, 1.6, INK);
+}
+const ART = {
+  inkFox(g) {
+    brush(g, [[32, 58], [20, 46], [18, 30], [28, 22], [34, 34], [33, 50]], 13, INK, 0.45);
+    foxBody(g, '#555', INK, 0.35);
+    for (const [x, y, r] of [[46, 52, 2.6], [54, 57, 2], [58, 50, 1.8], [24, 34, 2.2], [48, 58, 1.5], [80, 46, 1.5]]) dot(g, x, y, r, INK, 0.85);
+  },
+  lanternFox(g) {
+    wash(g, poly([[32, 58], [18, 42], [20, 26], [32, 30], [35, 50]]), ORANGE, 0.5);
+    brush(g, [[32, 58], [20, 46], [19, 30], [25, 22]], 4, '#5a3410', 0.7);
+    glow(g, 25, 16, 15, 'rgba(255,200,80,0.7)');
+    wash(g, ell(25, 16, 6, 7), RED, 0.9, 3);
+    brush(g, [[21, 9], [29, 9]], 2, INK, 0.9); brush(g, [[21, 23], [29, 23]], 2, INK, 0.9);
+    foxBody(g, ORANGE, '#5a3410', 0.5);
+  },
+  crow(g) {
+    wash(g, ell(48, 50, 20, 13), INK, 0.55);
+    brush(g, [[38, 46], [50, 26], [62, 18], [80, 22]], 11, INK, 0.5);
+    brush(g, [[42, 50], [32, 32], [16, 26]], 8, INK, 0.45);
+    dot(g, 68, 42, 9, INK, 0.85);
+    wash(g, poly([[75, 39], [91, 44], [75, 47]]), '#3a3a3a', 0.95, 0);
+    brush(g, [[32, 54], [14, 64]], 7, INK, 0.5); brush(g, [[33, 52], [16, 57]], 5, INK, 0.4);
+    brush(g, [[46, 62], [44, 74]], 2, INK, 0.8); brush(g, [[54, 62], [56, 74]], 2, INK, 0.8);
+    dot(g, 70, 40, 2, '#f3ead8', 1);
+  },
+  snake(g) {
+    const pts = []; for (let a = 0; a <= Math.PI * 3.2; a += 0.25) { const r = 28 - a * 2.4; pts.push([46 + Math.cos(a) * r * 1.15, 50 + Math.sin(a) * r * 0.8]); }
+    wash(g, ell(46, 50, 32, 22), '#777', 0.18);
+    brush(g, pts, 10, INK, 0.55);
+    wash(g, ell(81, 45, 9, 6.5), INK, 0.9, 1);
+    dot(g, 84, 42, 1.8, '#f3ead8', 1);
+    brush(g, [[89, 47], [95, 49], [99, 46]], 1.6, RED, 0.9); brush(g, [[95, 49], [99, 53]], 1.6, RED, 0.9);
+    for (const [x, y] of [[30, 40], [60, 62], [40, 60], [56, 38]]) dot(g, x, y, 1.8, '#f3ead8', 0.8);
+  },
+  dragon(g) {
+    wash(g, ell(28, 70, 22, 5), '#777', 0.25, 6); wash(g, ell(70, 14, 18, 4), '#777', 0.25, 6);
+    const body = [[6, 66], [20, 42], [38, 60], [56, 38], [72, 32]];
+    brush(g, body, 12, INK, 0.5);
+    const sp = chaikin(body, 3);
+    for (let i = 6; i < sp.length - 4; i += 6) brush(g, [[sp[i][0], sp[i][1] - 4], [sp[i][0] - 2, sp[i][1] - 11]], 2.4, INK, 0.7);
+    brush(g, [[20, 44], [16, 54]], 2.5, INK, 0.8); brush(g, [[38, 60], [41, 70]], 2.5, INK, 0.8);
+    wash(g, ell(80, 30, 11, 8), INK, 0.8);
+    brush(g, [[77, 23], [72, 9]], 2.6, INK, 0.85); brush(g, [[84, 23], [89, 9]], 2.6, INK, 0.85);
+    brush(g, [[89, 33], [97, 44], [93, 58]], 1.3, INK, 0.75); brush(g, [[87, 36], [90, 50], [84, 62]], 1.3, INK, 0.75);
+    dot(g, 83, 28, 2, '#f3ead8', 1);
+    dot(g, 90, 31, 1.4, '#f3ead8', 1);
+  },
+  firefly(g) {
+    glow(g, 50, 54, 36, 'rgba(255,215,90,0.8)');
+    wash(g, ell(38, 34, 15, 8), '#fff6c8', 0.6, 2); wash(g, ell(62, 34, 15, 8), '#fff6c8', 0.6, 2);
+    brush(g, circPts(38, 34, 15, 8), 1, '#8a6a20', 0.5); brush(g, circPts(62, 34, 15, 8), 1, '#8a6a20', 0.5);
+    wash(g, ell(50, 50, 9, 13), GOLD, 0.95, 6);
+    brush(g, [[50, 37], [50, 62]], 3, '#5a3410', 0.5);
+    dot(g, 50, 36, 6, '#5a3410', 0.9);
+    dot(g, 48, 35, 1.5, '#fff', 1); dot(g, 53, 35, 1.5, '#fff', 1);
+    brush(g, [[48, 31], [42, 20]], 1.2, INK, 0.8); brush(g, [[52, 31], [58, 20]], 1.2, INK, 0.8);
+    dot(g, 50, 60, 6, '#fff3a0', 0.95);
+  },
+  lion(g) {
+    for (let i = 0; i < 18; i++) { const a = i / 18 * TAU; brush(g, [[50 + Math.cos(a) * 18, 44 + Math.sin(a) * 18], [50 + Math.cos(a) * 31, 44 + Math.sin(a) * 28]], 5, ORANGE, 0.6); }
+    glow(g, 50, 44, 32, 'rgba(255,170,60,0.45)');
+    wash(g, ell(50, 44, 20, 22), RED, 0.88, 4);
+    for (const x of [38, 44, 50, 56, 62]) brush(g, [[x, 24], [x + (x - 50) * 0.3, 44], [x, 64]], 1.3, '#7a1d10', 0.6);
+    wash(g, poly([[40, 20], [60, 20], [58, 26], [42, 26]]), INK, 0.9, 0);
+    wash(g, poly([[42, 62], [58, 62], [60, 68], [40, 68]]), INK, 0.9, 0);
+    dot(g, 43, 40, 2.6, INK); dot(g, 57, 40, 2.6, INK);
+    dot(g, 44, 39, 0.9, '#fff', 1); dot(g, 58, 39, 0.9, '#fff', 1);
+    brush(g, [[47, 48], [50, 51], [53, 48]], 2, INK, 0.8);
+    brush(g, [[44, 54], [50, 57], [56, 54]], 1.6, INK, 0.7);
+    brush(g, [[50, 68], [50, 79]], 2.2, RED, 0.85);
+  },
+  phoenix(g) {
+    glow(g, 50, 40, 38, 'rgba(255,190,70,0.55)');
+    brush(g, [[46, 46], [30, 22], [8, 18]], 10, RED, 0.45); brush(g, [[52, 44], [66, 18], [90, 12]], 10, RED, 0.45);
+    brush(g, [[46, 46], [32, 28], [14, 26]], 5, GOLD, 0.65); brush(g, [[52, 44], [64, 26], [84, 20]], 5, GOLD, 0.65);
+    for (const [ex, ey] of [[18, 74], [40, 78], [64, 76]]) { brush(g, [[48, 54], [(48 + ex) / 2, ey - 8], [ex, ey]], 3, ORANGE, 0.65); dot(g, ex, ey, 3.8, RED, 0.9); dot(g, ex, ey, 1.6, GOLD, 1); }
+    wash(g, ell(50, 48, 10, 8), GOLD, 0.95, 4);
+    dot(g, 58, 38, 6.5, GOLD, 0.95);
+    brush(g, [[60, 33], [63, 22], [70, 25]], 2, RED, 0.85);
+    wash(g, poly([[63, 36], [72, 39], [63, 41]]), INK, 0.9, 0);
+    dot(g, 59, 37, 1.6, INK);
+  },
+  tDraw(g) {
+    g.save(); g.translate(50, 42); g.rotate(-0.15); g.fillStyle = '#f8f0dc'; g.fillRect(-26, -26, 30, 44); g.restore();
+    brush(g, [[23, 20], [52, 14], [57, 58], [29, 64], [23, 20]], 2.4, INK, 0.75);
+    g.save(); g.translate(56, 46); g.rotate(0.12); g.fillStyle = '#fffaf0'; g.fillRect(-14, -24, 30, 44); g.restore();
+    brush(g, [[44, 22], [72, 26], [67, 70], [38, 66], [44, 22]], 2.4, INK, 0.75);
+    brush(g, [[48, 36], [64, 38]], 1.5, INK, 0.5); brush(g, [[47, 44], [63, 46]], 1.5, INK, 0.5); brush(g, [[46, 52], [58, 54]], 1.5, INK, 0.5);
+    g.fillStyle = RED; g.font = F(20); g.textAlign = 'center'; g.fillText('+2', 82, 30);
+  },
+  tBuff(g) {
+    glow(g, 52, 40, 34, 'rgba(255,190,70,0.4)');
+    brush(g, [[14, 66], [38, 44], [62, 30], [88, 14]], 15, INK, 0.5);
+    for (let i = 0; i < 8; i++) dot(g, 30 + rnd() * 60, 20 + rnd() * 50, 1 + rnd() * 2.5, INK, 0.7);
+    g.fillStyle = RED; g.font = F(24); g.textAlign = 'center'; g.fillText('+2', 72, 66);
+  },
+  tHeal(g) {
+    const heart = gg => { gg.moveTo(50, 70); gg.bezierCurveTo(16, 48, 26, 14, 50, 30); gg.bezierCurveTo(74, 14, 84, 48, 50, 70); };
+    glow(g, 50, 44, 36, 'rgba(255,140,140,0.35)');
+    wash(g, heart, RED, 0.8, 6);
+    g.save(); g.strokeStyle = INK; g.globalAlpha = 0.7; g.lineWidth = 2.5; g.beginPath(); heart(g); g.stroke(); g.restore();
+    dot(g, 40, 36, 4, '#fff', 0.6);
+    for (const [x, y] of [[18, 22], [84, 26], [80, 66]]) { brush(g, [[x, y - 6], [x, y + 6]], 2, '#4a9a6a', 0.8); brush(g, [[x - 6, y], [x + 6, y]], 2, '#4a9a6a', 0.8); }
+  }
+};
+
+// =====================================================
+// 美術:巫師(畫在 100×110 的格子裡)
+// =====================================================
+function makePortrait(side) {
+  const b = makeCanvas(100, 110, 4), g = b.g, ink = side === 'ink';
+  if (ink) wash(g, ell(50, 60, 44, 46), '#999', 0.15, 10); else glow(g, 50, 55, 52, 'rgba(255,200,90,0.4)');
+  // 法杖
+  if (ink) {
+    brush(g, [[83, 106], [81, 60], [79, 32]], 3.6, '#5a3a1e', 0.85);
+    wash(g, gg => { gg.moveTo(79, 32); gg.quadraticCurveTo(70, 18, 77, 3); gg.quadraticCurveTo(87, 18, 79, 32); }, INK, 0.92, 2);
+    dot(g, 74, 8, 1.6, INK, 0.8); dot(g, 70, 14, 1.1, INK, 0.7);
+  } else {
+    brush(g, [[83, 106], [82, 50]], 3.6, '#5a3a1e', 0.85);
+    brush(g, [[82, 50], [82, 43]], 1.4, INK, 0.8);
+    glow(g, 82, 34, 20, 'rgba(255,190,70,0.8)');
+    wash(g, ell(82, 34, 7, 8.5), RED, 0.95, 3);
+    brush(g, [[77, 25], [87, 25]], 2, INK, 0.9); brush(g, [[77, 43], [87, 43]], 2, INK, 0.9);
+  }
+  // 袍子
+  wash(g, poly([[50, 56], [14, 110], [86, 110]]), ink ? '#1b1712' : GOLD, ink ? 0.88 : 0.92, 4);
+  if (ink) brush(g, [[22, 103], [36, 96], [50, 103], [64, 96], [78, 103]], 2.2, '#888', 0.75);
+  else brush(g, [[20, 104], [50, 99], [80, 104]], 3, RED, 0.75);
+  brush(g, [[50, 58], [17, 108]], 2.4, INK, 0.6); brush(g, [[50, 58], [83, 108]], 2.4, INK, 0.6);
+  dot(g, 81, 74, 4.6, '#f6e3c8', 1);
+  // 頭髮
+  if (ink) { brush(g, [[38, 38], [30, 56], [18, 72], [6, 76]], 8, INK, 0.55); brush(g, [[62, 38], [70, 54], [86, 62]], 7, INK, 0.5); }
+  else { brush(g, [[37, 40], [33, 58]], 7, '#6b3d14', 0.75); brush(g, [[63, 40], [67, 58]], 7, '#6b3d14', 0.75); }
+  // 臉
+  wash(g, ell(50, 44, 13, 14), '#f7e6cc', 1, 0);
+  brush(g, circPts(50, 44, 13, 14), 1.8, INK, 0.5);
+  brush(g, [[38, 38], [46, 34], [52, 40], [58, 33], [63, 38]], 5, ink ? INK : '#6b3d14', 0.8);
+  dot(g, 45, 46, 1.9, INK); dot(g, 55, 46, 1.9, INK);
+  dot(g, 45.6, 45.4, 0.6, '#fff', 1); dot(g, 55.6, 45.4, 0.6, '#fff', 1);
+  dot(g, 42, 51, 2.6, '#e88a80', 0.45); dot(g, 58, 51, 2.6, '#e88a80', 0.45);
+  brush(g, [[47, 52], [50, 54], [53, 52]], 1.2, INK, 0.7);
+  // 帽子
+  const hat = ink ? INK : GOLD;
+  wash(g, ell(50, 32, 30, 6), hat, 0.94, 2);
+  wash(g, gg => { gg.moveTo(34, 31); gg.lineTo(66, 31); gg.quadraticCurveTo(62, 14, ink ? 80 : 70, 2); gg.quadraticCurveTo(48, 10, 34, 31); }, hat, 0.94, 2);
+  brush(g, [[21, 32], [50, 36], [79, 32]], 2, INK, 0.6);
+  if (ink) brush(g, [[36, 28], [64, 28]], 3, '#888', 0.85);
+  else {
+    brush(g, [[36, 28], [64, 28]], 3, RED, 0.9);
+    brush(g, [[74, 33], [75, 42]], 1, INK, 0.8);
+    glow(g, 75, 47, 11, 'rgba(255,190,70,0.85)');
+    wash(g, ell(75, 47, 4, 5), RED, 1, 2);
+  }
+  return b;
+}
+
+// =====================================================
+// 美術:卡牌正面、背面、背景
+// =====================================================
+function seal(g, x, y, n) {
+  g.save(); g.translate(x, y); g.rotate(-0.08);
+  g.fillStyle = '#b8291e'; rr(g, -11, -11, 22, 22, 4); g.fill();
+  g.strokeStyle = 'rgba(255,230,220,.6)'; g.lineWidth = 1; rr(g, -8.5, -8.5, 17, 17, 3); g.stroke();
+  g.fillStyle = '#fff4e8'; g.font = F(15); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), 0, 1);
+  g.restore();
+}
+function statCircle(g, x, y, n, color, r = 10) {
+  g.save(); g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 1.2; g.stroke();
+  g.fillStyle = '#fff'; g.font = F(Math.round(r * 1.3)); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), x, y + 1);
+  g.restore();
+}
+function makeCardFace(side, key) {
+  const d = defOf(side, key), cw = 92, ch = 128, b = makeCanvas(cw, ch), g = b.g, tre = !!d.treasure;
+  g.fillStyle = tre ? '#fbf1d8' : '#f7eedb'; rr(g, 2, 2, cw - 4, ch - 4, 7); g.fill();
+  if (!tre) { g.save(); g.globalAlpha = side === 'ink' ? 0.08 : 0.14; g.fillStyle = side === 'ink' ? INK : GOLD; rr(g, 4, 4, cw - 8, ch - 8, 6); g.fill(); g.restore(); }
+  else { glow(g, cw / 2, 48, 46, 'rgba(255,215,120,0.35)'); }
+  const edge = tre ? '#a8741a' : (side === 'ink' ? INK : '#b07a10');
+  brush(g, [[6, 5], [cw - 6, 5], [cw - 5, ch - 6], [6, ch - 5], [6, 5]], 3.2, edge, 0.75);
+  if (tre) for (const [x, y] of [[cw - 12, 12], [12, ch - 12], [cw - 12, ch - 12]]) { g.fillStyle = GOLD; g.font = F(11); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('★', x, y); }
+  g.save(); g.translate(4, 12); g.scale(0.84, 0.84); ART[d.art](g); g.restore();
+  g.textBaseline = 'alphabetic';
+  g.fillStyle = INK; g.font = F(13); g.textAlign = 'center'; g.fillText(d.name, cw / 2, 98);
+  g.font = F(10, false); g.fillStyle = '#4a3a28';
+  const t = d.text, mw = 78;
+  if (g.measureText(t).width <= mw) g.fillText(t, cw / 2, 112);
+  else {
+    const cut = Math.ceil(t.length / 2);
+    const a = t.slice(0, cut).trim(), b2 = t.slice(cut).trim();
+    g.fillText(a, cw / 2, 108); g.fillText(b2, cw / 2, 119);
+  }
+  seal(g, 16, 16, d.cost);
+  if (!tre) { statCircle(g, 14, 78, d.atk, '#2a2a2a'); statCircle(g, 78, 78, d.hp, RED); }
+  if (d.guard) { g.font = F(12); g.textAlign = 'center'; g.fillText('🛡️', 78, 18); }
+  if (d.haste) { g.font = F(12); g.textAlign = 'center'; g.fillText('⚡', 78, 18); }
+  return b;
+}
+function makeBack(side) {
+  const b = makeCanvas(92, 128), g = b.g;
+  g.fillStyle = side === 'ink' ? '#2a2622' : '#7a4a10'; rr(g, 2, 2, 88, 124, 7); g.fill();
+  g.strokeStyle = side === 'ink' ? '#8a8070' : '#f0c060'; g.lineWidth = 2; rr(g, 8, 8, 76, 112, 5); g.stroke();
+  if (side === 'ink') brush(g, circPts(46, 64, 24, 24, 0.4, TAU * 0.95), 7, '#e8dcc4', 0.55);
+  else { glow(g, 46, 64, 34, 'rgba(255,200,80,0.6)'); wash(g, ell(46, 64, 14, 17), RED, 0.95, 4); brush(g, [[38, 46], [54, 46]], 3, INK, 0.9); brush(g, [[38, 82], [54, 82]], 3, INK, 0.9); }
+  return b;
+}
+function makeBG() {
+  const b = makeCanvas(W, H), g = b.g;
+  const wg = g.createLinearGradient(0, 0, W, H); wg.addColorStop(0, '#6b4a30'); wg.addColorStop(1, '#4a3220');
+  g.fillStyle = wg; g.fillRect(0, 0, W, H);
+  const px = 8, py = 8, pw = W - 16, ph = H - 16;
+  const pg = g.createLinearGradient(0, py, 0, py + ph); pg.addColorStop(0, '#f3e8cf'); pg.addColorStop(1, '#e8d8b4');
+  g.save(); g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 12; g.fillStyle = pg; g.fillRect(px, py, pw, ph); g.restore();
+  for (let i = 0; i < 2500; i++) { g.fillStyle = rnd() < .5 ? 'rgba(120,90,50,.06)' : 'rgba(255,255,255,.14)'; g.fillRect(px + rnd() * pw, py + rnd() * ph, 1 + rnd() * 2, 1); }
+  g.strokeStyle = 'rgba(140,110,70,.09)'; g.lineWidth = .6;
+  for (let i = 0; i < 160; i++) { const x = px + rnd() * pw, y = py + rnd() * ph; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + rnd() * 10, y + rnd() * 6 - 3, x + rnd() * 20 - 10, y + rnd() * 8 - 4); g.stroke(); }
+  // 淡淡的遠山
+  const m = makeCanvas(W, H), mg = m.g;
+  for (let k = 0; k < 3; k++) {
+    const pts = []; for (let x = 0; x <= pw; x += 40) pts.push([px + x, 250 + k * 22 - Math.abs(Math.sin(x * 0.011 + k * 1.7)) * 70 - rnd() * 10]);
+    wash(mg, gg => { gg.moveTo(px, 360); for (const q of pts) gg.lineTo(q[0], q[1]); gg.lineTo(px + pw, 360); }, '#222', 0.35, 8);
+  }
+  const fade = mg.createLinearGradient(0, 180, 0, 350); fade.addColorStop(0, 'rgba(0,0,0,1)'); fade.addColorStop(1, 'rgba(0,0,0,0)');
+  mg.globalCompositeOperation = 'destination-in'; mg.fillStyle = fade; mg.fillRect(0, 0, W, H);
+  g.save(); g.globalAlpha = 0.22; g.drawImage(m.c, 0, 0, W, H); g.restore();
+  // 竹子
+  g.save(); g.globalAlpha = 0.16;
+  for (const bx of [768, 752]) { brush(g, [[bx, 340], [bx + 2, 90]], 6, '#2c4a2c', 0.8); for (let y = 120; y < 330; y += 48) brush(g, [[bx - 4, y], [bx + 6, y]], 2, '#2c4a2c', 0.9); }
+  for (const [x, y, dx] of [[752, 120, -30], [768, 170, -34], [756, 240, -28], [770, 110, -22]]) brush(g, [[x, y], [x + dx * .5, y + 6], [x + dx, y + 16]], 6, '#2c4a2c', 0.7);
+  g.restore();
+  const vg = g.createRadialGradient(W / 2, H / 2, H * .35, W / 2, H / 2, H * .85); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(90,60,20,.2)');
+  g.fillStyle = vg; g.fillRect(px, py, pw, ph);
+  return b;
+}
+
+const BG = makeBG();
+const PORTRAIT = { ink: makePortrait('ink'), lantern: makePortrait('lantern') };
+const BACK = { ink: makeBack('ink'), lantern: makeBack('lantern') };
+const FACES = {};
+for (const side of ['ink', 'lantern']) for (const k of CARD_KEYS) FACES[side + k] = makeCardFace(side, k);
+
+// =====================================================
+// 聲音(Web Audio 程式產生:古箏、笛子、鑼)
+// =====================================================
+let AC = null, master = null, musicG = null, sfxG = null, muted = false, nextNote = 0, step = 0, noiseBuf = null;
+const SCALE = [293.66, 329.63, 369.99, 440, 493.88, 587.33, 659.25, 739.99];
+const MEL = [[4, null, 5, 4, 2, null, 1, 2], [4, 5, 7, 5, 4, null, null, null], [2, null, 4, 2, 1, null, 0, 1], [2, 4, 1, null, 0, null, null, null]];
+const BASS = [146.83, 110, 123.47, 110];
+const FLUTE = [440, 493.88, 369.99, 587.33];
+const EIGHTH = 0.32;
+function ensureAudio() {
+  if (AC) { try { if (AC.state === 'suspended' && !paused) AC.resume(); } catch (e) { } return; }
+  try {
+    const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+    AC = new A(); master = AC.createGain(); master.gain.value = muted ? 0 : 0.7; master.connect(AC.destination);
+    musicG = AC.createGain(); musicG.gain.value = 0.45; musicG.connect(master);
+    sfxG = AC.createGain(); sfxG.gain.value = 0.9; sfxG.connect(master);
+    noiseBuf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    nextNote = AC.currentTime + 0.1; setInterval(scheduler, 100);
+  } catch (e) { AC = null; }
+}
+function pluck(f, t, vol, dur, dest) {
+  try {
+    const o = AC.createOscillator(), o2 = AC.createOscillator(), gn = AC.createGain(), g2 = AC.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(f * 1.012, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.08);
+    o2.type = 'sine'; o2.frequency.value = f * 2; g2.gain.value = 0.3;
+    gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(vol, t + 0.006); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(gn); o2.connect(g2); g2.connect(gn); gn.connect(dest || sfxG);
+    o.start(t); o2.start(t); o.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
+  } catch (e) { }
+}
+function flute(f, t, dur, vol) {
+  try {
+    const o = AC.createOscillator(), gn = AC.createGain(), l = AC.createOscillator(), lg = AC.createGain();
+    o.type = 'sine'; o.frequency.value = f; l.frequency.value = 5; lg.gain.value = f * 0.006; l.connect(lg); lg.connect(o.frequency);
+    gn.gain.setValueAtTime(0.0001, t); gn.gain.linearRampToValueAtTime(vol, t + 0.25); gn.gain.setValueAtTime(vol, t + dur - 0.3); gn.gain.linearRampToValueAtTime(0.0001, t + dur);
+    o.connect(gn); gn.connect(musicG); o.start(t); l.start(t); o.stop(t + dur + 0.05); l.stop(t + dur + 0.05);
+  } catch (e) { }
+}
+function noise(t, dur, vol, freq, type) {
+  try {
+    const s = AC.createBufferSource(), f = AC.createBiquadFilter(), gn = AC.createGain();
+    s.buffer = noiseBuf; f.type = type || 'bandpass'; f.frequency.value = freq;
+    gn.gain.setValueAtTime(vol, t); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(gn); gn.connect(sfxG); s.start(t); s.stop(t + dur + 0.05);
+  } catch (e) { }
+}
+function tone(f1, f2, t, dur, vol, type) {
+  try {
+    const o = AC.createOscillator(), gn = AC.createGain(); o.type = type || 'sine';
+    o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    gn.gain.setValueAtTime(vol, t); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(gn); gn.connect(sfxG); o.start(t); o.stop(t + dur + 0.05);
+  } catch (e) { }
+}
+function scheduler() {
+  if (!AC || paused) return;
+  if (nextNote < AC.currentTime - 0.2) nextNote = AC.currentTime + 0.05;
+  while (nextNote < AC.currentTime + 0.35) {
+    const ph = Math.floor(step / 8), i = step % 8, n = MEL[ph][i];
+    if (n !== null) pluck(SCALE[n], nextNote, 0.16, 1.4, musicG);
+    if (i === 0) { pluck(BASS[ph], nextNote, 0.2, 2.2, musicG); flute(FLUTE[ph], nextNote + 0.02, EIGHTH * 7, 0.045); }
+    if (i === 4) pluck(BASS[ph] * 1.5, nextNote, 0.12, 1.5, musicG);
+    nextNote += EIGHTH; step = (step + 1) % 32;
+  }
+}
+function sfx(name) {
+  if (!AC || muted) return;
+  const t = AC.currentTime;
+  try {
+    switch (name) {
+      case 'pick': pluck(880, t, 0.08, 0.3); break;
+      case 'summon': noise(t, 0.25, 0.4, 900); pluck(220, t, 0.25, 1); pluck(440, t + 0.06, 0.18, 0.8); break;
+      case 'attack': noise(t, 0.2, 0.35, 2500, 'highpass'); break;
+      case 'hit': noise(t, 0.25, 0.5, 300, 'lowpass'); tone(140, 55, t, 0.3, 0.45); break;
+      case 'block': pluck(330, t, 0.22, 0.6); tone(900, 700, t, 0.08, 0.25); break;
+      case 'heal': [587.33, 739.99, 880].forEach((f, i) => pluck(f, t + i * 0.09, 0.18, 0.9)); break;
+      case 'draw': pluck(660, t, 0.12, 0.4); pluck(880, t + 0.08, 0.1, 0.4); break;
+      case 'buff': pluck(440, t, 0.18, 0.5); pluck(659.25, t + 0.1, 0.18, 0.7); noise(t, 0.3, 0.2, 1800); break;
+      case 'no': pluck(196, t, 0.2, 0.4); pluck(185, t + 0.12, 0.2, 0.5); break;
+      case 'turn': tone(110, 104, t, 2.5, 0.35); tone(163, 160, t, 2.0, 0.15); tone(247, 244, t, 1.4, 0.08); break;
+      case 'die': [659.25, 493.88, 369.99].forEach((f, i) => pluck(f, t + i * 0.08, 0.14, 0.6)); break;
+      case 'leave': pluck(440, t, 0.1, 0.6); pluck(369.99, t + 0.12, 0.1, 0.7); break;
+      case 'win': SCALE.forEach((f, i) => pluck(f, t + i * 0.09, 0.2, 1.2)); tone(110, 104, t + 0.8, 3, 0.35); break;
+      case 'click': pluck(587.33, t, 0.12, 0.4); break;
+    }
+  } catch (e) { }
+}
+
+// =====================================================
+// 遊戲狀態
+// =====================================================
+let state = 'title';   // title / coin / cover / playing / win
+let paused = false, T = 0, players = [], cur = 0, first = 0, turnNo = 0;
+let attackQ = [], curAnim = null, winDelay = 0, pendingWinner = 0, winner = 0, winT = 0, coinT = 0;
+let particles = [], texts = [], slashes = [], toastMsg = null, shake = 0;
+let hudFlash = [0, 0], hudBounce = [0, 0];
+let drag = null, hoverIdx = -1, pointer = { x: 0, y: 0 }, coverMsg = '', coverSub = '', coverT = 0;
+let wins = [0, 0];
+try { const s = JSON.parse(window.localStorage.getItem('modeng-wins') || 'null'); if (s && s.length === 2) wins = s; } catch (e) { }
+function saveWins() { try { window.localStorage.setItem('modeng-wins', JSON.stringify(wins)); } catch (e) { } }
+
+function buildDeck() { const a = []; for (const [k, n] of SETTINGS.牌組) for (let i = 0; i < n; i++) a.push(k); return shuffle(a); }
+function makePlayer(side) {
+  return { side, name: side === 'ink' ? '墨水巫師' : '燈籠巫師', hp: SETTINGS.巫師血量, maxMana: 0, mana: 0, deck: buildDeck(), hand: [], board: [], discard: [], buff: 0 };
+}
+function newGame() {
+  players = [makePlayer('ink'), makePlayer('lantern')];
+  first = Math.random() < 0.5 ? 0 : 1;
+  attackQ = []; curAnim = null; winDelay = 0; particles = []; texts = []; slashes = []; drag = null; hoverIdx = -1;
+  turnNo = 0; hudFlash = [0, 0]; hudBounce = [0, 0]; shake = 0; toastMsg = null;
+  drawCards(players[first], SETTINGS.起手張數, true);
+  drawCards(players[1 - first], SETTINGS.起手張數 + SETTINGS.後手多拿, true);
+  state = 'coin'; coinT = 0;
+}
+function drawCards(p, n, quiet) {
+  let got = 0;
+  for (let k = 0; k < n; k++) {
+    if (p.hand.length >= SETTINGS.手牌上限) { if (!quiet) toast('手牌滿了,抽不到了!'); break; }
+    if (p.deck.length === 0) {
+      if (p.discard.length === 0) break;
+      p.deck = shuffle(p.discard); p.discard = [];
+      if (!quiet) toast('牌用完了,洗回去!🔄');
+    }
+    p.hand.push({ key: p.deck.pop(), uid: ++UID, rx: W - 70, ry: H - 60 });
+    got++;
+  }
+  return got;
+}
+function finalizeRemovals() {
+  for (const p of players) for (let i = p.board.length - 1; i >= 0; i--) {
+    const c = p.board[i]; if (c.dying > 0 || c.leaving > 0) { p.board.splice(i, 1); p.discard.push(c.key); }
+  }
+}
+function startTurn(pi, isFirst) {
+  cur = pi; turnNo++;
+  const p = players[pi], o = players[1 - pi];
+  p.maxMana = Math.min(SETTINGS.魔力上限, p.maxMana + 1); p.mana = p.maxMana;
+  for (const c of p.board) { c.sleeping = false; c.attacked = false; }
+  for (const c of o.board) c.blocked = false;   // 對手的擋將這回合又可以擋一次
+  drawCards(p, SETTINGS.每回合抽, true);
+  coverMsg = isFirst ? p.name + ' 先出手!' : '換 ' + p.name + ' 囉!';
+  coverSub = o.name + ' 請轉過頭去 🙈';
+  state = 'cover'; coverT = 0; drag = null;
+  sfx('turn');
+}
+const busy = () => !!curAnim || attackQ.length > 0 || winDelay > 0;
+function endTurn() {
+  if (state !== 'playing' || busy() || paused) return;
+  finalizeRemovals();
+  startTurn(1 - cur, false);
+}
+function readyCreatures(p) { return p.board.filter(c => !c.sleeping && !c.attacked && !(c.dying > 0) && !(c.leaving > 0)); }
+function isReady(c) { return !c.sleeping && !c.attacked && !(c.dying > 0) && !(c.leaving > 0); }
+
+function tryPlay(idx) {
+  const p = players[cur], card = p.hand[idx]; if (!card) return false;
+  const d = defOf(p.side, card.key);
+  if (d.cost > p.mana) { toast('魔力不夠!需要 ' + d.cost + ' 💧'); sfx('no'); return false; }
+  if (!d.treasure && p.board.filter(c => !(c.dying > 0) && !(c.leaving > 0)).length >= SETTINGS.桌上上限) { toast('桌上滿了!最多 ' + SETTINGS.桌上上限 + ' 隻'); sfx('no'); return false; }
+  if (card.key === 'heal' && p.hp >= SETTINGS.巫師血量) { toast('血已經滿了,先留著吧!'); sfx('no'); return false; }
+  p.mana -= d.cost; p.hand.splice(idx, 1);
+  if (d.treasure) {
+    p.discard.push(card.key);
+    inkBurst(400, 280, 'treasure', 22);
+    if (card.key === 'draw') { const n = drawCards(p, SETTINGS.抽牌量, false); floatText(400, 250, '抽了 ' + n + ' 張!', INK, 22); sfx('draw'); }
+    if (card.key === 'buff') { p.buff += SETTINGS.加攻量; floatText(400, 250, '下一次攻擊 +' + SETTINGS.加攻量 + '!💪', RED, 22); sfx('buff'); }
+    if (card.key === 'heal') { const before = p.hp; p.hp = Math.min(SETTINGS.巫師血量, p.hp + SETTINGS.補血量); floatText(62, 380, '+' + (p.hp - before) + ' ❤', '#2e8b57', 24); hudBounce[cur] = 0.5; for (let i = 0; i < 16; i++) particles.push({ x: 62 + (Math.random() - .5) * 60, y: 440, vx: 0, vy: -40 - Math.random() * 60, r: 2 + Math.random() * 2, life: 1, max: 1, color: '#5cc98a', g: 0, glow: true }); sfx('heal'); }
+  } else {
+    const c = { key: card.key, def: d, uid: ++UID, hp: d.hp, atk: d.atk, attacks: 0, sleeping: !d.haste, attacked: false, blocked: false, spawn: 0, hitT: 0, dx: 0, dy: 0, dying: 0, leaving: 0 };
+    p.board.push(c);
+    const pos = tokenPos(cur, c);
+    inkBurst(pos.x, pos.y, p.side, 26);
+    floatText(pos.x, pos.y - 62, d.name + '!', p.side === 'ink' ? INK : '#9a6a00', 18);
+    sfx('summon');
+  }
+  return true;
+}
+function attackAll() {
+  if (state !== 'playing' || busy() || paused) return;
+  const r = readyCreatures(players[cur]);
+  if (!r.length) { toast('現在沒有可以攻擊的生物喔'); sfx('no'); return; }
+  for (const c of r) { c.attacked = true; attackQ.push(c); }
+}
+function attackOne(c) {
+  if (state !== 'playing' || busy() || paused || !isReady(c)) return;
+  c.attacked = true; attackQ.push(c);
+}
+function startAttack(c) {
+  const p = players[cur], o = players[1 - cur];
+  if (!p.board.includes(c) || c.leaving > 0) return;
+  const guard = o.board.find(x => x.def.guard && !x.blocked && !(x.dying > 0) && !(x.leaving > 0));
+  if (guard) guard.blocked = true;
+  const from = tokenPos(cur, c), to = guard ? tokenPos(1 - cur, guard) : { x: 46, y: 46 };
+  curAnim = { c, guard, t: 0, done: false, from, to };
+  const mx = (from.x + to.x) / 2 + (to.y - from.y) * 0.18, my = (from.y + to.y) / 2 - (to.x - from.x) * 0.18;
+  slashes.push({ pts: [[from.x, from.y], [mx, my], [to.x, to.y]], t: 0, color: p.side === 'ink' ? INK : GOLD });
+  sfx('attack');
+}
+function stepAttack(dt) {
+  const a = curAnim; a.t += dt;
+  const k = a.t < 0.5 ? Math.sin(Math.PI * a.t / 0.5) : 0;
+  a.c.dx = (a.to.x - a.from.x) * 0.3 * k; a.c.dy = (a.to.y - a.from.y) * 0.3 * k;
+  if (!a.done && a.t >= 0.22) { a.done = true; applyHit(a); }
+  if (a.t >= 0.6) {
+    a.c.dx = a.c.dy = 0; a.c.attacks++;
+    if (a.c.attacks >= SETTINGS.攻擊幾次會累) { a.c.leaving = 0.0001; floatText(a.from.x, a.from.y - 60, '累了 💤', '#555', 16); sfx('leave'); }
+    curAnim = null;
+  }
+}
+function applyHit(a) {
+  const p = players[cur], o = players[1 - cur];
+  let dmg = a.c.atk;
+  if (p.buff > 0) { dmg += p.buff; floatText(a.from.x, a.from.y - 70, '墨勁 +' + p.buff + '!', RED, 18); p.buff = 0; }
+  inkBurst(a.to.x, a.to.y, p.side, 20);
+  if (a.guard && o.board.includes(a.guard)) {
+    const gd = a.guard; gd.hp -= dmg; gd.hitT = 0.4;
+    floatText(a.to.x, a.to.y - 30, '-' + dmg, RED, 26);
+    floatText(a.to.x, a.to.y + 62, '擋住了!🛡️', INK, 15);
+    sfx('block');
+    if (gd.hp <= 0) { gd.hp = 0; gd.dying = 0.0001; inkFlower(a.to.x, a.to.y, o.side); sfx('die'); }
+  } else {
+    o.hp = Math.max(0, o.hp - dmg); hudFlash[1 - cur] = 0.5; hudBounce[1 - cur] = 0.5; shake = 8;
+    floatText(a.to.x + 50, a.to.y + 10, '-' + dmg, RED, 32);
+    sfx('hit');
+    if (o.hp <= 0 && winDelay <= 0) {
+      for (const c of attackQ) c.attacked = true;
+      attackQ = []; pendingWinner = cur; winDelay = 1.2;
+    }
+  }
+}
+function endGame(w) {
+  state = 'win'; winner = w; winT = 0; wins[w]++; saveWins(); sfx('win'); drag = null;
+}
+
+// =====================================================
+// 特效
+// =====================================================
+function inkBurst(x, y, side, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * TAU, sp = 60 + Math.random() * 180;
+    const color = side === 'ink' ? INK : side === 'treasure' ? (Math.random() < .5 ? GOLD : RED) : (Math.random() < .5 ? GOLD : ORANGE);
+    particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, r: 1.5 + Math.random() * 4, life: .6 + Math.random() * .4, max: 1, color, g: 300, glow: side !== 'ink' });
+  }
+}
+function inkFlower(x, y, side) {
+  const color = side === 'ink' ? INK : RED;
+  for (let i = 0; i < 10; i++) { const a = i / 10 * TAU; particles.push({ x, y, vx: Math.cos(a) * 50, vy: Math.sin(a) * 50, r: 6, life: 1, max: 1, color, g: 0, petal: true, a }); }
+}
+function floatText(x, y, text, color, size) { texts.push({ x, y, text, color, size: size || 20, t: 0, life: 1.1 }); }
+function toast(m) { toastMsg = { m, t: 0 }; }
+
+// =====================================================
+// 版面位置
+// =====================================================
+const BTN_ATK = { x: 662, y: 226, w: 124, h: 44 }, BTN_END = { x: 662, y: 280, w: 124, h: 44 };
+const HAND_Y = 388, DROP_Y = 372;
+function boardPos(n, i, mine) { return { x: 400 + (i - (n - 1) / 2) * 92, y: mine ? 282 : 146 }; }
+function tokenPos(pi, c) { const b = players[pi].board; return boardPos(b.length, b.indexOf(c), pi === cur); }
+function handLayout(n) {
+  const sp = n > 1 ? Math.min(100, (640 - 92) / (n - 1)) : 0, total = sp * (n - 1);
+  return i => ({ x: 460 - total / 2 + i * sp - 46, y: HAND_Y });
+}
+const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+
+// =====================================================
+// 更新
+// =====================================================
+function update(dt) {
+  T += dt; coverT += dt;
+  if (players.length) {
+    const me = players[cur], L = handLayout(me.hand.length);
+    me.hand.forEach((cd, i) => {
+      if (drag && drag.card === cd) return;
+      const p = L(i); const ty = p.y - (hoverIdx === i && !drag && state === 'playing' ? 16 : 0);
+      cd.rx = lerp(cd.rx, p.x, Math.min(1, dt * 14)); cd.ry = lerp(cd.ry, ty, Math.min(1, dt * 14));
+    });
+    for (const p of players) for (const c of p.board) {
+      c.spawn = Math.min(1, c.spawn + dt * 3); if (c.hitT > 0) c.hitT = Math.max(0, c.hitT - dt);
+      if (c.dying > 0) c.dying += dt; if (c.leaving > 0) c.leaving += dt;
+    }
+    if (!curAnim) for (const p of players) for (let i = p.board.length - 1; i >= 0; i--) {
+      const c = p.board[i]; if (c.dying >= 0.6 || c.leaving >= 0.7) { p.board.splice(i, 1); p.discard.push(c.key); }
+    }
+  }
+  if (state === 'playing') {
+    if (!curAnim && attackQ.length) startAttack(attackQ.shift());
+    if (curAnim) stepAttack(dt);
+    if (winDelay > 0) { winDelay -= dt; if (winDelay <= 0) { winDelay = 0; endGame(pendingWinner); } }
+  }
+  if (state === 'coin') { coinT += dt; if (coinT >= 1.8) startTurn(first, true); }
+  if (state === 'win') {
+    winT += dt;
+    if (Math.random() < dt * 8) { const side = players[winner].side; inkFlower(100 + Math.random() * 600, 80 + Math.random() * 300, side); if (side !== 'ink') inkBurst(100 + Math.random() * 600, 100 + Math.random() * 250, 'lantern', 10); }
+  }
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const q = particles[i]; q.life -= dt;
+    if (q.petal) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.94; q.vy *= 0.94; q.r += dt * 14; }
+    else { q.x += q.vx * dt; q.y += q.vy * dt; q.vy += q.g * dt; q.vx *= 0.98; }
+    if (q.life <= 0) particles.splice(i, 1);
+  }
+  for (let i = texts.length - 1; i >= 0; i--) { texts[i].t += dt; if (texts[i].t >= texts[i].life) texts.splice(i, 1); }
+  for (let i = slashes.length - 1; i >= 0; i--) { slashes[i].t += dt; if (slashes[i].t > 0.55) slashes.splice(i, 1); }
+  for (let k = 0; k < 2; k++) { hudFlash[k] = Math.max(0, hudFlash[k] - dt); hudBounce[k] = Math.max(0, hudBounce[k] - dt); }
+  shake = Math.max(0, shake - dt * 30);
+  if (toastMsg) { toastMsg.t += dt; if (toastMsg.t > 1.8) toastMsg = null; }
+}
+
+// =====================================================
+// 畫面
+// =====================================================
+function txt(s, x, y, size, color, align = 'center', bold = true) { ctx.font = F(size, bold); ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillText(s, x, y); }
+function drawPortrait(side, cx, cy, r, flashT, active) {
+  ctx.save();
+  if (flashT > 0) ctx.translate(Math.sin(T * 60) * 4 * flashT * 2, 0);
+  if (active) { ctx.save(); ctx.shadowColor = side === 'ink' ? '#444' : '#ffb830'; ctx.shadowBlur = 18 + Math.sin(T * 4) * 6; ctx.fillStyle = side === 'ink' ? '#2a2622' : '#f0b030'; ctx.beginPath(); ctx.arc(cx, cy, r + 3, 0, TAU); ctx.fill(); ctx.restore(); }
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.clip();
+  ctx.fillStyle = side === 'ink' ? '#e9e0cc' : '#fbecc8'; ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  const k = r / 34; ctx.drawImage(PORTRAIT[side].c, cx - 50 * k, cy - 40 * k + Math.sin(T * 2 + (side === 'ink' ? 0 : 1)) * 1.5, 100 * k, 110 * k);
+  if (flashT > 0) { ctx.fillStyle = 'rgba(200,40,30,' + (flashT * 1.2) + ')'; ctx.fillRect(cx - r, cy - r, r * 2, r * 2); }
+  ctx.restore();
+  ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.stroke();
+  ctx.restore();
+}
+function drawHpBar(p, pi, x, y, w) {
+  const b = hudBounce[pi], s = 1 + Math.sin(b * 12) * b * 0.3;
+  ctx.fillStyle = 'rgba(60,40,20,.25)'; rr(ctx, x, y, w, 12, 6); ctx.fill();
+  ctx.fillStyle = RED; rr(ctx, x, y, Math.max(0, w * p.hp / SETTINGS.巫師血量), 12, 6); ctx.fill();
+  ctx.save(); ctx.translate(x + w / 2, y + 6); ctx.scale(s, s);
+  ctx.font = F(12); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,245,230,.9)';
+  ctx.strokeText('❤ ' + p.hp + ' / ' + SETTINGS.巫師血量, 0, 1); ctx.fillStyle = INK; ctx.fillText('❤ ' + p.hp + ' / ' + SETTINGS.巫師血量, 0, 1);
+  ctx.restore();
+}
+function drawMana(p, x, y) {
+  for (let i = 0; i < SETTINGS.魔力上限; i++) {
+    const cx = x + i * 10;
+    if (i < p.mana) { ctx.fillStyle = '#2a7ab8'; ctx.beginPath(); ctx.moveTo(cx, y - 6); ctx.quadraticCurveTo(cx + 5, y, cx, y + 4); ctx.quadraticCurveTo(cx - 5, y, cx, y - 6); ctx.fill(); }
+    else if (i < p.maxMana) { ctx.strokeStyle = '#2a7ab8'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(cx, y - 6); ctx.quadraticCurveTo(cx + 5, y, cx, y + 4); ctx.quadraticCurveTo(cx - 5, y, cx, y - 6); ctx.stroke(); }
+    else { ctx.fillStyle = 'rgba(60,40,20,.15)'; ctx.beginPath(); ctx.arc(cx, y, 2, 0, TAU); ctx.fill(); }
+  }
+}
+function drawToken(c, cx, cy, mine, side) {
+  let a = 1;
+  if (c.dying > 0) a = Math.max(0, 1 - c.dying / 0.6);
+  if (c.leaving > 0) a = Math.max(0, 1 - c.leaving / 0.7);
+  if (a <= 0) return;
+  const s0 = clamp(c.spawn, 0, 1), s = s0 < 1 ? 1 + 2.2 * Math.pow(s0 - 1, 3) + 1.2 * Math.pow(s0 - 1, 2) : 1;
+  const ready = mine && state === 'playing' && isReady(c) && !busy();
+  ctx.save(); ctx.globalAlpha = a;
+  ctx.translate(cx + c.dx, cy + c.dy - (c.leaving > 0 ? c.leaving * 40 : 0) + Math.sin(T * 2 + c.uid) * 1.5);
+  ctx.scale(s, s);
+  if (c.hitT > 0) ctx.translate(Math.sin(T * 70) * 3, 0);
+  if (ready) { ctx.save(); ctx.shadowColor = '#ffcf4a'; ctx.shadowBlur = 14 + Math.sin(T * 5) * 6; ctx.fillStyle = 'rgba(255,205,80,.95)'; rr(ctx, -39, -53, 78, 106, 10); ctx.fill(); ctx.restore(); }
+  ctx.drawImage(FACES[side + c.key].c, -36, -50, 72, 100);
+  if (c.hitT > 0) { ctx.save(); ctx.globalAlpha = a * c.hitT * 1.4; ctx.fillStyle = RED; rr(ctx, -36, -50, 72, 100, 7); ctx.fill(); ctx.restore(); }
+  statCircle(ctx, 25, 11, c.hp, c.hp < c.def.hp ? '#e0442f' : RED, 9);
+  // 累的程度(三個小點)
+  for (let i = 0; i < SETTINGS.攻擊幾次會累; i++) {
+    ctx.beginPath(); ctx.arc(-8 + i * 9, 44, 3, 0, TAU);
+    if (i < c.attacks) { ctx.fillStyle = INK; ctx.fill(); } else { ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.stroke(); }
+  }
+  if (c.def.guard) { ctx.globalAlpha = a * (c.blocked ? 0.3 : 1); txt('🛡️', -42, -30, 16, INK); ctx.globalAlpha = a; }
+  if (c.sleeping && mine) txt('Zz', 30 + Math.sin(T * 3) * 2, -52 - (T * 10 % 8), 14, '#555');
+  ctx.restore();
+}
+function drawButton(r, label, enabled, hot) {
+  ctx.save();
+  if (enabled && hot) { ctx.shadowColor = '#ffb830'; ctx.shadowBlur = 12 + Math.sin(T * 5) * 6; }
+  ctx.fillStyle = enabled ? (hot ? '#b8291e' : '#f7eedb') : '#d8ccb4'; rr(ctx, r.x, r.y, r.w, r.h, 10); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = INK; ctx.lineWidth = 2; rr(ctx, r.x, r.y, r.w, r.h, 10); ctx.stroke();
+  txt(label, r.x + r.w / 2, r.y + r.h / 2 + 1, 18, enabled ? (hot ? '#fff4e8' : INK) : '#8a7e6a');
+}
+function drawOppHUD(o, oi) {
+  drawPortrait(o.side, 46, 46, 34, hudFlash[oi], false);
+  txt(o.name, 90, 22, 17, INK, 'left');
+  drawHpBar(o, oi, 90, 34, 150);
+  drawMana(o, 95, 62);
+  if (o.buff > 0) txt('💪+' + o.buff, 210, 62, 13, RED, 'left');
+  const n = o.hand.length;
+  for (let i = 0; i < n; i++) ctx.drawImage(BACK[o.side].c, 300 + i * 22, 14, 32, 45);
+  txt('手牌 ' + n, 300 + Math.max(n, 1) * 22 + 22, 36, 13, '#5a4a38', 'left');
+  txt('牌堆 ' + o.deck.length + ' · 棄牌 ' + o.discard.length, 650, 30, 13, '#5a4a38');
+}
+function drawMyHUD(p, pi) {
+  drawPortrait(p.side, 62, 424, 38, hudFlash[pi], true);
+  txt(p.name, 62, 474, 16, INK);
+  drawHpBar(p, pi, 12, 486, 100);
+  drawMana(p, 17, 512);
+  txt('💧 魔力 ' + p.mana + ' / ' + p.maxMana, 62, 532, 13, '#1f5f90');
+  txt('牌堆 ' + p.deck.length + ' · 棄牌 ' + p.discard.length, 62, 552, 11, '#5a4a38');
+  if (p.buff > 0) { txt('💪 下一次攻擊 +' + p.buff, 62, 376, 13, RED); }
+}
+function drawTable() {
+  const me = players[cur], o = players[1 - cur];
+  // 自己這半邊淡淡的顏色
+  ctx.save(); ctx.globalAlpha = 0.08; ctx.fillStyle = me.side === 'ink' ? '#333' : GOLD; ctx.fillRect(8, 216, 784, 356); ctx.restore();
+  drawOppHUD(o, 1 - cur);
+  o.board.forEach((c, i) => { const p = boardPos(o.board.length, i, false); drawToken(c, p.x, p.y, false, o.side); });
+  // 中線
+  brush(ctx, [[40, 214], [300, 211], [500, 216], [640, 212]], 2.5, INK, 0.25);
+  txt('— ' + me.name + '的回合 · 第 ' + Math.ceil(turnNo / 2) + ' 輪 —', 340, 214, 14, '#4a3a28');
+  // 放牌區提示
+  if (drag) {
+    const d = defOf(me.side, drag.card.key), ok = d.cost <= me.mana, over = pointer.y < DROP_Y;
+    ctx.save(); ctx.setLineDash([8, 6]); ctx.lineWidth = 2.5; ctx.strokeStyle = !ok ? RED : over ? '#2e8b57' : '#8a7a5a';
+    rr(ctx, 160, 228, 480, 110, 12); ctx.stroke(); ctx.restore();
+    txt(!ok ? '魔力不夠 💧' : d.treasure ? '放開施法!✨' : '放這裡召喚!', 400, 282, 18, !ok ? RED : '#2e8b57');
+  }
+  me.board.forEach((c, i) => { const p = boardPos(me.board.length, i, true); drawToken(c, p.x, p.y, true, me.side); });
+  const canAtk = state === 'playing' && !busy() && readyCreatures(me).length > 0;
+  drawButton(BTN_ATK, '⚔️ 攻擊!', canAtk, canAtk);
+  drawButton(BTN_END, '結束回合 ➜', state === 'playing' && !busy(), false);
+  drawMyHUD(me, cur);
+  // 手牌
+  me.hand.forEach((cd, i) => {
+    if (drag && drag.card === cd) return;
+    const d = defOf(me.side, cd.key), afford = d.cost <= me.mana;
+    ctx.save();
+    if (afford && state === 'playing') { ctx.shadowColor = 'rgba(255,190,60,.9)'; ctx.shadowBlur = 10; }
+    else ctx.globalAlpha = 0.6;
+    ctx.drawImage(FACES[me.side + cd.key].c, cd.rx, cd.ry, 92, 128);
+    ctx.restore();
+  });
+  // 拖著的牌
+  if (drag) {
+    const cd = drag.card;
+    ctx.save(); ctx.translate(cd.rx + 46, cd.ry + 64); ctx.rotate(Math.sin(T * 6) * 0.04 + (pointer.x - drag.lastX) * 0.004); ctx.scale(1.08, 1.08);
+    ctx.shadowColor = 'rgba(0,0,0,.4)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 8;
+    ctx.drawImage(FACES[me.side + cd.key].c, -46, -64, 92, 128); ctx.restore();
+  }
+}
+function drawEffects() {
+  for (const s of slashes) {
+    const prog = Math.min(1, s.t / 0.18), fade = s.t > 0.25 ? Math.max(0, 1 - (s.t - 0.25) / 0.3) : 1;
+    ctx.save(); ctx.globalAlpha = fade; brush(ctx, s.pts, 7, s.color, 0.55, prog); ctx.restore();
+  }
+  for (const q of particles) {
+    const a = clamp(q.life / q.max, 0, 1);
+    ctx.save(); ctx.globalAlpha = a * (q.petal ? 0.55 : 0.85);
+    if (q.glow) { ctx.shadowColor = q.color; ctx.shadowBlur = 8; }
+    ctx.fillStyle = q.color; ctx.beginPath();
+    if (q.petal) ctx.ellipse(q.x, q.y, q.r, q.r * 0.55, q.a, 0, TAU); else ctx.arc(q.x, q.y, q.r, 0, TAU);
+    ctx.fill(); ctx.restore();
+  }
+  for (const t of texts) {
+    const k = t.t / t.life, pop = t.t < 0.15 ? 0.6 + t.t / 0.15 * 0.6 : 1.2 - Math.min(0.2, (t.t - 0.15));
+    ctx.save(); ctx.globalAlpha = 1 - Math.max(0, (k - 0.6) / 0.4); ctx.translate(t.x, t.y - k * 30); ctx.scale(pop, pop);
+    ctx.font = F(t.size); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(250,242,225,.95)';
+    ctx.strokeText(t.text, 0, 0); ctx.fillStyle = t.color; ctx.fillText(t.text, 0, 0); ctx.restore();
+  }
+}
+function drawTitle() {
+  for (let i = 0; i < 6; i++) glow(ctx, 120 + i * 120 + Math.sin(T + i) * 20, 470 + Math.sin(T * 0.7 + i * 2) * 30, 30, 'rgba(255,190,70,0.25)');
+  ctx.drawImage(PORTRAIT.ink.c, 150 - 85, 300 - 90 + Math.sin(T * 1.6) * 6, 170, 187);
+  ctx.save(); ctx.translate(650, 0); ctx.scale(-1, 1); ctx.drawImage(PORTRAIT.lantern.c, -85, 300 - 90 + Math.sin(T * 1.6 + 1.5) * 6, 170, 187); ctx.restore();
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.3)'; ctx.shadowBlur = 8; txt('墨燈巫師大戰', 400, 104, 62, INK); ctx.restore();
+  seal(ctx, 640, 80, '戰');
+  brush(ctx, [[200, 146], [400, 140], [600, 148]], 4, INK, 0.35);
+  ctx.save(); ctx.fillStyle = 'rgba(255,250,238,.75)'; rr(ctx, 248, 176, 304, 200, 12); ctx.fill(); ctx.strokeStyle = 'rgba(60,40,20,.4)'; ctx.lineWidth = 1.5; rr(ctx, 248, 176, 304, 200, 12); ctx.stroke(); ctx.restore();
+  txt('怎麼玩', 400, 196, 18, RED);
+  const lines = ['🖱️ 拖卡牌到桌上召喚生物', '💧 召喚要花魔力,每回合多 1 點', '⚔️ 按「攻擊!」打對手的巫師', '🛡️ 蛇和燈籠獅每回合擋一次', '💤 攻擊 3 次會累,離開桌子', '❤️ 先把對手 20 滴血打光就贏!'];
+  lines.forEach((l, i) => txt(l, 268, 226 + i * 25, 15, INK, 'left', false));
+  if (Math.floor(T * 2) % 2 === 0) txt('👆 點一下開始', 400, 420, 26, RED);
+  txt('跟朋友一起,用同一台電腦輪流玩', 400, 456, 16, '#5a4a38', 'center', false);
+  txt('戰績  墨水 ' + wins[0] + ' : ' + wins[1] + ' 燈籠', 400, 540, 16, INK);
+}
+function drawCoin() {
+  txt('誰先出手呢?', 400, 160, 34, INK);
+  const spin = Math.max(0.15, 1 - coinT / 1.8), ang = coinT * 22 * spin + (first === 1 ? Math.PI : 0);
+  const sx = Math.cos(ang), face = coinT >= 1.5 ? first : (sx >= 0 ? 0 : 1);
+  ctx.save(); ctx.translate(400, 300); ctx.scale(coinT >= 1.5 ? 1 : Math.max(0.08, Math.abs(sx)), 1);
+  ctx.fillStyle = face === 0 ? '#2a2622' : GOLD; ctx.beginPath(); ctx.arc(0, 0, 70, 0, TAU); ctx.fill();
+  ctx.strokeStyle = face === 0 ? '#c8bca4' : '#7a4a10'; ctx.lineWidth = 4; ctx.stroke();
+  txt(face === 0 ? '墨' : '燈', 0, 4, 64, face === 0 ? '#f3ead8' : '#7a2010');
+  ctx.restore();
+  if (coinT >= 1.5) txt((first === 0 ? '墨水巫師' : '燈籠巫師') + ' 先!', 400, 430, 28, RED);
+}
+function drawCover() {
+  ctx.drawImage(BG.c, 0, 0, W, H);
+  const x = 170, y = 70, w = 460, h = 420;
+  ctx.fillStyle = '#5a3a1e'; rr(ctx, x - 14, y - 14, w + 28, 22, 10); ctx.fill(); rr(ctx, x - 14, y + h - 8, w + 28, 22, 10); ctx.fill();
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 14; ctx.fillStyle = PAPER; ctx.fillRect(x, y, w, h); ctx.restore();
+  brush(ctx, [[x + 10, y + 16], [x + w - 10, y + 16]], 2, INK, 0.3); brush(ctx, [[x + 10, y + h - 16], [x + w - 10, y + h - 16]], 2, INK, 0.3);
+  const side = players[cur].side;
+  drawPortrait(side, 400, 180, 74, 0, true);
+  txt(coverMsg, 400, 300, 38, INK);
+  txt(coverSub, 400, 348, 20, '#5a4a38', 'center', false);
+  if (coverT > 0.4 && Math.floor(T * 2) % 2 === 0) txt('👆 準備好了就點一下', 400, 420, 22, RED);
+}
+function drawWin() {
+  ctx.save(); ctx.fillStyle = 'rgba(246,236,212,.88)'; ctx.fillRect(0, 0, W, H); ctx.restore();
+  drawEffects();
+  const p = players[winner];
+  drawPortrait(p.side, 400, 190 + Math.sin(T * 3) * 6, 90, 0, true);
+  const s = Math.min(1, winT * 3);
+  ctx.save(); ctx.translate(400, 330); ctx.scale(s, s); txt('🎉 ' + p.name + ' 獲勝!', 0, 0, 44, p.side === 'ink' ? INK : '#9a5a00'); ctx.restore();
+  txt('對手也很厲害!再來一場吧!', 400, 380, 19, '#5a4a38', 'center', false);
+  txt('戰績  墨水 ' + wins[0] + ' : ' + wins[1] + ' 燈籠', 400, 420, 20, INK);
+  if (winT > 1 && Math.floor(T * 2) % 2 === 0) txt('👆 點一下再玩一次', 400, 480, 24, RED);
+}
+function render() {
+  ctx.save();
+  if (shake > 0) ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
+  ctx.drawImage(BG.c, 0, 0, W, H);
+  if (state === 'title') drawTitle();
+  else if (state === 'coin') drawCoin();
+  else if (state === 'playing') drawTable();
+  if (state === 'title' || state === 'coin' || state === 'playing') drawEffects();
+  ctx.restore();
+  if (state === 'cover') drawCover();
+  if (state === 'win') drawWin();
+  if (state === 'playing') txt('👆 拖卡牌到桌上召喚 · 點發光的生物單獨攻擊 · 空白鍵=全部攻擊 · Enter=結束回合', 455, 568, 12, '#5a4a38', 'center', false);
+  if (toastMsg && state === 'playing') {
+    const a = toastMsg.t > 1.4 ? 1 - (toastMsg.t - 1.4) / 0.4 : 1;
+    ctx.save(); ctx.globalAlpha = a; ctx.font = F(18); const tw = ctx.measureText(toastMsg.m).width + 40;
+    ctx.fillStyle = 'rgba(30,24,18,.88)'; rr(ctx, 400 - tw / 2, 340, tw, 36, 18); ctx.fill(); txt(toastMsg.m, 400, 359, 18, '#fff4e0'); ctx.restore();
+  }
+  if (paused) {
+    ctx.fillStyle = 'rgba(20,16,12,.6)'; ctx.fillRect(0, 0, W, H);
+    txt('⏸ 暫停中', 400, 270, 44, '#fff4e0'); txt('按 P 或點一下畫面繼續', 400, 320, 20, '#f0e0c0', 'center', false);
+  }
+}
+
+// =====================================================
+// 操作(滑鼠/觸控/鍵盤)
+// =====================================================
+let 用過鍵盤 = false;
+function 取得焦點() { try { window.focus(); cv.focus(); } catch (e) { } }
+function toGame(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+function handIndexAt(p) {
+  if (!players.length) return -1;
+  const hand = players[cur].hand;
+  for (let i = hand.length - 1; i >= 0; i--) { const c = hand[i]; if (p.x >= c.rx && p.x <= c.rx + 92 && p.y >= c.ry && p.y <= c.ry + 128) return i; }
+  return -1;
+}
+function tokenAt(p) {
+  const b = players[cur].board;
+  for (let i = 0; i < b.length; i++) { const q = boardPos(b.length, i, true); if (Math.abs(p.x - q.x) <= 38 && Math.abs(p.y - q.y) <= 52) return b[i]; }
+  return null;
+}
+function advance() {   // 點畫面或按空白/Enter 讓非遊戲畫面往下走
+  if (state === 'title') { sfx('click'); newGame(); return true; }
+  if (state === 'cover') { if (coverT > 0.3) { sfx('click'); state = 'playing'; } return true; }
+  if (state === 'win') { if (winT > 1) { sfx('click'); newGame(); } return true; }
+  if (state === 'coin') return true;
+  return false;
+}
+function togglePause() {
+  paused = !paused; drag = null;
+  try { if (AC) { if (paused) AC.suspend(); else AC.resume(); } } catch (e) { }
+  btnPause.textContent = paused ? '▶ 繼續 (P)' : '⏸ 暫停 (P)';
+}
+function toggleMute() {
+  muted = !muted;
+  try { if (master) master.gain.value = muted ? 0 : 0.7; } catch (e) { }
+  btnMute.textContent = muted ? '🔇 靜音 (M)' : '🔊 聲音 (M)';
+}
+cv.addEventListener('pointerdown', e => {
+  取得焦點(); ensureAudio();
+  const p = toGame(e); pointer = p;
+  if (paused) { togglePause(); return; }
+  if (advance()) return;
+  if (state !== 'playing' || busy()) return;
+  if (inRect(p, BTN_ATK)) { attackAll(); return; }
+  if (inRect(p, BTN_END)) { sfx('click'); endTurn(); return; }
+  const hi = handIndexAt(p);
+  if (hi >= 0) {
+    const cd = players[cur].hand[hi];
+    drag = { card: cd, ox: p.x - cd.rx, oy: p.y - cd.ry, lastX: p.x };
+    sfx('pick');
+    try { cv.setPointerCapture(e.pointerId); } catch (er) { }
+    return;
+  }
+  const t = tokenAt(p);
+  if (t) { if (isReady(t)) attackOne(t); else if (t.sleeping) toast('牠剛來,下一回合才能攻擊 😴'); else toast('牠這回合已經攻擊過了'); }
+});
+cv.addEventListener('pointermove', e => {
+  const p = toGame(e); if (drag) drag.lastX = lerp(drag.lastX, pointer.x, 0.3); pointer = p;
+  if (drag) { drag.card.rx = p.x - drag.ox; drag.card.ry = p.y - drag.oy; }
+  else if (state === 'playing') hoverIdx = handIndexAt(p);
+});
+function endDrag(e, cancel) {
+  if (!drag) return;
+  const cd = drag.card, p = e ? toGame(e) : pointer; drag = null;
+  if (!cancel && p.y < DROP_Y && state === 'playing') { const idx = players[cur].hand.indexOf(cd); if (idx >= 0) tryPlay(idx); }
+}
+cv.addEventListener('pointerup', e => endDrag(e, false));
+cv.addEventListener('pointercancel', e => endDrag(e, true));
+cv.addEventListener('pointerleave', () => { hoverIdx = -1; });
+window.addEventListener('pointerdown', 取得焦點);
+
+// 用 e.code(實體按鍵位置)判斷,才不會被中文輸入法/Caps Lock/Shift 影響
+function 鍵名(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c === 'Space') return ' ';
+  if (c === 'Enter' || c === 'NumpadEnter') return 'Enter';
+  if (c === 'Escape') return 'Escape';
+  if (c.indexOf('Arrow') === 0) return c;
+  const k = e.key || '';
+  return k.length === 1 ? k.toLowerCase() : k;
+}
+const 遊戲鍵 = [' ', 'Enter', 'p', 'm', 'Escape'];
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e);
+  if (遊戲鍵.indexOf(k) < 0) return;
+  e.preventDefault(); 用過鍵盤 = true; ensureAudio();
+  if (e.repeat) return;
+  if (k === 'p' || k === 'Escape') { togglePause(); return; }
+  if (k === 'm') { toggleMute(); return; }
+  if (paused) return;
+  if (advance()) return;
+  if (k === ' ') attackAll();
+  if (k === 'Enter') { sfx('click'); endTurn(); }
+});
+const btnPause = document.getElementById('btnPause'), btnMute = document.getElementById('btnMute');
+btnPause.addEventListener('click', () => { ensureAudio(); togglePause(); 取得焦點(); });
+btnMute.addEventListener('click', () => { ensureAudio(); toggleMute(); 取得焦點(); });
+取得焦點();
+
+// =====================================================
+// 主迴圈
+// =====================================================
+let lastTs = 0;
+function loop(ts) {
+  const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0; lastTs = ts;
+  if (!paused) update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+if (window.__TEST__) {
+  window.__G = {
+    get state() { return state; }, get players() { return players; }, get cur() { return cur; }, get paused() { return paused; },
+    get busy() { return busy(); }, get winner() { return winner; }, get wins() { return wins; }, get turnNo() { return turnNo; },
+    update, render, newGame, tryPlay, attackAll, attackOne, endTurn, advance, readyCreatures, isReady, handLayout, boardPos,
+    setCoverT(v) { coverT = v; }, setWinT(v) { winT = v; }
+  };
+} else requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

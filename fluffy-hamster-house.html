@@ -1,0 +1,1366 @@
+<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style><title>毛毛倉鼠屋</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* 版面:標題 → 遊戲畫面 → 提示,從上往下排(不用 100vh,iframe 才不會被切掉) */
+  :root {
+    color-scheme: light;
+    --bg: #dcebfb;      /* 天空藍,跟店長的背景同色系 */
+    --fg: #4a3b5c;      /* 深紫灰文字 */
+    --accent: #e98aa6;  /* 蝴蝶結粉紅 */
+    --shadow: #b9cde6;
+  }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    padding-block: 8px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif;
+  }
+  .wrap { max-width: 800px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: .08em; text-wrap: balance; }
+  canvas {
+    width: 100%; max-width: 800px; height: auto; display: block;
+    border-radius: 14px; box-shadow: 0 5px 0 var(--shadow);
+    touch-action: none; outline: none; cursor: pointer;
+  }
+  canvas:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .tip { margin: 0; font-size: 13px; opacity: .85; text-align: center; }
+</style>
+
+<div class="wrap">
+  <h1>🐹 毛毛倉鼠屋 3D</h1>
+  <canvas id="cv" width="800" height="560" tabindex="0" aria-label="毛毛倉鼠屋 3D 遊戲畫面"></canvas>
+  <p class="tip">W / S 前進後退 ・ A / D 轉身 ・ 點倉鼠餵飼料 ・ 點 💩 打掃</p>
+</div>
+
+<script>
+// ================== 遊戲設定(想調整就改這裡) ==================
+const SETTINGS = {
+  開店籠子: 4,          // 一開始有幾個籠子
+  最多籠子: 8,          // 最多可以有幾個籠子
+  一開始的錢: 0,
+  一開始開心: 70,       // 新倉鼠的開心度
+  開心下降: 0.6,          // 每秒掉幾點開心
+  便便多掉: 0.6,          // 每一坨便便,每秒再多掉幾點
+  玩具效果: 0.5,        // 有滾輪時,開心掉的速度變成幾倍(0.5 = 慢一半)
+  普通飼料加: 34,       // 普通飼料(免費)加幾點開心
+  好飼料加: 40,         // 好飼料加幾點開心
+  好飼料價: 10,
+  便當一種: 20,         // 便當只有 1 種食物,加幾點開心
+  便當兩種: 40,         // 2 種不一樣的食物,加幾點開心(3 種都不一樣 → 直接超開心)
+  玩具價: 30,
+  籠子價: 50,
+  帶走付錢: 20,         // 客人帶走一隻倉鼠付幾元
+  超開心秒數: 25,       // 開心滿 100 之後,維持超開心幾秒
+  便便間隔: [14, 22],   // 每個籠子幾秒出現一坨便便(隨機)
+  最多便便: 3,
+  客人間隔: 6,          // 幾秒來一位客人
+  最多客人: 2,          // 店裡同時最多幾位客人
+  吃東西冷卻: 0.4,      // 餵完要等幾秒才能再餵同一隻
+  走路速度: 4,        // 按 W / S 每秒走幾步
+  轉身速度: 2.6,        // 按 A / D 轉身有多快
+  客人走路速度: 2.2,
+  新成員等待: 2,        // 倉鼠被帶走後,幾秒會有新倉鼠來
+  貪吃掉速: 1.4,        // 😋 貪吃鬼:開心掉得快 1.4 倍
+  貪吃加倍: 1.5,        // 😋 貪吃鬼:吃東西加的開心 × 1.5
+  愛睡掉速: 0.6,        // 😴 愛睡覺:開心掉得比較慢(0.6 倍)
+  好動玩加: 3,          // ⚡ 超好動:玩滾輪、小橋、鞦韆時,每秒 +3 開心(最多玩到 95)
+};
+
+// ================== 基本設定 ==================
+const W = 800, H = 560;
+const BAR_Y = 472;       // 下方工具列開始的高度(上面是 3D 畫面)
+const HOR = 214;         // 眼睛看出去的地平線高度
+const F = 430;           // 鏡頭的「放大倍數」
+const EYE = 1.55;        // 店長眼睛離地多高
+const NEAR = 0.08;       // 太靠近眼睛的東西不畫
+const 店X = 4, 店深 = 17.5, 天花板 = 3.2;
+const 字體 = '"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif';
+const 表情字 = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+
+// 8 個放籠子的位置:左邊 4 個、右邊 4 個
+const SLOTS = [];
+[4, 7.5, 11, 14.5].forEach(z => { SLOTS.push({ x: -3, z }); SLOTS.push({ x: 3, z }); });
+const 站位X = i => SLOTS[i].x * 0.45;   // 客人站在籠子前面的走道上
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+
+// 倉鼠的顏色和配件(每隻隨機組合)
+const 顏色們 = [
+  { 名: '金黃', body: '#f2b45f', belly: '#fde7c4', line: '#c98a3c' },
+  { 名: '雪白', body: '#fbf8f4', belly: '#ffffff', line: '#c9bdb0' },
+  { 名: '灰灰', body: '#b8b2bf', belly: '#ebe7ef', line: '#8a8392' },
+];
+const 配件們 = ['bow', 'hat', 'none'];
+// 三種個性
+const 個性們 = [
+  { id: 'glutton', icon: '😋', 名: '貪吃鬼', 色: '#f0a35e' },   // 肚子比較快餓,但吃東西開心加更多
+  { id: 'sleepy',  icon: '😴', 名: '愛睡覺', 色: '#9b8fd6' },   // 常常睡覺,開心掉得比較慢
+  { id: 'active',  icon: '⚡', 名: '超好動', 色: '#4fae84' },   // 超愛玩玩具,玩的時候會變開心
+];
+const 名字們 = ['小金', '麻糬', '布丁', '湯圓', '芝麻', '奶茶', '豆花', '雪球', '棉花糖', '花生', '可可', '糰子', '小米', '泡芙'];
+const 客人們 = ['👧', '👦', '👩', '👨', '👵', '🧒', '👴'];
+
+// ================== 小工具 ==================
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function rr(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function 橢圓(x, y, rx, ry, color) {
+  ctx.beginPath(); ctx.ellipse(x, y, Math.max(0.1, rx), Math.max(0.1, ry), 0, 0, Math.PI * 2);
+  ctx.fillStyle = color; ctx.fill();
+}
+
+// ================== 音效(用程式做出聲音,不用音效檔) ==================
+let 音效開 = true, AC = null;
+function 開音效() {   // 瀏覽器規定:要玩家先點一下或按一下,才可以有聲音
+  try {
+    if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+    if (AC.state === 'suspended') AC.resume();
+  } catch (e) { AC = null; }
+}
+function 嗶(freq, dur, type, vol, delay, slide) {
+  if (!音效開 || !AC) return;
+  try {
+    const t = AC.currentTime + (delay || 0);
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * slide), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol || 0.1, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(AC.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  } catch (e) {}
+}
+const 音 = {
+  吃:     () => [0, 0.09, 0.18].forEach(d => 嗶(900 + Math.random() * 250, 0.05, 'square', 0.04, d)),   // 喀滋喀滋
+  掃:     () => { 嗶(500, 0.14, 'triangle', 0.1, 0, 2.5); 嗶(1500, 0.18, 'sine', 0.07, 0.1); },            // 咻~亮晶晶
+  超開心: () => [523, 659, 784, 1047].forEach((f, i) => 嗶(f, 0.2, 'triangle', 0.11, i * 0.08)),         // 叮叮叮叮↑
+  錢:     () => { 嗶(1319, 0.08, 'square', 0.05); 嗶(1760, 0.3, 'square', 0.05, 0.08); },                 // 錢進來了
+  吱:     () => { 嗶(1800, 0.08, 'sine', 0.07, 0, 1.3); 嗶(2000, 0.08, 'sine', 0.07, 0.13, 1.3); },        // 倉鼠吱吱
+  放:     () => 嗶(440, 0.12, 'sine', 0.12, 0, 1.8),                                                       // 啵
+  按:     () => 嗶(660, 0.05, 'triangle', 0.06),
+  不行:   () => { 嗶(320, 0.12, 'triangle', 0.08); 嗶(250, 0.16, 'triangle', 0.08, 0.1); },               // 嗯嗯~
+  便當:   () => [784, 988, 1175].forEach((f, i) => 嗶(f, 0.14, 'sine', 0.1, i * 0.07)),
+  門鈴:   () => { 嗶(988, 0.35, 'sine', 0.09); 嗶(784, 0.45, 'sine', 0.09, 0.28); },                       // 叮咚,客人來了
+};
+
+// ================== 3D 小引擎:把店裡的位置變成畫面上的位置 ==================
+const cam = { x: 0, z: 1.2, yaw: 0 };   // 店長站的位置和面對的方向
+function 轉到眼睛(x, y, z) {             // 世界座標 → 眼睛座標
+  const dx = x - cam.x, dz = z - cam.z;
+  const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw);
+  return [dx * c - dz * s, y - EYE, dx * s + dz * c];
+}
+const 投影 = p => [W / 2 + p[0] / p[2] * F, HOR - p[1] / p[2] * F];
+function 剪掉太近(ps) {                  // 把跑到眼睛後面的部分切掉
+  const out = [];
+  for (let i = 0; i < ps.length; i++) {
+    const a = ps[i], b = ps[(i + 1) % ps.length];
+    const ain = a[2] >= NEAR, bin = b[2] >= NEAR;
+    if (ain) out.push(a);
+    if (ain !== bin) {
+      const t = (NEAR - a[2]) / (b[2] - a[2]);
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, NEAR]);
+    }
+  }
+  return out;
+}
+function 多邊形(pts, fill, stroke) {     // 畫一片 3D 的面
+  const c = 剪掉太近(pts.map(p => 轉到眼睛(p[0], p[1], p[2])));
+  if (c.length < 3) return;
+  ctx.beginPath();
+  c.forEach((p, i) => { const s = 投影(p); i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]); });
+  ctx.closePath();
+  ctx.fillStyle = fill; ctx.fill();
+  ctx.strokeStyle = stroke || fill; ctx.lineWidth = 1; ctx.stroke();
+}
+function 線(a, b) {                      // 畫一條 3D 的線(籠子的鐵條)
+  let p = 轉到眼睛(a[0], a[1], a[2]), q = 轉到眼睛(b[0], b[1], b[2]);
+  if (p[2] < NEAR && q[2] < NEAR) return;
+  if (p[2] < NEAR || q[2] < NEAR) {
+    if (p[2] < NEAR) { const t = p; p = q; q = t; }
+    const t = (NEAR - p[2]) / (q[2] - p[2]);
+    q = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, NEAR];
+  }
+  const s = 投影(p), e = 投影(q);
+  ctx.beginPath(); ctx.moveTo(s[0], s[1]); ctx.lineTo(e[0], e[1]); ctx.stroke();
+}
+// 一個盒子(只畫看得到的那幾面)
+function 盒子(x0, x1, y0, y1, z0, z1, 上, 旁, 前) {
+  if (EYE > y1) 多邊形([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], 上);
+  if (cam.x < x0) 多邊形([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], 旁);
+  if (cam.x > x1) 多邊形([[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]], 旁);
+  if (cam.z < z0) 多邊形([[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]], 前);
+  if (cam.z > z1) 多邊形([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], 前);
+}
+
+// ================== 遊戲狀態 ==================
+let state = 'start';                 // 'start' 開始畫面 / 'playing' 開店中
+let money, cages, customers, floats, adopted, custTimer;
+let tool = 'normal';
+let time = 0;
+let toast = { text: '', t: 0 };
+let mood = { type: 'smile', t: 0 };
+let keys = {};
+let hold = null;                     // 用滑鼠按住右下角的箭頭
+let 用過鍵盤 = false;
+let hits = [];                       // 上一格畫面裡,點得到的東西
+let 便當開 = false;                  // 便當畫面有沒有打開
+let 便當格 = [];                     // 正在做的便當(最多 3 格)
+let 手上便當 = [];                   // 做好、拿在手上的便當
+let 布置開 = -1;                     // 正在布置第幾個籠子(-1 = 沒有在布置)
+
+function 新倉鼠() {
+  return { color: pick(顏色們), acc: pick(配件們), happy: SETTINGS.一開始開心, superT: 0, eatT: 0, bornT: 1,
+           act: 'idle', actT: rand(1, 2), ox: 0, oz: -0.3, tx: 0, tz: 0, after: null, food: '🌰', lift: 0,
+           個性: pick(個性們), 名: pick(名字們) };
+}
+
+// 籠子裡每個好玩的東西放在哪裡(side = 靠牆的那一邊)
+const 玩的地方 = {
+  wheel:  side => ({ x: -side * 0.1, z: 0.75, act: 'wheel' }),
+  house:  side => ({ x: side * 0.15, z: -0.68, act: 'sleep' }),
+  bridge: side => ({ x: 0, z: -0.4, act: 'bridge' }),
+  swing:  side => ({ x: 0, z: 0.32, act: 'swing' }),
+};
+// 要有這個東西,倉鼠才能玩
+const 需要 = { wheel: c => c.toy, sleep: c => c.deco.house, bridge: c => c.deco.bridge, swing: c => c.deco.swing };
+
+// 倉鼠自己動來動去:走路、挖洞、吃東西、跑滾輪、睡小木屋、走小橋、盪鞦韆
+function 動來動去(c, h, dt, side) {
+  h.lift = 0;
+  if (h.bornT > 0) return;
+  const 難過 = h.happy < 25 && h.superT <= 0;
+  if (難過 && h.act !== 'eat') { h.act = 'sad'; h.actT = 0.5; return; }   // 肚子餓就坐著哭哭
+  // 玩具被拿走了,就不玩了
+  if (h.after && !需要[h.after](c)) h.after = null;
+  if (需要[h.act] && !需要[h.act](c)) { h.act = 'idle'; h.actT = 0.5; }
+  h.actT -= dt;
+  if (h.act === 'walk') {
+    const dx = h.tx - h.ox, dz = h.tz - h.oz, d = Math.hypot(dx, dz), sp = (h.個性.id === 'active' ? 0.6 : 0.35) * dt;
+    if (d <= sp) {
+      h.ox = h.tx; h.oz = h.tz;
+      if (h.after) { h.act = h.after; h.actT = h.after === 'bridge' ? 4 : rand(4, 7); h.after = null; }
+      else { h.act = 'idle'; h.actT = rand(0.8, 2); }
+    } else { h.ox += dx / d * sp; h.oz += dz / d * sp; }
+    return;
+  }
+  if (h.act === 'bridge') {
+    // 走過小橋再走回來,中間會變高
+    const p = clamp((4 - h.actT) / 2, 0, 2), f = p <= 1 ? p : 2 - p;
+    h.ox = 0; h.oz = -0.4 + 0.5 * f;
+    h.lift = 0.15 * Math.sin(Math.PI * f);
+  }
+  if (h.actT > 0) return;
+  // 換下一件事:籠子裡有好玩的東西,一半的機會去玩
+  const 可玩 = Object.keys(玩的地方).map(k => 玩的地方[k](side)).filter(s => 需要[s.act](c));
+  const 個 = h.個性.id;
+  // 😴 愛睡覺:有小木屋就常常去睡,沒有就原地打瞌睡
+  if (個 === 'sleepy' && Math.random() < 0.45) {
+    if (c.deco.house) { const s = 玩的地方.house(side); h.act = 'walk'; h.tx = s.x; h.tz = s.z; h.after = 'sleep'; }
+    else { h.act = 'nap'; h.actT = rand(4, 7); }
+    return;
+  }
+  // ⚡ 超好動:更常去玩
+  if (可玩.length && Math.random() < (個 === 'active' ? 0.8 : 0.5)) {
+    const s = pick(可玩);
+    h.act = 'walk'; h.tx = s.x; h.tz = s.z; h.after = s.act;
+    return;
+  }
+  const r = Math.random();
+  if (r < 0.3) { h.act = 'dig'; h.actT = rand(2.5, 4); }
+  else if (r < (個 === 'glutton' ? 0.75 : 0.5)) { h.act = 'eat'; h.actT = 1.6; h.food = '🌰'; }   // 😋 貪吃鬼更常吃東西
+  else { h.act = 'walk'; h.tx = rand(-0.4, 0.4); h.tz = rand(-0.85, 0.85); }
+}
+function 新籠子() {
+  return { hamster: 新倉鼠(), toy: false, deco: { house: false, bridge: false, swing: false }, poops: [], poopT: rand(...SETTINGS.便便間隔), emptyT: 0 };
+}
+function 建立世界() {
+  money = SETTINGS.一開始的錢;
+  cages = [];
+  for (let i = 0; i < SETTINGS.開店籠子; i++) cages.push(新籠子());
+  customers = []; floats = [];
+  adopted = 0; custTimer = 3;
+  tool = 'normal'; hold = null; keys = {};
+  便當開 = false; 便當格 = []; 手上便當 = []; 布置開 = -1;
+  cam.x = 0; cam.z = 1.2; cam.yaw = 0;
+}
+function 重新開始() {
+  建立世界();
+  state = 'playing';
+  說('歡迎來到毛毛倉鼠屋!🐹');
+}
+
+function 說(text) {
+  toast = { text, t: 2.6 };
+  if (/不夠|裝滿|空的|已經有|擺滿/.test(text)) 音.不行();
+}
+function 心情(type, t) { mood = { type, t }; }
+function 飄字(text, i, y, color) {
+  const s = SLOTS[i];
+  floats.push({ text, x: s.x - Math.sign(s.x) * 0.3, y, z: s.z, t: 1.3, color: color || '#e2557d' });
+}
+
+// ================== 操作:餵食、打掃、買東西 ==================
+function 餵(i) {
+  const h = cages[i].hamster;
+  if (!h || h.bornT > 0 || h.eatT > 0) return;
+  if (h.superT > 0) { 飄字('已經超開心了!💖', i, 1.6); return; }
+  if (tool === 'bento') {
+    // 吃便當:越多種越開心
+    const 種 = new Set(手上便當).size;
+    h.eatT = SETTINGS.吃東西冷卻;
+    h.act = 'eat'; h.actT = 1.8; h.after = null; h.food = '🍱';
+    if (種 >= 3) {
+      h.happy = 100; h.superT = SETTINGS.超開心秒數;
+      飄字('營養滿分!超開心 ✨', i, 1.8, '#d94f8a');
+    } else {
+      let 加 = 種 === 2 ? SETTINGS.便當兩種 : SETTINGS.便當一種;
+      if (h.個性.id === 'glutton') 加 = Math.round(加 * SETTINGS.貪吃加倍);
+      h.happy = Math.min(100, h.happy + 加);
+      飄字('+' + 加 + (種 === 2 ? ' 💖💖' : ' 💖'), i, 1.5);
+      if (h.happy >= 100) { h.superT = SETTINGS.超開心秒數; 飄字('超開心!✨', i, 1.8, '#d94f8a'); }
+    }
+    手上便當 = []; tool = 'normal';
+    音.吃(); if (h.superT > 0) 音.超開心();
+    心情('happy', 1.2);
+    return;
+  }
+  let 加 = SETTINGS.普通飼料加;
+  if (tool === 'good') {
+    if (money < SETTINGS.好飼料價) { 說('錢不夠買好飼料喔,先用普通飼料吧 🌰'); return; }
+    money -= SETTINGS.好飼料價;
+    加 = SETTINGS.好飼料加;
+    飄字('-' + SETTINGS.好飼料價 + ' 元', i, 1.9, '#8a7a9c');
+  }
+  if (h.個性.id === 'glutton') 加 = Math.round(加 * SETTINGS.貪吃加倍);   // 😋 貪吃鬼吃得特別開心
+  h.happy = Math.min(100, h.happy + 加);
+  h.eatT = SETTINGS.吃東西冷卻;
+  h.act = 'eat'; h.actT = 1.4; h.after = null; h.food = tool === 'good' ? '🌻' : '🌰';
+  飄字('+' + 加 + ' 💖', i, 1.5);
+  音.吃();
+  if (h.happy >= 100) {
+    h.happy = 100; h.superT = SETTINGS.超開心秒數;
+    音.超開心();
+    飄字('超開心!✨', i, 1.8, '#d94f8a');
+  }
+  心情('happy', 0.8);
+}
+
+function 放玩具(i) {
+  const c = cages[i];
+  if (c.toy) { 說('這個籠子已經有滾輪了喔 🎡'); return; }
+  if (money < SETTINGS.玩具價) { 說('錢不夠買滾輪喔,再幫倉鼠找新家吧 🏡'); return; }
+  money -= SETTINGS.玩具價;
+  c.toy = true;
+  飄字('滾輪裝好了!🎡', i, 1.7, '#5a8fd6');
+  音.放();
+  tool = 'normal';
+  心情('happy', 1.2);
+}
+
+function 買籠子() {
+  if (cages.length >= SETTINGS.最多籠子) { 說('店裡已經擺滿籠子囉!🏪'); return; }
+  if (money < SETTINGS.籠子價) { 說('新籠子要 ' + SETTINGS.籠子價 + ' 元,再加油賺一點 💰'); return; }
+  money -= SETTINGS.籠子價;
+  cages.push(新籠子());
+  說((cages.length) + ' 號籠蓋好了!新成員入住 🐹🎉');
+  音.放(); 音.吱();
+  心情('happy', 1.5);
+}
+
+// 工具列的四個按鈕
+const 按鈕們 = [
+  { id: 'normal', icon: '🌰', 名: '普通飼料', 價: '免費' },
+  { id: 'good',   icon: '🌻', 名: '好飼料',   價: SETTINGS.好飼料價 + ' 元/次' },
+  { id: 'bento',  icon: '🍱', 名: '做便當',   價: '自己搭配' },
+  { id: 'deco',   icon: '🛋️', 名: '布置',     價: '免費' },
+  { id: 'toy',    icon: '🎡', 名: '滾輪玩具', 價: SETTINGS.玩具價 + ' 元' },
+  { id: 'cage',   icon: '🏠', 名: '買新籠子', 價: SETTINGS.籠子價 + ' 元' },
+];
+const 按鈕X = i => 130 + i * 110;
+const 按鈕Y = 482, 按鈕W = 104, 按鈕H = 66;
+
+// ================== 布置畫面 ==================
+const 裝飾們 = [
+  { id: 'house',  名: '小木屋', 說: '倉鼠會鑽進去睡覺 💤' },
+  { id: 'bridge', 名: '小橋',   說: '倉鼠會爬上去走走' },
+  { id: 'swing',  名: '鞦韆',   說: '倉鼠會坐上去盪盪' },
+];
+const 卡X = i => 182 + i * 150, 卡Y = 130, 卡W = 136, 卡H = 210;
+const 好了鈕 = { x: 300, y: 370, w: 200, h: 48 };
+
+function 打開布置(i) { 布置開 = i; toast.t = 0; }
+function 點布置畫面(mx, my) {
+  if (Math.hypot(mx - 關閉鈕.x, my - 關閉鈕.y) < 22 || !在裡面(mx, my, 便當框) || 在裡面(mx, my, 好了鈕)) {
+    布置開 = -1; tool = 'normal'; return;
+  }
+  裝飾們.forEach((d, n) => {
+    if (在裡面(mx, my, { x: 卡X(n), y: 卡Y, w: 卡W, h: 卡H })) {
+      const c = cages[布置開];
+      c.deco[d.id] = !c.deco[d.id];
+      音.放();
+      心情('happy', 0.8);
+    }
+  });
+}
+
+function 畫小木屋(x, y, k) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  ctx.fillStyle = '#e8b878'; rr(-30, -40, 60, 40, 4); ctx.fill();
+  ctx.fillStyle = '#d49f5e'; for (let r = -32; r < 0; r += 10) ctx.fillRect(-30, r, 60, 2);
+  ctx.fillStyle = '#e98aa6';
+  ctx.beginPath(); ctx.moveTo(-38, -36); ctx.lineTo(0, -70); ctx.lineTo(38, -36); ctx.closePath(); ctx.fill();
+  橢圓(0, -50, 6, 6, '#fff3c9');
+  ctx.fillStyle = '#7a5236';
+  ctx.beginPath(); ctx.moveTo(-11, 0); ctx.lineTo(-11, -14); ctx.arc(0, -14, 11, Math.PI, 0); ctx.lineTo(11, 0); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+function 畫小橋(x, y, k) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  ctx.lineCap = 'round';
+  const 橋 = () => { ctx.beginPath(); ctx.moveTo(-40, 0); ctx.quadraticCurveTo(0, -44, 40, 0); ctx.stroke(); };
+  ctx.strokeStyle = '#b98550'; ctx.lineWidth = 10; 橋();
+  ctx.strokeStyle = '#d9a96f'; ctx.lineWidth = 6; 橋();
+  ctx.strokeStyle = '#a07040'; ctx.lineWidth = 1.5;
+  for (let t = 0.1; t < 0.95; t += 0.12) {
+    const bx = -40 + 80 * t, by = -88 * t * (1 - t);
+    ctx.beginPath(); ctx.moveTo(bx, by - 4); ctx.lineTo(bx, by + 4); ctx.stroke();
+  }
+  ctx.strokeStyle = '#e98aa6'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(-34, -14); ctx.quadraticCurveTo(0, -62, 34, -14); ctx.stroke();
+  [0.2, 0.5, 0.8].forEach(t => {
+    const bx = -40 + 80 * t, by = -88 * t * (1 - t);
+    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx, by - 16); ctx.stroke();
+  });
+  ctx.restore();
+}
+function 畫鞦韆(x, y, k, a) {   // 回傳座位在畫面上的位置
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#8fb6e0'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(-30, 0); ctx.lineTo(-24, -62); ctx.lineTo(24, -62); ctx.lineTo(30, 0); ctx.stroke();
+  const L = 44, px = Math.sin(a) * L, py = -62 + Math.cos(a) * L;
+  ctx.strokeStyle = '#b8a28a'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(-8, -62); ctx.lineTo(px - 9, py); ctx.moveTo(8, -62); ctx.lineTo(px + 9, py); ctx.stroke();
+  ctx.fillStyle = '#f19ab0'; rr(px - 13, py - 2, 26, 5, 2); ctx.fill();
+  ctx.restore();
+  return [x + px * k, y + py * k];
+}
+
+function 畫布置畫面() {
+  ctx.fillStyle = 'rgba(74,59,92,.45)'; ctx.fillRect(0, 0, W, BAR_Y);
+  const b = 便當框, c = cages[布置開];
+  ctx.fillStyle = '#fff8f1'; rr(b.x, b.y, b.w, b.h, 22); ctx.fill();
+  ctx.strokeStyle = '#a5c8ea'; ctx.lineWidth = 4; ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#7a5a8c'; ctx.font = 'bold 22px ' + 字體;
+  ctx.fillText('🛋️ 布置 ' + (布置開 + 1) + ' 號籠', W / 2, 100);
+  橢圓(關閉鈕.x, 關閉鈕.y, 18, 18, '#f3e6f0');
+  ctx.fillStyle = '#9b7fd0'; ctx.font = 'bold 18px ' + 字體; ctx.fillText('✕', 關閉鈕.x, 關閉鈕.y + 1);
+  裝飾們.forEach((d, n) => {
+    const x = 卡X(n), cx = x + 卡W / 2, on = c.deco[d.id];
+    ctx.fillStyle = on ? '#ffe9f0' : '#ffffff'; rr(x, 卡Y, 卡W, 卡H, 16); ctx.fill();
+    ctx.strokeStyle = on ? '#e98aa6' : '#e6d4c4'; ctx.lineWidth = on ? 3 : 2; ctx.stroke();
+    if (d.id === 'house') 畫小木屋(cx, 卡Y + 105, 1.1);
+    if (d.id === 'bridge') 畫小橋(cx, 卡Y + 100, 1.25);
+    if (d.id === 'swing') 畫鞦韆(cx, 卡Y + 105, 1.15, Math.sin(time * 2) * 0.3);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#4a3b5c'; ctx.font = 'bold 17px ' + 字體; ctx.fillText(d.名, cx, 卡Y + 130);
+    ctx.fillStyle = '#9a8aa8'; ctx.font = '12px ' + 字體; ctx.fillText(d.說, cx, 卡Y + 155);
+    ctx.fillStyle = on ? '#e98aa6' : '#f3eef6'; rr(x + 10, 卡Y + 172, 卡W - 20, 26, 13); ctx.fill();
+    ctx.fillStyle = on ? '#ffffff' : '#7a5a8c'; ctx.font = 'bold 12px ' + 字體;
+    ctx.fillText(on ? '✅ 放好了' : '👆 點一下放進去', cx, 卡Y + 185);
+  });
+  ctx.fillStyle = '#9a8aa8'; ctx.font = '13px ' + 字體;
+  ctx.fillText('全部免費!放好的東西再點一下就會拿掉', W / 2, 355);
+  ctx.fillStyle = '#e98aa6'; rr(好了鈕.x, 好了鈕.y, 好了鈕.w, 好了鈕.h, 24); ctx.fill();
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 18px ' + 字體;
+  ctx.fillText('好了!', 好了鈕.x + 好了鈕.w / 2, 好了鈕.y + 好了鈕.h / 2);
+}
+
+// ================== 便當畫面 ==================
+const 食物們 = [
+  { e: '🌰', 名: '飼料' }, { e: '🌻', 名: '葵花子' }, { e: '🥕', 名: '紅蘿蔔' },
+  { e: '🥦', 名: '花椰菜' }, { e: '🍎', 名: '蘋果' }, { e: '🌽', 名: '玉米' },
+];
+const 便當框 = { x: 150, y: 66, w: 500, h: 380 };
+const 格X = i => 238 + i * 112, 格Y = 132, 格W = 100, 格H = 84;
+const 食X = i => 177 + i * 76, 食Y = 262, 食W = 66, 食H = 74;
+const 清空鈕 = { x: 200, y: 372, w: 130, h: 48 };
+const 完成鈕 = { x: 345, y: 372, w: 255, h: 48 };
+const 關閉鈕 = { x: 622, y: 94 };
+const 在裡面 = (mx, my, b) => mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h;
+
+function 打開便當() { 便當開 = true; 便當格 = 手上便當.slice(); }
+function 點便當畫面(mx, my) {
+  if (Math.hypot(mx - 關閉鈕.x, my - 關閉鈕.y) < 22 || !在裡面(mx, my, 便當框)) { 便當開 = false; return; }
+  for (let i = 0; i < 3; i++) {
+    if (便當格[i] && 在裡面(mx, my, { x: 格X(i), y: 格Y, w: 格W, h: 格H })) { 便當格.splice(i, 1); return; }
+  }
+  for (let i = 0; i < 食物們.length; i++) {
+    if (在裡面(mx, my, { x: 食X(i), y: 食Y, w: 食W, h: 食H })) {
+      if (便當格.length < 3) { 便當格.push(食物們[i].e); 音.放(); }
+      else 說('便當裝滿了!點格子可以把食物拿出來 🍱');
+      return;
+    }
+  }
+  if (在裡面(mx, my, 清空鈕)) { 便當格 = []; return; }
+  if (在裡面(mx, my, 完成鈕)) {
+    if (!便當格.length) { 說('便當還是空的,先放一點食物吧 🥕'); return; }
+    手上便當 = 便當格.slice();
+    tool = 'bento'; 便當開 = false;
+    說('便當做好了!點一隻倉鼠餵牠吃 🍱');
+    音.便當();
+    心情('happy', 1);
+  }
+}
+
+function 畫便當畫面() {
+  ctx.fillStyle = 'rgba(74,59,92,.45)'; ctx.fillRect(0, 0, W, BAR_Y);
+  const b = 便當框;
+  ctx.fillStyle = '#fff8f1'; rr(b.x, b.y, b.w, b.h, 22); ctx.fill();
+  ctx.strokeStyle = '#f1a1b4'; ctx.lineWidth = 4; ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#7a5a8c'; ctx.font = 'bold 22px ' + 字體;
+  ctx.fillText('🍱 幫倉鼠做便當', W / 2, 100);
+  // 關閉
+  橢圓(關閉鈕.x, 關閉鈕.y, 18, 18, '#f3e6f0');
+  ctx.fillStyle = '#9b7fd0'; ctx.font = 'bold 18px ' + 字體; ctx.fillText('✕', 關閉鈕.x, 關閉鈕.y + 1);
+  // 便當盒和 3 個格子
+  ctx.fillStyle = '#f2b4c4'; rr(226, 122, 348, 104, 18); ctx.fill();
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = '#fffdf8'; rr(格X(i), 格Y, 格W, 格H, 12); ctx.fill();
+    if (便當格[i]) { ctx.font = '42px ' + 表情字; ctx.fillText(便當格[i], 格X(i) + 格W / 2, 格Y + 格H / 2 + 2); }
+    else { ctx.fillStyle = '#dccbd9'; ctx.font = 'bold 15px ' + 字體; ctx.fillText('空', 格X(i) + 格W / 2, 格Y + 格H / 2); }
+  }
+  ctx.fillStyle = '#9a8aa8'; ctx.font = '13px ' + 字體;
+  ctx.fillText('點下面的食物放進便當 ・ 點格子可以拿出來', W / 2, 242);
+  // 食物
+  食物們.forEach((f, i) => {
+    const x = 食X(i), y = 食Y;
+    ctx.fillStyle = '#ffffff'; rr(x, y, 食W, 食H, 12); ctx.fill();
+    ctx.strokeStyle = '#e6d4c4'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.font = '30px ' + 表情字; ctx.fillText(f.e, x + 食W / 2, y + 28);
+    ctx.fillStyle = '#6a5a7c'; ctx.font = 'bold 12px ' + 字體; ctx.fillText(f.名, x + 食W / 2, y + 58);
+  });
+  // 現在的便當會加多少開心
+  const 種 = new Set(便當格).size;
+  const 說明 = 種 === 0 ? '放越多種,倉鼠越開心!' : 種 === 1 ? '1 種 → +' + SETTINGS.便當一種 + ' 💖'
+    : 種 === 2 ? '2 種不一樣 → +' + SETTINGS.便當兩種 + ' 💖💖' : '3 種都不一樣 → 直接超開心 ✨';
+  ctx.fillStyle = '#b07490'; ctx.font = 'bold 16px ' + 字體; ctx.fillText(說明, W / 2, 354);
+  // 按鈕
+  ctx.fillStyle = '#ffffff'; rr(清空鈕.x, 清空鈕.y, 清空鈕.w, 清空鈕.h, 24); ctx.fill();
+  ctx.strokeStyle = '#e6d4c4'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#7a5a8c'; ctx.font = 'bold 16px ' + 字體;
+  ctx.fillText('🧽 清空', 清空鈕.x + 清空鈕.w / 2, 清空鈕.y + 清空鈕.h / 2);
+  ctx.globalAlpha = 便當格.length ? 1 : 0.5;
+  ctx.fillStyle = '#e98aa6'; rr(完成鈕.x, 完成鈕.y, 完成鈕.w, 完成鈕.h, 24); ctx.fill();
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 17px ' + 字體;
+  ctx.fillText('完成!拿在手上 🍱', 完成鈕.x + 完成鈕.w / 2, 完成鈕.y + 完成鈕.h / 2);
+  ctx.globalAlpha = 1;
+}
+
+// 右下角的走路箭頭(滑鼠也能走)
+const 方向鍵 = [
+  { id: 'U', x: W - 92, y: 372, t: '▲' },
+  { id: 'L', x: W - 142, y: 420, t: '↶' },
+  { id: 'D', x: W - 92, y: 420, t: '▼' },
+  { id: 'R', x: W - 42, y: 420, t: '↷' },
+];
+
+function 點畫面(mx, my) {
+  if (state !== 'playing') { 重新開始(); return; }
+
+  // 喇叭按鈕:開 / 關聲音
+  if (Math.hypot(mx - (W - 232), my - 30) < 20) { 音效開 = !音效開; 音.按(); return; }
+
+  // 0. 便當畫面打開的時候
+  if (便當開) {
+    if (my >= BAR_Y) 便當開 = false;          // 點工具列 → 關掉便當畫面,照常處理
+    else { 點便當畫面(mx, my); return; }
+  }
+  if (布置開 >= 0) {
+    if (my >= BAR_Y) 布置開 = -1;
+    else { 點布置畫面(mx, my); return; }
+  }
+
+  // 1. 工具列
+  if (my >= BAR_Y) {
+    按鈕們.forEach((b, i) => {
+      if (mx >= 按鈕X(i) && mx <= 按鈕X(i) + 按鈕W && my >= 按鈕Y && my <= 按鈕Y + 按鈕H) {
+        音.按();
+        if (b.id === 'cage') 買籠子();
+        else if (b.id === 'bento') 打開便當();
+        else {
+          tool = b.id;
+          if (b.id === 'toy') 說('點一個籠子,把滾輪放進去 🎡');
+          if (b.id === 'deco') 說('點一個籠子來布置 🛋️');
+        }
+      }
+    });
+    return;
+  }
+
+  // 2. 3D 畫面:找出點到的東西(最靠近的籠子優先;同一個籠子裡:便便 → 倉鼠 → 籠子)
+  const 點到 = hits.filter(h => h.test(mx, my));
+  if (!點到.length) return;
+  點到.sort((a, b) => a.depth - b.depth || a.order - b.order);
+  const h = 點到[0];
+  if (tool === 'toy') { 放玩具(h.i); return; }
+  if (tool === 'deco') { 打開布置(h.i); return; }
+  if (h.type === 'poop') {
+    const c = cages[h.i];
+    c.poops.splice(h.p, 1);
+    飄字('乾淨溜溜 ✨', h.i, 1.3, '#4f9c74');
+    音.掃();
+    心情('happy', 0.6);
+  } else if (h.type === 'ham') {
+    餵(h.i);
+  }
+}
+
+// ================== 客人 ==================
+function 來客人() {
+  const 已被挑 = customers.filter(k => k.state !== 'leave').map(k => k.target);
+  const 可以挑 = cages.map((c, i) => i).filter(i => cages[i].hamster && !已被挑.includes(i));
+  if (!可以挑.length) return;
+  // 客人會挑最開心的那一隻
+  const 最開心 = 可以挑.reduce((a, b) => cages[b].hamster.happy > cages[a].hamster.happy ? b : a);
+  customers.push({ emoji: pick(客人們), target: 最開心, x: 0, z: 0.4, state: 'walk', pet: null, life: 0 });
+  音.門鈴();
+}
+function 走向(k, tx, tz, sp) {
+  const dx = tx - k.x, dz = tz - k.z, d = Math.hypot(dx, dz);
+  if (d <= sp) { k.x = tx; k.z = tz; return true; }
+  k.x += dx / d * sp; k.z += dz / d * sp;
+  return false;
+}
+function 更新客人(k, dt) {
+  const sp = SETTINGS.客人走路速度 * dt;
+  if (k.state === 'walk') {
+    if (走向(k, 站位X(k.target), SLOTS[k.target].z, sp)) k.state = 'wait';
+  } else if (k.state === 'wait') {
+    const c = cages[k.target];
+    if (c && c.hamster && c.hamster.happy >= 100 && c.hamster.superT > 0) {
+      // 帶回新家!
+      k.pet = c.hamster;
+      k.pet.act = 'idle';
+      c.hamster = null;
+      c.emptyT = SETTINGS.新成員等待;
+      money += SETTINGS.帶走付錢;
+      adopted++;
+      飄字('+' + SETTINGS.帶走付錢 + ' 元 💰', k.target, 2.1, '#d18a1f');
+      說('🏡 ' + k.pet.名 + ' 找到新家了!');
+      音.錢();
+      心情('happy', 2);
+      k.state = 'leave';
+    }
+  } else {
+    k.life += dt;
+    if (走向(k, 0, 0.4, sp * 1.3) || k.life > 15) k.gone = true;
+  }
+}
+
+// ================== 每一格更新 ==================
+function update(dt) {
+  time += dt;
+  if (toast.t > 0) toast.t -= dt;
+  if (mood.t > 0) mood.t -= dt;
+  if (state !== 'playing' || 便當開 || 布置開 >= 0) return;   // 做便當、布置的時候,時間先停下來
+
+  // 走路和轉身(鍵盤或滑鼠按住箭頭)
+  let 前 = 0, 轉 = 0;
+  if (keys['w'] || keys['ArrowUp'] || hold === 'U') 前 += 1;
+  if (keys['s'] || keys['ArrowDown'] || hold === 'D') 前 -= 1;
+  if (keys['a'] || keys['ArrowLeft'] || hold === 'L') 轉 -= 1;
+  if (keys['d'] || keys['ArrowRight'] || hold === 'R') 轉 += 1;
+  cam.yaw += 轉 * SETTINGS.轉身速度 * dt;
+  cam.x += Math.sin(cam.yaw) * 前 * SETTINGS.走路速度 * dt;
+  cam.z += Math.cos(cam.yaw) * 前 * SETTINGS.走路速度 * dt;
+  cam.x = clamp(cam.x, -1.9, 1.9);              // 不會撞進桌子
+  cam.z = clamp(cam.z, 0.7, 店深 - 0.7);         // 不會穿過牆壁
+
+  cages.forEach((c, i) => {
+    if (c.hamster) 動來動去(c, c.hamster, dt, Math.sign(SLOTS[i].x));
+    c.poopT -= dt;
+    if (c.poopT <= 0) {
+      c.poopT = rand(...SETTINGS.便便間隔);
+      if (c.hamster && c.poops.length < SETTINGS.最多便便) c.poops.push({ x: rand(-0.45, 0.45), z: rand(-0.95, 0.95) });
+    }
+    const h = c.hamster;
+    if (h) {
+      if (h.bornT > 0) h.bornT = Math.max(0, h.bornT - dt * 1.5);
+      if (h.eatT > 0) h.eatT -= dt;
+      if (h.superT > 0) { h.superT -= dt; h.happy = 100; }
+      else {
+        let 掉 = SETTINGS.開心下降 + c.poops.length * SETTINGS.便便多掉;
+        if (c.toy) 掉 *= SETTINGS.玩具效果;
+        if (h.個性.id === 'glutton') 掉 *= SETTINGS.貪吃掉速;
+        if (h.個性.id === 'sleepy') 掉 *= SETTINGS.愛睡掉速;
+        h.happy = Math.max(0, h.happy - 掉 * dt);
+        // ⚡ 超好動:玩玩具的時候會變開心(最多到 95,超開心還是要靠餵)
+        if (h.個性.id === 'active' && ['wheel', 'bridge', 'swing'].includes(h.act)) {
+          h.happy = Math.max(h.happy, Math.min(95, h.happy + SETTINGS.好動玩加 * dt));
+        }
+      }
+    } else {
+      c.emptyT -= dt;
+      if (c.emptyT <= 0) { c.hamster = 新倉鼠(); 說('新成員「' + c.hamster.名 + '」來囉!是' + c.hamster.個性.icon + c.hamster.個性.名 + '喔'); 音.吱(); 心情('happy', 1.5); }
+    }
+  });
+
+  custTimer -= dt;
+  if (custTimer <= 0) {
+    custTimer = SETTINGS.客人間隔;
+    if (customers.filter(k => k.state !== 'leave').length < SETTINGS.最多客人) 來客人();
+  }
+  customers.forEach(k => 更新客人(k, dt));
+  customers = customers.filter(k => !k.gone);
+
+  floats.forEach(f => { f.t -= dt; f.y += 0.4 * dt; });
+  floats = floats.filter(f => f.t > 0);
+}
+
+// ================== 畫圖:店長、蝴蝶結 ==================
+function 蝴蝶結(x, y, s, color) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-22, -20, -26, 0); ctx.quadraticCurveTo(-22, 18, 0, 0); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(22, -20, 26, 0); ctx.quadraticCurveTo(22, 18, 0, 0); ctx.fill();
+  ctx.strokeStyle = 'rgba(160,60,90,.35)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-18, -3); ctx.moveTo(6, 0); ctx.lineTo(18, -3); ctx.stroke();
+  橢圓(0, 0, 6, 6, '#e98aa6');
+  ctx.restore();
+}
+
+function 畫店長(cx, cy, r, m) {
+  const HAIR = '#efd7a2', HAIR_D = '#dcbd80', SKIN = '#fde8de', TOP = '#c8aef2';
+  ctx.save();
+  ctx.fillStyle = HAIR_D;
+  ctx.beginPath();
+  ctx.moveTo(cx + r * 0.2, cy - r * 0.95);
+  ctx.bezierCurveTo(cx + r * 2.0, cy - r * 1.3, cx + r * 1.8, cy + r * 1.2, cx + r * 1.3, cy + r * 2.3);
+  ctx.bezierCurveTo(cx + r * 1.15, cy + r * 1.2, cx + r * 1.05, cy - r * 0.2, cx + r * 0.3, cy - r * 0.45);
+  ctx.fill();
+  橢圓(cx, cy + r * 1.85, r * 1.1, r * 0.75, TOP);
+  ctx.fillStyle = '#b597e6';
+  rr(cx - r * 1.1, cy + r * 1.28, r * 2.2, r * 0.18, r * 0.09); ctx.fill();
+  橢圓(cx, cy + r * 1.2, r * 0.58, r * 0.16, SKIN);
+  ctx.fillStyle = SKIN; ctx.fillRect(cx - r * 0.17, cy + r * 0.75, r * 0.34, r * 0.45);
+  ctx.strokeStyle = '#a7a3b5'; ctx.lineWidth = Math.max(1, r * 0.03);
+  ctx.beginPath(); ctx.arc(cx, cy + r * 0.92, r * 0.2, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+  橢圓(cx, cy + r * 1.14, r * 0.07, r * 0.07, '#c9c6d4');
+  橢圓(cx, cy - r * 0.05, r * 1.12, r * 1.08, HAIR);
+  ctx.fillStyle = HAIR;
+  rr(cx - r * 1.12, cy - r * 0.2, r * 0.38, r * 1.35, r * 0.18); ctx.fill();
+  rr(cx + r * 0.74, cy - r * 0.2, r * 0.38, r * 1.35, r * 0.18); ctx.fill();
+  橢圓(cx, cy + r * 0.12, r * 0.9, r * 0.88, SKIN);
+  ctx.fillStyle = HAIR;
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 0.98, cy + r * 0.35);
+  ctx.quadraticCurveTo(cx - r * 1.05, cy - r * 1.05, cx, cy - r * 1.02);
+  ctx.quadraticCurveTo(cx + r * 1.05, cy - r * 1.05, cx + r * 0.98, cy + r * 0.35);
+  ctx.lineTo(cx + r * 0.76, cy - r * 0.28);
+  ctx.lineTo(cx + r * 0.52, cy - r * 0.12);
+  ctx.lineTo(cx + r * 0.32, cy - r * 0.46);
+  ctx.lineTo(cx + r * 0.06, cy - r * 0.18);
+  ctx.lineTo(cx - r * 0.14, cy - r * 0.5);
+  ctx.lineTo(cx - r * 0.4, cy - r * 0.16);
+  ctx.lineTo(cx - r * 0.6, cy - r * 0.42);
+  ctx.lineTo(cx - r * 0.8, cy - r * 0.08);
+  ctx.closePath(); ctx.fill();
+  const ey = cy + r * 0.14;
+  [-1, 1].forEach(s => {
+    const ex = cx + s * r * 0.38;
+    if (m === 'happy') {
+      ctx.strokeStyle = '#3a2f4a'; ctx.lineWidth = Math.max(2, r * 0.07); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(ex, ey + r * 0.06, r * 0.15, 1.15 * Math.PI, 1.85 * Math.PI); ctx.stroke();
+    } else {
+      橢圓(ex, ey, r * 0.17, r * 0.2, '#3a2f4a');
+      橢圓(ex, ey + r * 0.03, r * 0.13, r * 0.15, '#3f7fc9');
+      橢圓(ex, ey + r * 0.05, r * 0.06, r * 0.07, '#1d3a66');
+      橢圓(ex - r * 0.05, ey - r * 0.05, r * 0.045, r * 0.045, '#ffffff');
+      if (m === 'worry') {
+        ctx.strokeStyle = HAIR_D; ctx.lineWidth = Math.max(1.5, r * 0.05); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(ex - s * r * 0.14, ey - r * 0.3); ctx.lineTo(ex + s * r * 0.12, ey - r * 0.36); ctx.stroke();
+      }
+    }
+  });
+  ctx.globalAlpha = 0.55;
+  橢圓(cx - r * 0.58, cy + r * 0.42, r * 0.16, r * 0.09, '#f6a9b9');
+  橢圓(cx + r * 0.58, cy + r * 0.42, r * 0.16, r * 0.09, '#f6a9b9');
+  ctx.globalAlpha = 1;
+  if (m === 'worry') {
+    橢圓(cx, cy + r * 0.56, r * 0.08, r * 0.1, '#c94d66');
+  } else {
+    const mw = m === 'happy' ? r * 0.22 : r * 0.17;
+    ctx.fillStyle = '#d4506a';
+    ctx.beginPath(); ctx.moveTo(cx - mw, cy + r * 0.46);
+    ctx.quadraticCurveTo(cx, cy + r * 0.86, cx + mw, cy + r * 0.46); ctx.closePath(); ctx.fill();
+    橢圓(cx, cy + r * 0.62, mw * 0.5, r * 0.06, '#f49aab');
+  }
+  蝴蝶結(cx - r * 0.55, cy - r * 0.98, r / 34, '#f1a1b4');
+  蝴蝶結(cx + r * 0.55, cy - r * 0.98, r / 34, '#f1a1b4');
+  ctx.restore();
+}
+
+// ================== 畫圖:倉鼠(s = 大小) ==================
+function 畫倉鼠(x, y, h, s) {
+  const c = h.color;
+  let bob = 0;
+  if (h.eatT > 0 || h.act === 'eat') bob = Math.sin(time * 40) * 2;          // 嚼嚼嚼
+  else if (h.act === 'wheel') bob = -Math.abs(Math.sin(time * 22)) * 5;       // 在滾輪上快跑
+  else if (h.superT > 0) bob = -Math.abs(Math.sin(time * 7)) * 7;             // 開心跳跳
+  else if (h.act === 'walk') bob = -Math.abs(Math.sin(time * 12)) * 3;        // 走路一跳一跳
+  const k = s * (1 - (h.bornT || 0) * 0.9);
+  if (k <= 0.02) return;
+  ctx.save(); ctx.translate(x, y + bob * s); ctx.scale(k, k);
+  ctx.lineWidth = 2; ctx.strokeStyle = c.line;
+  [-1, 1].forEach(sd => {
+    ctx.beginPath(); ctx.arc(sd * 19, -24, 9, 0, Math.PI * 2); ctx.fillStyle = c.body; ctx.fill(); ctx.stroke();
+    橢圓(sd * 19, -24, 5, 5, '#f7b8c4');
+  });
+  ctx.beginPath(); ctx.ellipse(0, 0, 35, 29, 0, 0, Math.PI * 2); ctx.fillStyle = c.body; ctx.fill(); ctx.stroke();
+  橢圓(0, 9, 21, 16, c.belly);
+  if (h.act === 'eat') {   // 小手捧著食物
+    ctx.font = '18px ' + 表情字; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(h.food || '🌰', 0, 15);
+  }
+  橢圓(-9, 15, 5, 4, '#f7c4cc'); 橢圓(9, 15, 5, 4, '#f7c4cc');
+  const 哭 = h.happy < 25 && h.superT <= 0;
+  [-1, 1].forEach(sd => {
+    if (h.act === 'sleep' || h.act === 'nap') {   // 睡覺:眼睛閉起來
+      ctx.strokeStyle = '#2d2433'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(sd * 11, -9, 5, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    } else if (h.superT > 0) {
+      ctx.strokeStyle = '#2d2433'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(sd * 11, -5, 5, 1.1 * Math.PI, 1.9 * Math.PI); ctx.stroke();
+    } else if (哭) {
+      ctx.strokeStyle = '#2d2433'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(sd * 11 - 5, -8); ctx.lineTo(sd * 11 + 5, -5); ctx.stroke();
+      const ty = -2 + ((time * 1.6 + (sd > 0 ? 0.5 : 0)) % 1) * 14;
+      橢圓(sd * 13, ty, 2.5, 3.5, '#7fbdf2');
+    } else {
+      橢圓(sd * 11, -6, 4, 4.5, '#2d2433');
+      橢圓(sd * 11 - 1.3, -7.5, 1.4, 1.4, '#ffffff');
+    }
+  });
+  橢圓(0, 1, 3, 2.3, '#e87d93');
+  ctx.strokeStyle = '#8a5a50'; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  if (哭) { ctx.arc(0, 9, 4, 1.15 * Math.PI, 1.85 * Math.PI); }
+  else { ctx.moveTo(-4, 4); ctx.quadraticCurveTo(-2, 7, 0, 4); ctx.quadraticCurveTo(2, 7, 4, 4); }
+  ctx.stroke();
+  ctx.globalAlpha = 0.6;
+  橢圓(-21, 4, 6, 4, '#f6a3b4'); 橢圓(21, 4, 6, 4, '#f6a3b4');
+  ctx.globalAlpha = 1;
+  if (h.acc === 'bow') 蝴蝶結(17, -32, 0.42, '#f58fb0');
+  if (h.acc === 'hat') {
+    ctx.save(); ctx.translate(-14, -30); ctx.rotate(-0.25);
+    ctx.fillStyle = '#5a4a7a'; rr(-11, -2, 22, 5, 2); ctx.fill();
+    rr(-7, -16, 14, 15, 3); ctx.fill();
+    ctx.fillStyle = '#f2c84b'; ctx.fillRect(-7, -6, 14, 3);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function 畫滾輪(x, y, k, 轉) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  ctx.strokeStyle = '#c38fd8'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(-16, 38); ctx.lineTo(0, 0); ctx.lineTo(16, 38); ctx.stroke();
+  ctx.strokeStyle = '#f19ab0'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.arc(0, 0, 32, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 2; ctx.strokeStyle = '#f5bfcd';
+  for (let a = 0; a < 6; a++) {
+    const ang = 轉 + a * Math.PI / 3;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(ang) * 30, Math.sin(ang) * 30); ctx.stroke();
+  }
+  橢圓(0, 0, 5, 5, '#c38fd8');
+  ctx.restore();
+}
+
+function 畫便便(x, y, k, seed) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  橢圓(-5, 2, 7, 5, '#8a5a3a');
+  橢圓(5, 3, 6, 4.5, '#7a4e32');
+  橢圓(0, -3, 5, 4, '#9a6845');
+  ctx.strokeStyle = 'rgba(140,170,110,.75)'; ctx.lineWidth = 1.5;
+  const sw = Math.sin(time * 4 + seed * 10) * 2;
+  ctx.beginPath(); ctx.moveTo(-3, -10); ctx.quadraticCurveTo(-6 + sw, -16, -3, -22); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(4, -10); ctx.quadraticCurveTo(1 + sw, -16, 4, -22); ctx.stroke();
+  ctx.restore();
+}
+
+// ================== 畫圖:店的房間 ==================
+function 畫房間() {
+  // 天花板
+  多邊形([[-店X, 天花板, 0], [店X, 天花板, 0], [店X, 天花板, 店深], [-店X, 天花板, 店深]], '#f6effc');
+  // 左右兩面牆
+  [-店X, 店X].forEach(x => {
+    多邊形([[x, 0, 0], [x, 0, 店深], [x, 天花板, 店深], [x, 天花板, 0]], '#f7ecf8');
+    for (let z = 0.2; z < 店深; z += 0.8) 多邊形([[x, 0.9, z], [x, 0.9, z + 0.35], [x, 天花板, z + 0.35], [x, 天花板, z]], '#efe0f6');
+    多邊形([[x, 0, 0], [x, 0, 店深], [x, 0.9, 店深], [x, 0.9, 0]], '#e2d1f3');
+  });
+  // 後面的牆和招牌
+  多邊形([[-店X, 0, 店深], [店X, 0, 店深], [店X, 天花板, 店深], [-店X, 天花板, 店深]], '#fbf1ea');
+  多邊形([[-店X, 0, 店深], [店X, 0, 店深], [店X, 0.9, 店深], [-店X, 0.9, 店深]], '#e2d1f3');
+  多邊形([[-1.9, 2.1, 店深], [1.9, 2.1, 店深], [1.9, 2.9, 店深], [-1.9, 2.9, 店深]], '#f1a1b4');
+  // 前面的牆和大門
+  多邊形([[-店X, 0, 0], [店X, 0, 0], [店X, 天花板, 0], [-店X, 天花板, 0]], '#fbf1ea');
+  多邊形([[-0.85, 0, 0.01], [0.85, 0, 0.01], [0.85, 2.3, 0.01], [-0.85, 2.3, 0.01]], '#c9a27a');
+  多邊形([[-0.65, 0.9, 0.02], [0.65, 0.9, 0.02], [0.65, 2.1, 0.02], [-0.65, 2.1, 0.02]], '#cfe6fb');
+  // 木地板
+  for (let x = -店X; x < 店X; x++) {
+    for (let z = 0; z < 店深; z++) {
+      多邊形([[x, 0, z], [x + 1, 0, z], [x + 1, 0, z + 1], [x, 0, z + 1]], (x + z) % 2 ? '#ecd3ad' : '#e4c79d');
+    }
+  }
+  // 招牌字
+  const p = 轉到眼睛(0, 2.5, 店深);
+  if (p[2] > 0.3) {
+    const s = 投影(p);
+    ctx.font = 'bold ' + Math.min(160, 0.42 * F / p[2]) + 'px ' + 字體;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffffff';
+    ctx.fillText('毛毛倉鼠屋', s[0], s[1]);
+  }
+  // 天花板的燈
+  [3, 7, 11, 15].forEach(z => {
+    const q = 轉到眼睛(0, 天花板 - 0.02, z);
+    if (q[2] < 0.3) return;
+    const s = 投影(q), r = 0.35 * F / q[2];
+    橢圓(s[0], s[1], r, r * 0.35, '#fff6c9');
+  });
+}
+
+// ================== 畫圖:一個籠子 ==================
+function 畫籠子(i) {
+  const S = SLOTS[i], sx = S.x, sz = S.z, side = Math.sign(sx);
+  const c = cages[i];
+  // 桌子
+  盒子(sx - 0.75, sx + 0.75, 0, 0.8, sz - 1.25, sz + 1.25, '#d9a96f', '#c58f55', '#c99660');
+  // 桌子上的號碼牌
+  const lab = 轉到眼睛(sx - side * 0.76, 0.45, sz);
+  if (lab[2] > 0.3 && side * (cam.x - (sx - side * 0.76)) < 0) {
+    const s = 投影(lab);
+    ctx.font = 'bold ' + Math.min(60, 0.2 * F / lab[2]) + 'px ' + 字體;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff8ef';
+    ctx.fillText(c ? (i + 1) + ' 號籠' : '空位', s[0], s[1]);
+  }
+  if (!c) {
+    const p = 轉到眼睛(sx, 1.15, sz);
+    if (p[2] > 0.3) {
+      const s = 投影(p);
+      ctx.font = 'bold ' + Math.min(70, 0.2 * F / p[2]) + 'px ' + 字體;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#a58cc0';
+      ctx.fillText('🏠 可以買新籠子', s[0], s[1]);
+    }
+    return;
+  }
+
+  const X0 = sx - 0.65, X1 = sx + 0.65, Y0 = 0.95, Y1 = 1.9, Z0 = sz - 1.15, Z1 = sz + 1.15;
+  // 底盤和木屑
+  盒子(X0 - 0.04, X1 + 0.04, 0.8, 0.95, Z0 - 0.04, Z1 + 0.04, '#f8e3bb', '#9ec3ea', '#9ec3ea');
+
+  // 籠子的四面鐵條:先畫後面的,再畫裡面的東西,最後畫前面的
+  const faces = [
+    { vis: cam.x < X0, bars: () => { for (let z = Z0; z <= Z1 + 0.001; z += 0.143) 線([X0, Y0, z], [X0, Y1, z]); } , ctr: [X0, 1.4, sz], quad: [[X0, Y0, Z0], [X0, Y0, Z1], [X0, Y1, Z1], [X0, Y1, Z0]] },
+    { vis: cam.x > X1, bars: () => { for (let z = Z0; z <= Z1 + 0.001; z += 0.143) 線([X1, Y0, z], [X1, Y1, z]); } , ctr: [X1, 1.4, sz], quad: [[X1, Y0, Z0], [X1, Y0, Z1], [X1, Y1, Z1], [X1, Y1, Z0]] },
+    { vis: cam.z < Z0, bars: () => { for (let x = X0; x <= X1 + 0.001; x += 0.13) 線([x, Y0, Z0], [x, Y1, Z0]); } , ctr: [sx, 1.4, Z0], quad: [[X0, Y0, Z0], [X1, Y0, Z0], [X1, Y1, Z0], [X0, Y1, Z0]] },
+    { vis: cam.z > Z1, bars: () => { for (let x = X0; x <= X1 + 0.001; x += 0.13) 線([x, Y0, Z1], [x, Y1, Z1]); } , ctr: [sx, 1.4, Z1], quad: [[X0, Y0, Z1], [X1, Y0, Z1], [X1, Y1, Z1], [X0, Y1, Z1]] },
+    { vis: false, bars: () => { for (let z = Z0; z <= Z1 + 0.001; z += 0.2) 線([X0, Y1, z], [X1, Y1, z]); }, ctr: [sx, Y1, sz] },
+  ];
+  const 畫鐵條 = f => {
+    const p = 轉到眼睛(f.ctr[0], f.ctr[1], f.ctr[2]);
+    ctx.lineWidth = clamp(0.025 * F / Math.max(p[2], 0.3), 0.6, 3);
+    ctx.strokeStyle = 'rgba(110,140,190,.7)';
+    f.bars();
+    ctx.strokeStyle = '#8fa9d4'; ctx.lineWidth *= 1.6;
+    if (f.quad) { 線(f.quad[0], f.quad[1]); 線(f.quad[1], f.quad[2]); 線(f.quad[2], f.quad[3]); 線(f.quad[3], f.quad[0]); }
+  };
+  faces.filter(f => !f.vis).forEach(畫鐵條);
+
+  // 籠子裡的東西,遠的先畫
+  const 東西 = [];
+  const 籠深 = 轉到眼睛(sx, 1.2, sz)[2];
+  if (c.toy) 東西.push({ w: [sx - side * 0.1, 1.3, sz + 0.75], draw: (s, d) => 畫滾輪(s[0], s[1], (0.33 * F / d) / 32, c.hamster && c.hamster.act === 'wheel' ? time * 12 : 0) });
+  // 布置的東西
+  if (c.deco.house) 東西.push({ w: [sx + side * 0.15, 0.95, sz - 0.68], draw: (s, d) => 畫小木屋(s[0], s[1], (0.5 * F / d) / 76) });
+  if (c.deco.bridge) 東西.push({ w: [sx, 0.95, sz - 0.15], draw: (s, d) => 畫小橋(s[0], s[1], (0.55 * F / d) / 80) });
+  if (c.deco.swing) 東西.push({ w: [sx, 0.95, sz + 0.32], draw: (s, d) => {
+    const h = c.hamster, 盪 = h && h.act === 'swing';
+    const a = 盪 ? Math.sin(time * 3) * 0.5 : Math.sin(time * 1.2) * 0.08;
+    const seat = 畫鞦韆(s[0], s[1], (0.62 * F / d) / 62, a);
+    if (盪) {   // 倉鼠坐在鞦韆上
+      const hk = (0.5 * F / d) / 70 * 0.75, hx = seat[0], hy = seat[1] - 24 * hk;
+      畫倉鼠(hx, hy, h, hk);
+      hits.push({ type: 'ham', i, order: 1, depth: 籠深, cx: hx, cy: hy, test: (x, y) => Math.hypot(x - hx, y - hy) < Math.max(42 * hk, 16) });
+    }
+  } });
+  if (c.hamster) {
+    const h = c.hamster;
+    東西.push({ w: [sx + h.ox, 1.16 + h.lift, sz + h.oz], bias: (h.act === 'sleep' || h.act === 'bridge') ? 0.3 : 0, draw: (s, d) => {
+      if (h.act === 'swing') return;   // 盪鞦韆的時候,由鞦韆來畫
+      const k = (0.5 * F / d) / 70;
+      if (h.act === 'dig') {
+        // 挖洞:身體鑽進木屑裡,木屑往兩邊飛
+        畫倉鼠(s[0], s[1] + 14 * k, h, k);
+        ctx.save(); ctx.translate(s[0], s[1]); ctx.scale(k, k);
+        橢圓(0, 30, 46, 16, '#f3d9a8'); 橢圓(0, 25, 34, 10, '#f8e3bb');
+        ctx.fillStyle = '#dcb47a';
+        for (let n = 0; n < 6; n++) {
+          const ph = (time * 1.8 + n / 6) % 1, dir = n % 2 ? 1 : -1;
+          ctx.fillRect(dir * (14 + ph * 36) - 2, 14 - Math.sin(ph * Math.PI) * 40, 5, 3);
+        }
+        ctx.restore();
+      } else if (h.act === 'sleep') {
+        // 在小木屋門口睡覺
+        畫倉鼠(s[0], s[1] + 8 * k, h, k * 0.75);
+        ctx.font = Math.min(80, 20 * k) + 'px ' + 表情字; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('💤', s[0] + 26 * k, s[1] - 52 * k - Math.abs(Math.sin(time * 2)) * 8 * k);
+      } else {
+        畫倉鼠(s[0], s[1], h, k);
+        if (h.act === 'nap') {   // 原地打瞌睡
+          ctx.font = Math.min(80, 20 * k) + 'px ' + 表情字; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText('💤', s[0] + 32 * k, s[1] - 40 * k - Math.abs(Math.sin(time * 2)) * 8 * k);
+        }
+      }
+      if (h.act === 'wheel') {
+        // 在滾輪裡面跑:把滾輪前面的框再畫一次,看起來就在輪子裡
+        const r = 0.33 * F / d;
+        ctx.strokeStyle = 'rgba(241,154,176,.85)'; ctx.lineWidth = Math.max(1.5, r * 0.15);
+        ctx.beginPath(); ctx.arc(s[0], s[1] - 0.14 * F / d, r, 0, Math.PI * 2); ctx.stroke();
+      }
+      hits.push({ type: 'ham', i, order: 1, depth: 籠深, cx: s[0], cy: s[1], test: (x, y) => Math.hypot(x - s[0], y - s[1]) < Math.max(42 * k, 16) });
+      if (c.hamster.superT > 0) {
+        ctx.font = Math.min(90, 18 * k * 1.3) + 'px ' + 表情字; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        for (let n = 0; n < 3; n++) {
+          const a = time * 2 + n * 2.1;
+          ctx.fillText('✨', s[0] + Math.cos(a) * 55 * k, s[1] - 10 * k + Math.sin(a) * 28 * k);
+        }
+      }
+    } });
+  } else {
+    東西.push({ w: [sx, 1.3, sz], draw: (s, d) => {
+      ctx.font = 'bold ' + Math.min(60, 0.16 * F / d) + 'px ' + 字體;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#8a7a9c';
+      ctx.fillText('🚚 新成員路上…', s[0], s[1]);
+    } });
+  }
+  c.poops.forEach((po, p) => {
+    東西.push({ w: [sx + po.x, 1.0, sz + po.z], draw: (s, d) => {
+      const k = (0.2 * F / d) / 20;
+      畫便便(s[0], s[1], k, po.x);
+      hits.push({ type: 'poop', i, p, order: 0, depth: 籠深, cx: s[0], cy: s[1], test: (x, y) => Math.hypot(x - s[0], y - s[1]) < Math.max(18 * k, 14) });
+    } });
+  });
+  東西.forEach(o => { o.p = 轉到眼睛(o.w[0], o.w[1], o.w[2]); });
+  東西.filter(o => o.p[2] > 0.25).sort((a, b) => (b.p[2] - (b.bias || 0)) - (a.p[2] - (a.bias || 0))).forEach(o => o.draw(投影(o.p), o.p[2]));
+
+  // 前面的鐵條,加一點點玻璃的亮光
+  faces.filter(f => f.vis).forEach(f => { 多邊形(f.quad, 'rgba(255,255,255,.10)', 'rgba(255,255,255,0)'); 畫鐵條(f); });
+
+  // 整個籠子都可以點(放滾輪用)
+  const 角 = [];
+  [X0, X1].forEach(x => [Y0 - 0.15, Y1].forEach(y => [Z0, Z1].forEach(z => { const p = 轉到眼睛(x, y, z); if (p[2] > NEAR) 角.push(投影(p)); })));
+  if (角.length && 籠深 > 0.3) {
+    const xs = 角.map(p => p[0]), ys = 角.map(p => p[1]);
+    const a = Math.min(...xs), b = Math.max(...xs), t = Math.min(...ys), u = Math.max(...ys);
+    hits.push({ type: 'cage', i, order: 2, depth: 籠深, cx: (a + b) / 2, cy: (t + u) / 2, test: (x, y) => x >= a && x <= b && y >= t && y <= u });
+  }
+
+  // 籠子上面的開心度條
+  const bp = 轉到眼睛(sx, 2.2, sz);
+  if (bp[2] > 0.5) {
+    const s = 投影(bp), k = clamp((F / bp[2]) / 107, 0.35, 1.3);
+    ctx.save(); ctx.translate(s[0], s[1]); ctx.scale(k, k);
+    const h = c.hamster, bx = -70, by = -7, bw = 140;
+    ctx.fillStyle = 'rgba(255,255,255,.92)'; rr(bx - 26, by - 4, bw + 34, 22, 11); ctx.fill();
+    ctx.font = '13px ' + 表情字; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('💖', bx - 13, by + 7);
+    ctx.fillStyle = '#eee6f3'; rr(bx, by + 1, bw, 12, 6); ctx.fill();
+    if (h) {
+      const v = h.happy;
+      ctx.fillStyle = h.superT > 0 ? '#f08cb5' : v < 25 ? '#ef9a8f' : v < 60 ? '#f5c96a' : '#8fd18f';
+      if (v > 1) { rr(bx, by + 1, bw * v / 100, 12, 6); ctx.fill(); }
+      // 名牌:個性 + 名字
+      const 牌 = h.個性.icon + ' ' + h.個性.名 + ' ' + h.名;
+      ctx.font = 'bold 13px ' + 字體;
+      const pw = ctx.measureText(牌).width + 22;
+      ctx.fillStyle = h.個性.色; rr(-pw / 2, -37, pw, 24, 12); ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.fillText(牌, 0, -24);
+      ctx.font = 'bold 14px ' + 字體;
+      if (h.superT > 0) { ctx.fillStyle = '#d94f8a'; ctx.fillText('超開心!', 0, -52); }
+      else if (v < 25) { ctx.fillStyle = '#c4565a'; ctx.fillText('肚子餓哭哭…', 0, -52); }
+    }
+    ctx.restore();
+  }
+}
+
+// ================== 畫圖:客人 ==================
+function 畫客人(k) {
+  const p = 轉到眼睛(k.x, 0.75, k.z);
+  if (p[2] < 0.5) return;
+  const walking = k.state !== 'wait';
+  const s = 投影(p), size = Math.min(260, 1.5 * F / p[2]);
+  const bob = walking ? -Math.abs(Math.sin(time * 9)) * size * 0.05 : 0;
+  // 影子
+  const g = 投影(轉到眼睛(k.x, 0, k.z));
+  ctx.globalAlpha = 0.18; 橢圓(g[0], g[1], size * 0.3, size * 0.08, '#6a4a3a'); ctx.globalAlpha = 1;
+  ctx.font = size + 'px ' + 表情字; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(k.emoji, s[0], s[1] + bob);
+  if (k.pet) {
+    畫倉鼠(s[0] + size * 0.35, s[1] + size * 0.15 + bob, k.pet, size / 200);
+    ctx.font = size * 0.3 + 'px ' + 表情字;
+    ctx.fillText('💕', s[0], s[1] - size * 0.6 - Math.abs(Math.sin(time * 5)) * size * 0.05);
+  }
+  if (k.state === 'wait') {
+    const q = 投影(轉到眼睛(k.x, 1.75, k.z)), m = clamp((F / p[2]) / 107, 0.45, 1.4);
+    ctx.save(); ctx.translate(q[0], q[1]); ctx.scale(m, m);
+    ctx.fillStyle = '#ffffff'; rr(-64, -13, 128, 26, 13); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-6, 12); ctx.lineTo(6, 12); ctx.lineTo(0, 21); ctx.fill();
+    ctx.fillStyle = '#7a5a8c'; ctx.font = 'bold 13px ' + 字體;
+    ctx.fillText('想帶超開心的 💖', 0, 0);
+    ctx.restore();
+  }
+}
+
+// 看不到的客人,在畫面邊邊提醒
+function 畫畫面外的客人() {
+  let 左 = 0, 右 = 0;
+  customers.forEach(k => {
+    if (k.state === 'leave') return;
+    const p = 轉到眼睛(k.x, 0.75, k.z);
+    const sx = p[2] > 0.5 ? 投影(p)[0] : null;
+    if (sx !== null && sx > 20 && sx < W - 20) return;
+    const 在右 = p[2] > 0.5 ? sx >= W - 20 : p[0] > 0;
+    const y = 240 + (在右 ? 右++ : 左++) * 40;
+    const ix = 在右 ? W - 80 : 80;
+    ctx.fillStyle = 'rgba(255,255,255,.94)'; rr(ix - 66, y - 16, 132, 32, 16); ctx.fill();
+    ctx.fillStyle = '#7a5a8c'; ctx.font = 'bold 14px ' + 字體; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(在右 ? '客人 ' + k.emoji + ' 在這邊 ▶' : '◀ 客人 ' + k.emoji + ' 在這邊', ix, y);
+  });
+}
+
+function 畫方向鍵() {
+  方向鍵.forEach(b => {
+    ctx.globalAlpha = hold === b.id ? 1 : 0.78;
+    橢圓(b.x, b.y, 22, 22, '#ffffff');
+    ctx.fillStyle = '#9b7fd0'; ctx.font = 'bold 20px ' + 字體; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(b.t, b.x, b.y + 1);
+    ctx.globalAlpha = 1;
+  });
+}
+
+function 畫3D世界() {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, 0, W, BAR_Y); ctx.clip();
+  ctx.fillStyle = '#f6effc'; ctx.fillRect(0, 0, W, BAR_Y);
+  hits = [];
+  畫房間();
+  // 籠子(含空位)和客人,遠的先畫
+  const 清單 = [];
+  for (let i = 0; i < SLOTS.length; i++) 清單.push({ d: 轉到眼睛(SLOTS[i].x, 1, SLOTS[i].z)[2], draw: () => 畫籠子(i) });
+  customers.forEach(k => 清單.push({ d: 轉到眼睛(k.x, 1, k.z)[2] - 0.5, draw: () => 畫客人(k) }));
+  清單.sort((a, b) => b.d - a.d).forEach(o => o.draw());
+  // 飄字
+  floats.forEach(f => {
+    const p = 轉到眼睛(f.x, f.y, f.z);
+    if (p[2] < 0.4) return;
+    const s = 投影(p);
+    ctx.globalAlpha = Math.min(1, f.t * 1.5);
+    ctx.font = 'bold ' + Math.round(clamp(80 / p[2], 13, 26)) + 'px ' + 字體; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 4; ctx.strokeStyle = '#ffffff'; ctx.strokeText(f.text, s[0], s[1]);
+    ctx.fillStyle = f.color; ctx.fillText(f.text, s[0], s[1]);
+    ctx.globalAlpha = 1;
+  });
+  ctx.restore();
+}
+
+function 畫上方() {
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,255,255,.92)'; rr(12, 12, 140, 36, 18); ctx.fill();
+  ctx.fillStyle = '#b07415'; ctx.font = 'bold 18px ' + 字體;
+  ctx.fillText('💰 ' + money + ' 元', 26, 31);
+  ctx.fillStyle = 'rgba(255,255,255,.92)'; rr(160, 12, 178, 36, 18); ctx.fill();
+  ctx.fillStyle = '#5c8a5c'; ctx.font = 'bold 16px ' + 字體;
+  ctx.fillText('🏡 找到新家 ' + adopted + ' 隻', 174, 31);
+  const b = 按鈕們.find(x => x.id === tool);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(255,255,255,.92)'; rr(W - 200, 12, 188, 36, 18); ctx.fill();
+  ctx.fillStyle = '#7a5a8c'; ctx.font = 'bold 15px ' + 字體;
+  // 喇叭按鈕
+  橢圓(W - 232, 30, 18, 18, 'rgba(255,255,255,.92)');
+  ctx.font = '18px ' + 表情字; ctx.textAlign = 'center';
+  ctx.fillText(音效開 ? '🔊' : '🔇', W - 232, 31);
+  ctx.textAlign = 'right'; ctx.fillStyle = '#7a5a8c'; ctx.font = 'bold 15px ' + 字體;
+  ctx.fillText('手上拿著:' + (tool === 'bento' ? '🍱 ' + 手上便當.join('') : b.icon + ' ' + b.名), W - 26, 31);
+  if (toast.t > 0) {
+    ctx.globalAlpha = Math.min(1, toast.t * 2);
+    ctx.font = 'bold 17px ' + 字體; ctx.textAlign = 'center';
+    const tw = ctx.measureText(toast.text).width + 40;
+    const ty = 便當開 ? 242 : 84;   // 做便當的時候,訊息改到便當盒下面,才不會擋住標題
+    ctx.fillStyle = '#7a5a8c'; rr(W / 2 - tw / 2, ty - 20, tw, 38, 19); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.fillText(toast.text, W / 2, ty);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function 畫工具列() {
+  ctx.fillStyle = '#fff8f1'; ctx.fillRect(0, BAR_Y, W, H - BAR_Y);
+  ctx.fillStyle = '#ecd9c6'; ctx.fillRect(0, BAR_Y, W, 3);
+  // 角落的小店長
+  ctx.save();
+  rr(10, BAR_Y + 8, 110, H - BAR_Y - 16, 14); ctx.fillStyle = '#d8e9fb'; ctx.fill(); ctx.clip();
+  const 有哭哭 = cages.some(c => c.hamster && c.hamster.happy < 25 && c.hamster.superT <= 0);
+  const m = mood.t > 0 ? mood.type : 有哭哭 ? 'worry' : 'smile';
+  const jump = m === 'happy' ? -Math.abs(Math.sin(time * 8)) * 4 : 0;
+  畫店長(60, BAR_Y + 40 + jump, 27, m);
+  ctx.restore();
+  按鈕們.forEach((b, i) => {
+    const x = 按鈕X(i), y = 按鈕Y;
+    const 選到 = tool === b.id;
+    let 不夠 = false;
+    if (b.id === 'good') 不夠 = money < SETTINGS.好飼料價;
+    if (b.id === 'toy') 不夠 = money < SETTINGS.玩具價;
+    if (b.id === 'cage') 不夠 = money < SETTINGS.籠子價 || cages.length >= SETTINGS.最多籠子;
+    ctx.globalAlpha = 不夠 && !選到 ? 0.5 : 1;
+    ctx.fillStyle = 選到 ? '#ffe2eb' : '#ffffff'; rr(x, y, 按鈕W, 按鈕H, 14); ctx.fill();
+    ctx.strokeStyle = 選到 ? '#e98aa6' : '#e6d4c4'; ctx.lineWidth = 選到 ? 3 : 2; ctx.stroke();
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+    ctx.font = '22px ' + 表情字; ctx.fillText(b.icon, x + 19, y + 33);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#4a3b5c'; ctx.font = 'bold 14px ' + 字體; ctx.fillText(b.名, x + 36, y + 24);
+    ctx.fillStyle = '#9a7f63'; ctx.font = '11px ' + 字體;
+    const 價 = b.id === 'cage' && cages.length >= SETTINGS.最多籠子 ? '已經滿了' : b.價;
+    ctx.fillText(價, x + 36, y + 46);
+    ctx.globalAlpha = 1;
+  });
+}
+
+function 畫開始畫面() {
+  // 背景:鏡頭在店中間慢慢轉圈
+  cam.x = 0; cam.z = 9; cam.yaw = time * 0.25;
+  畫3D世界();
+  ctx.fillStyle = 'rgba(255,248,241,.72)'; ctx.fillRect(0, 0, W, H);
+  畫店長(200, 220 + Math.sin(time * 2) * 4, 78, 'smile');
+  [
+    { color: 顏色們[0], acc: 'bow', happy: 100, superT: 1, eatT: 0, bornT: 0 },
+    { color: 顏色們[1], acc: 'hat', happy: 80, superT: 0, eatT: 0, bornT: 0 },
+    { color: 顏色們[2], acc: 'none', happy: 80, superT: 0, eatT: 0, bornT: 0 },
+  ].forEach((h, i) => 畫倉鼠(110 + i * 90, 470, h, 0.9));
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#7a5a8c'; ctx.font = 'bold 50px ' + 字體;
+  ctx.fillText('毛毛倉鼠屋 3D', 560, 90);
+  ctx.fillStyle = '#b07490'; ctx.font = 'bold 17px ' + 字體;
+  ctx.fillText('走進店裡,幫每一隻倉鼠找到新家 🏡', 560, 136);
+  const 說明 = [
+    '🚶 W / S 前進後退,A / D 轉身',
+    '🐹 點倉鼠餵飼料,讓牠超開心 💖',
+    '💩 看到便便,點一下就清乾淨',
+    '🏡 客人會帶走超開心的倉鼠,付 20 元',
+    '🌻 用錢買好飼料、滾輪和新籠子',
+  ];
+  ctx.fillStyle = 'rgba(255,255,255,.88)'; rr(380, 170, 360, 200, 18); ctx.fill();
+  ctx.fillStyle = '#4a3b5c'; ctx.font = '16px ' + 字體; ctx.textAlign = 'left';
+  說明.forEach((t, i) => ctx.fillText(t, 404, 202 + i * 34));
+  const p = 1 + Math.sin(time * 4) * 0.03;
+  ctx.save(); ctx.translate(560, 420); ctx.scale(p, p);
+  ctx.fillStyle = '#e98aa6'; rr(-150, -30, 300, 60, 30); ctx.fill();
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 22px ' + 字體; ctx.textAlign = 'center';
+  ctx.fillText('👆 點一下開店!', 0, 1);
+  ctx.restore();
+  ctx.fillStyle = '#8a7a9c'; ctx.font = '14px ' + 字體;
+  ctx.fillText('(或按空白鍵)', 560, 470);
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  if (state === 'start') { 畫開始畫面(); return; }
+  畫3D世界();
+  畫畫面外的客人();
+  畫方向鍵();
+  if (便當開) 畫便當畫面();
+  if (布置開 >= 0) 畫布置畫面();
+  畫上方();
+  // 常駐操作提示
+  ctx.font = '13px ' + 字體; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  const 提示 = 用過鍵盤 ? 'W / S 前進後退 ・ A / D 轉身 ・ 點倉鼠餵飼料' : '👆 鍵盤沒反應?先點一下畫面,或按右下角的箭頭';
+  const tw = ctx.measureText(提示).width;
+  ctx.fillStyle = 'rgba(255,255,255,.85)'; rr(12, 448, tw + 20, 20, 10); ctx.fill();
+  ctx.fillStyle = '#6a5a7c'; ctx.fillText(提示, 22, 458);
+  畫工具列();
+}
+
+// ================== 鍵盤(用 e.code,中文輸入法也能用) ==================
+function 取得焦點() { try { window.focus(); cv.focus({ preventScroll: true }); } catch (e) {} }
+function 鍵名(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c === 'Space') return ' ';
+  if (c.indexOf('Arrow') === 0) return c;
+  const k = e.key || '';
+  return k.length === 1 ? k.toLowerCase() : k;
+}
+const 遊戲鍵 = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's', ' '];
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e);
+  if (遊戲鍵.indexOf(k) < 0) return;
+  e.preventDefault();
+  開音效();
+  用過鍵盤 = true;
+  keys[k] = true;
+  if (k === ' ' && state !== 'playing') 重新開始();
+});
+window.addEventListener('keyup', e => { keys[鍵名(e)] = false; });
+window.addEventListener('blur', () => { keys = {}; hold = null; });
+
+// ================== 滑鼠 / 手指 ==================
+function 位置(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+}
+cv.addEventListener('pointerdown', e => {
+  取得焦點();
+  開音效();
+  const p = 位置(e);
+  if (state === 'playing' && !便當開 && 布置開 < 0) {
+    const b = 方向鍵.find(b => Math.hypot(p.x - b.x, p.y - b.y) < 26);
+    if (b) { hold = b.id; return; }
+  }
+  點畫面(p.x, p.y);
+});
+window.addEventListener('pointerup', () => { hold = null; });
+cv.addEventListener('pointercancel', () => { hold = null; });
+cv.addEventListener('pointerleave', () => { hold = null; });
+window.addEventListener('pointerdown', 取得焦點);
+取得焦點();
+
+// ================== 開始跑 ==================
+建立世界();
+let last = 0;
+function loop(t) {
+  const dt = last ? Math.min(0.05, (t - last) / 1000) : 0;
+  last = t;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+
+</html>

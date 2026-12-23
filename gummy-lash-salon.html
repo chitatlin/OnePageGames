@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>軟糖睫毛沙龍</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: tender, gentle, a little silly — "I want to take good care of you"
+   IDEA: a pastel salon treatment bed seen from above; the customer's sleepy face is the board
+   PICTURE: the big round face with closed eyes, lashes you pluck, coat, curl and comb
+   COLOUR and TYPE: strawberry milk pink ground, mint support, cherry accent; Zen Maru Gothic rounded
+   LAYOUT: small title, game board on top, step pills + hearts + speech bubble around it */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffe3ea,#2a1d2b);--card:light-dark(#fff6f8,#3a2839);--ink:light-dark(#5a2f42,#ffe7ef);
+--soft:light-dark(#b07a90,#d6a9bd);--mint:light-dark(#bfeee0,#2f6a5d);--cherry:#ff5f8a;--pad:light-dark(#ffc4d4,#7a4560);
+--line:light-dark(#f6c6d4,#5a3c55)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Maru Gothic","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip;
+background-image:radial-gradient(circle at 12px 12px,light-dark(#ffd1dd,#382637) 3px,transparent 4px);background-size:34px 34px}
+.wrap{max-width:820px;margin:0 auto;padding:18px max(4vw,12px) 40px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+h1{font-size:clamp(26px,5vw,36px);line-height:1.05;margin:0;font-weight:900;text-wrap:balance}
+h1 small{display:block;font-size:14px;font-weight:500;color:var(--soft);margin-top:4px}
+.coins{display:flex;align-items:center;gap:8px;background:var(--card);border-radius:999px;padding:6px 14px 6px 8px;font-weight:700;box-shadow:0 3px 0 var(--line)}
+.coins i{width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff3b0,#ffc93c 60%,#e9a400);display:inline-block}
+.btn{font:inherit;font-weight:700;border:0;border-radius:999px;min-height:44px;padding:0 20px;cursor:pointer;background:var(--cherry);color:#fff;box-shadow:0 4px 0 #d23c68;transition:transform .1s}
+.btn:active{transform:translateY(3px);box-shadow:0 1px 0 #d23c68}
+.btn.ghost{background:var(--card);color:var(--ink);box-shadow:0 4px 0 var(--line)}
+.btn:focus-visible,.icon:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.icon{width:44px;height:44px;border-radius:50%;border:0;background:var(--card);color:var(--ink);box-shadow:0 3px 0 var(--line);cursor:pointer;font:inherit;font-weight:700}
+.board{background:var(--card);border-radius:32px;padding:14px;box-shadow:0 8px 0 var(--line),0 18px 40px light-dark(#f3a9bf55,#0006);position:relative}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:10px}
+.step{border-radius:16px;padding:6px 4px;text-align:center;font-size:14px;font-weight:700;background:var(--bg);color:var(--soft);transition:.3s}
+.step b{display:block;font-size:13px;font-weight:500}
+.step.on{background:var(--cherry);color:#fff}.step.on b{color:#fff}
+.step.done{background:var(--mint);color:var(--ink)}
+.stage{position:relative;border-radius:24px;overflow:hidden;background:light-dark(#fdeff4,#2f2130);touch-action:none}
+#g{display:block;width:100%;height:auto;aspect-ratio:600/470;user-select:none;-webkit-user-select:none}
+@media(pointer:fine){#g{cursor:none}}
+.hud{display:flex;align-items:center;gap:12px;margin-top:12px;flex-wrap:wrap}
+.bar{flex:1 1 200px;height:18px;background:var(--bg);border-radius:999px;overflow:hidden}
+.bar>div{height:100%;width:0;background:repeating-linear-gradient(-45deg,var(--cherry) 0 10px,#ff86a6 10px 20px);border-radius:999px;transition:width .2s}
+.hearts{display:flex;gap:3px}.hearts svg{width:24px;height:24px}
+.bubble{margin-top:12px;background:var(--bg);border-radius:20px;padding:12px 16px;position:relative;min-height:74px}
+.bubble::before{content:"";position:absolute;top:-10px;left:42px;border:10px solid transparent;border-top:0;border-bottom-color:var(--bg)}
+.bubble .who{font-weight:900}.bubble .hint{color:var(--soft);font-size:15px;display:block}
+.over{position:absolute;inset:0;display:none;place-items:center;background:light-dark(#fff6f8e6,#2a1d2be6);border-radius:32px;padding:20px;text-align:center;z-index:2}
+.over.show{display:grid}
+.over h2{font-size:clamp(28px,5vw,42px);line-height:1.05;margin:0 0 6px;font-weight:900}
+.stars{display:flex;justify-content:center;gap:8px;margin:14px 0}.stars svg{width:56px;height:56px}
+.over p{margin:6px auto 16px;max-width:36ch}
+.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.foot{color:var(--soft);font-size:13px;text-align:center;margin-top:16px}
+.pop{animation:pop .45s}
+@keyframes pop{0%{transform:scale(.6)}70%{transform:scale(1.08)}100%{transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.pop{animation:none}.bar>div,.step{transition:none}}
+@media(max-width:600px){.step{font-size:13px}.step b{display:none}.board{border-radius:24px;padding:10px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>軟糖睫毛沙龍<small>輕輕的、慢慢的，好好照顧每一位客人</small></h1>
+  <div class="row"><div class="coins"><i></i><span id="coins">0</span></div><button class="icon" id="snd" aria-label="音效開關">♪</button></div>
+</header>
+<div class="board">
+  <div class="steps" id="steps"></div>
+  <div class="stage"><svg id="g" viewBox="0 0 600 470" role="img" aria-label="躺在美容床上的客人臉部"></svg></div>
+  <div class="hud"><div class="bar" aria-label="進度"><div id="prog"></div></div><div class="hearts" id="hearts" aria-label="舒適度"></div></div>
+  <div class="bubble"><span class="who" id="who"></span>：<span id="say"></span><span class="hint" id="hint"></span></div>
+  <div class="over show" id="over"></div>
+</div>
+<p class="foot">滑鼠或手指操作 · 動作太粗魯，客人的愛心會減少喔</p>
+</div>
+<script>
+{
+const $=s=>document.querySelector(s), svg=$('#g'), NS='http://www.w3.org/2000/svg';
+const STEPS=[
+ {n:'卸除',d:'拔掉舊嫁接',tool:'tweezer',hint:'用鑷子點一下粗粗黑黑、有白色膠點的嫁接睫毛。別夾到真睫毛！'},
+ {n:'上藥水',d:'塗捲翹液',tool:'brush',hint:'按住拖曳刷子，沿著睫毛根部塗滿粉紅藥水。'},
+ {n:'翻捲',d:'往上撥',tool:'wand',hint:'按住睫毛慢慢往上推，讓它們捲起來。太快客人會痛喔～'},
+ {n:'梳整',d:'梳順收尾',tool:'spoolie',hint:'用睫毛刷左右刷過睫毛尖端，梳得整整齊齊。'}];
+const GUESTS=[
+ {name:'小桃',skin:'#ffe1cf',hair:'#5b3326',band:'#ffb3c7',lines:['第一次來，有點緊張…','嗯…好舒服喔','捲捲的好可愛！','我會再來的～']},
+ {name:'阿萌',skin:'#f5cfb3',hair:'#2d2530',band:'#a8e6d4',lines:['上次嫁接好重，幫我拿掉','藥水涼涼的','我快睡著了…','睜眼的時候好亮！']},
+ {name:'糖糖',skin:'#ffeadd',hair:'#9a5a3a',band:'#ffe08a',lines:['明天要去約會！','味道香香的','手好輕喔','完美！謝謝你照顧我']}];
+let G,guest=0,coins=0,stage=0,comfort=5,lashes=[],exts=[],ptr=null,last=null,cool=0,t0=0,sound=true,ac,dirty=true,zz=0;
+const eyes=[{x:205,y:255},{x:395,y:255}];
+function bez(e,t){const a=(1-t)**2,b=2*(1-t)*t,c=t*t;return{x:a*(e.x-62)+b*e.x+c*(e.x+62),y:a*e.y+b*(e.y+34)+c*e.y}}
+function geo(l){const B=bez(eyes[l.e],l.t),sp=(l.t-.5)*2,j=l.j*(1-(l.comb||0));
+ const dx=(sp*.55+j)*l.L,dy=l.L*Math.cos(l.c*Math.PI*.82);
+ const T={x:B.x+dx,y:B.y+dy},C={x:B.x+dx*.25,y:B.y+(dy>0?dy*.7:l.L*.38)};return{B,C,T}}
+function newGuest(){G=GUESTS[guest%GUESTS.length];stage=0;comfort=5;lashes=[];exts=[];zz=0;
+ eyes.forEach((_,e)=>{for(let i=0;i<14;i++)lashes.push({e,t:.06+i*.88/13,L:24+Math.sin(i/13*Math.PI)*8,c:0,j:(Math.random()-.5)*.5,coat:0,comb:0});
+  const used=new Set();for(let k=0;k<6;k++){let t;do t=.12+Math.round(Math.random()*15)/15*.76;while(used.has(t));used.add(t);exts.push({e,t,L:44+Math.random()*6,c:.05,j:(Math.random()-.5)*.4,gone:0})}});
+ t0=performance.now();ui();say(0)}
+function say(i){$('#who').textContent=G.name;$('#say').textContent=G.lines[i];$('#hint').textContent=stage<4?STEPS[stage].hint:''}
+function progress(){if(stage===0)return exts.filter(x=>x.gone).length/exts.length;
+ if(stage===1)return lashes.filter(l=>l.coat).length/lashes.length;
+ if(stage===2)return lashes.reduce((s,l)=>s+Math.min(1,l.c/.95),0)/lashes.length;
+ if(stage===3)return lashes.reduce((s,l)=>s+l.comb,0)/lashes.length;return 1}
+function ui(){$('#steps').innerHTML=STEPS.map((s,i)=>`<div class="step ${i<stage?'done':i===stage?'on':''}">${s.n}<b>${s.d}</b></div>`).join('');
+ $('#hearts').innerHTML=[0,1,2,3,4].map(i=>`<svg viewBox="0 0 24 24"><path d="M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z" fill="${i<comfort?'#ff5f8a':'none'}" stroke="#ff5f8a" stroke-width="2"/></svg>`).join('');
+ $('#prog').style.width=Math.round(progress()*100)+'%';$('#coins').textContent=coins}
+function beep(f,d=.08,type='sine',v=.08){if(!sound)return;try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;g.gain.value=v;g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+function ouch(msg){const n=performance.now();if(n<cool)return;cool=n+1200;comfort=Math.max(0,comfort-1);$('#say').textContent=msg;beep(180,.25,'triangle',.1);ui();flash=1}
+let flash=0;
+function next(){beep(660);beep(990,.15);stage++;ui();if(stage>=4)return finish();say(stage);if(stage===2)zz=1}
+function check(){ui();if(progress()>=.999)setTimeout(next,250)}
+function pt(e){const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(svg.getScreenCTM().inverse())}
+function dseg(p,a,b){const vx=b.x-a.x,vy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*vx+(p.y-a.y)*vy)/(vx*vx+vy*vy||1)));return Math.hypot(p.x-a.x-vx*t,p.y-a.y-vy*t)}
+function dl(p,l){const{B,C,T}=geo(l);return Math.min(dseg(p,B,C),dseg(p,C,T))}
+function down(e){if($('#over').classList.contains('show'))return;svg.setPointerCapture(e.pointerId);ptr=pt(e);last=ptr;dirty=true;
+ if(stage===0){let best=null,bd=14;exts.forEach(x=>{if(x.gone)return;const d=dl(ptr,x);if(d<bd){bd=d;best=x}});
+  if(best){best.gone=.01;beep(880+Math.random()*200);check()}
+  else if(lashes.some(l=>dl(ptr,l)<6))ouch('唉唷！那是我的真睫毛～')}
+ else move(e)}
+function move(e){ptr=pt(e);dirty=true;if(!last||!e.buttons&&e.pointerType==='mouse'){last=null;return}
+ const dx=ptr.x-last.x,dy=ptr.y-last.y;let hit=false;
+ if(stage===1)lashes.forEach(l=>{if(!l.coat){const{B}=geo(l);if(Math.hypot(ptr.x-B.x,ptr.y-B.y)<22||dl(ptr,l)<12){l.coat=1;hit=true}}});
+ if(stage===2){if(-dy>34)ouch('嗚…輕一點點～');
+  lashes.forEach(l=>{const{B}=geo(l);if(Math.abs(B.x-ptr.x)<30&&ptr.y>B.y-90&&ptr.y<B.y+60&&dy<0&&l.c<1){l.c=Math.min(1,l.c-dy*.022);hit=true}})}
+ if(stage===3)lashes.forEach(l=>{if(l.comb<1){const{T}=geo(l);if(Math.hypot(ptr.x-T.x,ptr.y-T.y)<26&&Math.abs(dx)>1){l.comb=Math.min(1,l.comb+.5);hit=true}}});
+ if(hit){if(Math.random()<.3)beep(stage===1?520:stage===2?600:760,.05);check()}
+ last=ptr}
+function up(){last=null}
+svg.addEventListener('pointerdown',down);svg.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType!=='mouse')move(e);else{ptr=pt(e);dirty=true}});
+svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',up);svg.addEventListener('pointerleave',()=>{if(!last){ptr=null;dirty=true}});
+function lashPath(l,w,col,op=1){const{B,C,T}=geo(l);return`<path d="M${B.x} ${B.y}Q${C.x} ${C.y} ${T.x} ${T.y}" stroke="${col}" stroke-width="${w}" stroke-linecap="round" fill="none" opacity="${op}"/>`}
+function tool(){if(!ptr||$('#over').classList.contains('show'))return'';const t=STEPS[Math.min(stage,3)].tool,x=ptr.x,y=ptr.y;
+ if(t==='tweezer')return`<g transform="translate(${x} ${y}) rotate(-35)"><path d="M-2 0 L-7 -70 L-1 -70 Z" fill="#cfd6e0" stroke="#8b97a8"/><path d="M2 0 L7 -70 L1 -70 Z" fill="#e6ebf2" stroke="#8b97a8"/><rect x="-8" y="-82" width="16" height="14" rx="5" fill="#ff86a6"/></g>`;
+ if(t==='brush')return`<g transform="translate(${x} ${y}) rotate(-30)"><ellipse cx="0" cy="-6" rx="5" ry="9" fill="#ff8fb0"/><rect x="-3" y="-16" width="6" height="8" fill="#e8e8f0"/><rect x="-4" y="-80" width="8" height="64" rx="4" fill="#ffd1dd" stroke="#ff86a6" stroke-width="2"/></g>`;
+ if(t==='wand')return`<g transform="translate(${x} ${y}) rotate(-20)"><circle r="9" fill="#bfeee0" stroke="#59b8a0" stroke-width="2"/><rect x="-3" y="-80" width="6" height="72" rx="3" fill="#fff" stroke="#59b8a0" stroke-width="2"/></g>`;
+ return`<g transform="translate(${x} ${y}) rotate(-25)"><path d="M0 12 V-22" stroke="#7a5d8a" stroke-width="2"/>${[...Array(9)].map((_,i)=>`<path d="M-8 ${10-i*4} L8 ${8-i*4}" stroke="#5a3c55" stroke-width="2" stroke-linecap="round"/>`).join('')}<rect x="-4" y="-88" width="8" height="66" rx="4" fill="#ffe08a" stroke="#e0b440" stroke-width="2"/></g>`}
+function draw(now){
+ exts.forEach(x=>{if(x.gone&&x.gone<1){x.gone=Math.min(1,x.gone+.06);dirty=true}});
+ if(flash>0){flash=Math.max(0,flash-.04);dirty=true}
+ if(zz){dirty=true}
+ if(!dirty||!G){requestAnimationFrame(draw);return}dirty=false;
+ const sleepy=stage>=2&&comfort>=4, mouth=comfort>=4?'M282 352 Q300 368 318 352':comfort>=2?'M286 356 L314 356':'M284 362 Q300 348 316 362';
+ let s=`<defs><radialGradient id="fc" cx=".45" cy=".4"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset=".6" stop-color="${G.skin}" stop-opacity="0"/></radialGradient></defs>
+ <rect width="600" height="470" style="fill:light-dark(#fdeff4,#2f2130)"/>
+ <ellipse cx="300" cy="300" rx="290" ry="200" style="fill:light-dark(#ffd6e2,#45304a)"/>
+ ${[...Array(7)].map((_,i)=>`<circle cx="${60+i*80}" cy="${440+(i%2)*14}" r="34" style="fill:light-dark(#fff,#5a3c58)" opacity=".7"/>`).join('')}
+ <ellipse cx="300" cy="140" rx="210" ry="120" fill="${G.hair}"/>
+ <circle cx="300" cy="260" r="190" fill="${G.skin}"/><circle cx="300" cy="260" r="190" fill="url(#fc)"/>
+ <path d="M112 200 Q300 40 488 200 Q470 120 300 92 Q130 120 112 200Z" fill="${G.band}"/>
+ <path d="M112 200 Q300 60 488 200" stroke="#fff" stroke-width="5" fill="none" opacity=".6" stroke-dasharray="2 12" stroke-linecap="round"/>
+ <ellipse cx="150" cy="325" rx="34" ry="20" fill="#ff9db5" opacity=".45"/><ellipse cx="450" cy="325" rx="34" ry="20" fill="#ff9db5" opacity=".45"/>
+ <path d="M160 200 Q205 186 248 198" stroke="${G.hair}" stroke-width="7" stroke-linecap="round" fill="none"/><path d="M352 198 Q395 186 440 200" stroke="${G.hair}" stroke-width="7" stroke-linecap="round" fill="none"/>
+ <path d="M296 300 q4 6 8 0" stroke="#d9957d" stroke-width="3" fill="none" stroke-linecap="round"/>
+ <path d="${mouth}" stroke="#d9667f" stroke-width="5" fill="none" stroke-linecap="round"/>`;
+ eyes.forEach(e=>{s+=`<path d="M${e.x-74} ${e.y+14} Q${e.x} ${e.y+86} ${e.x+74} ${e.y+14} Q${e.x} ${e.y+60} ${e.x-74} ${e.y+14}Z" style="fill:var(--pad)" opacity=".9"/>`});
+ lashes.forEach(l=>{if(l.coat)s+=lashPath(l,7,'#ff8fb0',.55)});
+ lashes.forEach(l=>{s+=lashPath(l,2.4,G.hair)});
+ exts.forEach(x=>{if(x.gone>=1)return;const{B}=geo(x),o=1-x.gone,ty=-x.gone*120;
+  s+=`<g transform="translate(0 ${ty})" opacity="${o}">${lashPath(x,4.2,'#151015')}<circle cx="${B.x}" cy="${B.y+3}" r="3.6" fill="#fff" stroke="#ccc"/></g>`});
+ eyes.forEach(e=>{s+=`<path d="M${e.x-64} ${e.y} Q${e.x} ${e.y+34} ${e.x+64} ${e.y}" stroke="${G.hair}" stroke-width="5" fill="none" stroke-linecap="round"/>`});
+ if(stage>=3)lashes.forEach((l,i)=>{if(l.comb>=1&&i%3===0){const{T}=geo(l),k=Math.sin(now/300+i)*.5+.5;s+=`<path d="M${T.x} ${T.y-8-4*k}l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="#ffd34d" opacity="${.5+k*.5}"/>`}});
+ if(sleepy){const k=(now/1600)%1;s+=`<text x="${470+k*30}" y="${150-k*50}" font-size="${22+k*14}" font-weight="900" style="fill:var(--soft)" opacity="${1-k}" font-family="Zen Maru Gothic">z</text>`}
+ if(flash)s+=`<rect width="600" height="470" fill="#ff5f8a" opacity="${flash*.25}"/>`;
+ s+=tool();svg.innerHTML=s;requestAnimationFrame(draw)}
+function star(on){return`<svg viewBox="0 0 24 24" class="pop"><path d="M12 2.5l2.9 6 6.6.8-4.9 4.5 1.3 6.5L12 17l-5.9 3.3 1.3-6.5L2.5 9.3l6.6-.8z" fill="${on?'#ffc93c':'none'}" stroke="#ffc93c" stroke-width="2" stroke-linejoin="round"/></svg>`}
+function finish(){const sec=Math.round((performance.now()-t0)/1000),st=comfort>=5?3:comfort>=3?2:1,earn=st*30+comfort*6+Math.max(0,60-sec);
+ coins+=earn;guest++;ui();say(3);ptr=null;dirty=true;beep(523,.2);setTimeout(()=>beep(784,.3),150);
+ const lastOne=guest%GUESTS.length===0;
+ $('#over').innerHTML=`<div><h2>${G.name}好滿意！</h2><div class="stars">${star(st>0)+star(st>1)+star(st>2)}</div>
+ <p>用時 ${sec} 秒，舒適度 ${comfort}/5，獲得 <b>${earn}</b> 枚金幣${st<3?'。下次手再輕一點，就能拿三顆星':''}。</p>
+ <div class="row">${lastOne?`<button class="btn" id="go">今天打烊，再開一天</button>`:`<button class="btn" id="go">請下一位客人</button>`}</div></div>`;
+ $('#over').classList.add('show');$('#go').onclick=()=>{$('#over').classList.remove('show');newGuest();dirty=true}}
+function intro(){$('#over').innerHTML=`<div><h2>歡迎光臨</h2><p>今天有 3 位客人預約睫毛捲翹。幫她們卸掉舊嫁接、上藥水、翻捲、梳整，動作越溫柔，星星越多。</p><div class="row"><button class="btn" id="go">開始營業</button></div></div>`;
+ $('#go').onclick=()=>{$('#over').classList.remove('show');beep(660);dirty=true}}
+$('#snd').onclick=()=>{sound=!sound;$('#snd').textContent=sound?'♪':'×';$('#snd').setAttribute('aria-pressed',!sound)};
+newGuest();intro();requestAnimationFrame(draw);
+}
+</script>
+</body>
+</html>

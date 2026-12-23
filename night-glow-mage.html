@@ -1,0 +1,1247 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>夜光魔法師</title>
+<style>
+  :root { color-scheme: light; }
+  html, body { margin: 0; background: #05070d; color: #e8eefc;
+    font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif; }
+  body { padding: 8px 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #cv { width: min(100%, 800px); height: auto; display: block; border-radius: 10px;
+    touch-action: none; outline: none; cursor: crosshair; background: #000; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  button { font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 999px;
+    border: 1px solid #34456a; background: #111a2e; color: #e8eefc; cursor: pointer; }
+  button:hover { background: #1a2742; }
+  #tip { font-size: 13px; color: #9fb0d0; text-align: center; padding: 0 10px; max-width: 800px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<canvas id="cv" width="800" height="500" tabindex="0"></canvas>
+<div class="bar">
+  <button id="bPause">⏸ 暫停 (P)</button>
+  <button id="bMute">🔊 聲音開 (M)</button>
+</div>
+<div id="tip">👆 先點一下畫面就開始!WASD 走路・滑鼠轉頭・點擊施法・1~5 / 滾輪 / Q E 換法術・學會風之後按住空白鍵飛<br>滑鼠轉不動頭的話,按住左鍵拖曳也可以;方向鍵 ⬅️➡️ 也能轉頭喔!</div>
+
+<script>
+'use strict';
+/* =====================================================
+   夜光魔法師 —— 在夜晚的螢火蟲森林裡修練五種法術
+   ===================================================== */
+
+// ===== 設定(想調整遊戲就改這裡)=====
+const SETTINGS = {
+  畫面寬: 800, 畫面高: 500,
+  光線數: 400,              // 每一格畫面要算幾條視線(越多越細,但越慢)
+  地圖大小: 40,
+  霧的距離: 15,             // 超過這個距離就看不到了
+  走路速度: 3.0, 跑步倍數: 1.6,
+  鍵盤轉頭速度: 2.2, 滑鼠靈敏度: 0.0026, 拖曳靈敏度: 0.007,
+  眼睛高度: 0.55,
+  最高飛行高度: 3.0, 往上飛速度: 2.4, 飄落速度: 0.8,
+  施法冷卻: [0.42, 0.37, 0.32, 0.27, 0.22],  // 1~5 級,每次施法要等幾秒
+  法術速度: 11,
+  用錯要打幾下: 3,
+  靶子復活秒數: 5,
+  每級要打碎幾個: 5,
+  最高等級: 5,
+  靶子數量: 38,
+  樹木數量: 170,
+  蘑菇數量: 70,
+  螢火蟲數量: 45,
+};
+
+// 五種法術
+const ELEM = [
+  { 名: '火',   rgb: [255, 96, 40],  亮: [255, 190, 110] },
+  { 名: '雷',   rgb: [255, 220, 60], 亮: [255, 250, 180] },
+  { 名: '風',   rgb: [210, 235, 255], 亮: [255, 255, 255] },
+  { 名: '藤蔓', rgb: [80, 225, 95],  亮: [190, 255, 180] },
+  { 名: '水',   rgb: [60, 165, 255], 亮: [170, 220, 255] },
+];
+const rgbs = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+
+// ===== 基本工具 =====
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const W = SETTINGS.畫面寬, H = SETTINGS.畫面高, R = SETTINGS.光線數, colW = W / R;
+const PLANE = 0.66, proj = (W / 2) / PLANE, FOVA = 2 * Math.atan(PLANE);
+const FOG = [11, 19, 34];
+const N = SETTINGS.地圖大小;
+let seed = 1;
+function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+function mk(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+function wrapA(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
+function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+
+// ===== 地圖 =====
+// 0 = 空地,1 = 森林邊界的密林,2 = 巨大的古老樹幹
+const map = new Uint8Array(N * N);
+function cell(x, y) { if (x < 0 || y < 0 || x >= N || y >= N) return 1; return map[(y | 0) * N + (x | 0)]; }
+function clearAround(x, y, r) {
+  for (let j = Math.floor(y - r); j <= y + r; j++) for (let i = Math.floor(x - r); i <= x + r; i++)
+    if (i > 0 && j > 0 && i < N - 1 && j < N - 1) map[j * N + i] = 0;
+}
+function buildMap() {
+  map.fill(0);
+  for (let i = 0; i < N; i++) { map[i] = 1; map[(N - 1) * N + i] = 1; map[i * N] = 1; map[i * N + N - 1] = 1; }
+  const clusters = [[12, 14], [28, 15], [10, 22], [30, 23], [20, 20], [15, 31], [26, 32], [8, 33], [33, 11], [21, 12], [5, 15], [35, 36]];
+  for (const [cx, cy] of clusters) {
+    const n = 2 + Math.floor(rnd() * 3);
+    for (let k = 0; k < n; k++) { const x = cx + Math.floor(rnd() * 3) - 1, y = cy + Math.floor(rnd() * 3) - 1; map[y * N + x] = 2; }
+  }
+  clearAround(20.5, 36.5, 2.5); clearAround(20.5, 5.5, 3.5);
+  for (const s of SCROLL_SPOTS) clearAround(s[0], s[1], 2.5);
+}
+const SCROLL_SPOTS = [[34.5, 30.5, 1], [5.5, 27.5, 2], [33.5, 6.5, 3], [6.5, 7.5, 4]];
+
+// ===== 美術:材質與角色圖(全部用程式畫出來)=====
+function makeBark(moss) {
+  const c = mk(64, 128), g = c.getContext('2d');
+  g.fillStyle = moss ? '#2e2319' : '#1d1610'; g.fillRect(0, 0, 64, 128);
+  for (let i = 0; i < 80; i++) {
+    const x = Math.random() * 64, w = 1 + Math.random() * 3;
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(130,100,72,0.25)' : 'rgba(0,0,0,0.38)';
+    g.fillRect(x, 0, w, 128);
+  }
+  for (let i = 0; i < 60; i++) { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(Math.random() * 64, Math.random() * 128, 2 + Math.random() * 7, 1.5); }
+  if (moss) {
+    for (let i = 0; i < 260; i++) {
+      const y = 70 + Math.pow(Math.random(), 0.6) * 58, x = Math.random() * 64;
+      g.fillStyle = `rgba(${40 + Math.random() * 30 | 0},${95 + Math.random() * 60 | 0},55,0.55)`;
+      g.fillRect(x, y, 2 + Math.random() * 3, 2 + Math.random() * 3);
+    }
+    for (let i = 0; i < 9; i++) {           // 發光的小蘑菇
+      const x = 4 + Math.random() * 56, y = 60 + Math.random() * 60;
+      g.fillStyle = 'rgba(110,240,255,0.35)'; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill();
+      g.fillStyle = '#9ff6ff'; g.beginPath(); g.arc(x, y, 1.8, 0, 7); g.fill();
+    }
+  }
+  return c;
+}
+function makeTree(v) {
+  const w = 128, h = 320, c = mk(w, h), g = c.getContext('2d');
+  // 地上的影子
+  g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.ellipse(64, 314, 40, 6, 0, 0, 7); g.fill();
+  // 樹幹
+  const tg = g.createLinearGradient(56, 0, 72, 0);
+  tg.addColorStop(0, '#5a4636'); tg.addColorStop(0.4, '#33261b'); tg.addColorStop(1, '#140e09');
+  g.fillStyle = tg; g.fillRect(56, 150, 16, 166);
+  // 一層一層的針葉
+  const layers = 6 + v;
+  for (let i = 0; i < layers; i++) {
+    const t = i / (layers - 1), y = 28 + t * 228, half = 14 + t * 48 + (v === 2 ? 6 : 0), top = y - 46 - t * 6;
+    g.beginPath(); g.moveTo(64, top);
+    const steps = 7;
+    for (let s = 1; s <= steps; s++) { const k = s / steps; g.lineTo(64 + half * k + (s % 2 ? 5 : -3) * Math.random(), top + (y + 26 - top) * k); }
+    for (let s = steps; s >= 0; s--) { const k = s / steps; g.lineTo(64 - half * k - (s % 2 ? 5 : -3) * Math.random(), top + (y + 26 - top) * k + (s === steps ? 4 : 0)); }
+    g.closePath();
+    const fg = g.createLinearGradient(64 - half, 0, 64 + half, 0);
+    fg.addColorStop(0, '#3b6470'); fg.addColorStop(0.28, '#1c3a2c'); fg.addColorStop(0.7, '#10241a'); fg.addColorStop(1, '#08130d');
+    g.fillStyle = fg; g.fill();
+    g.strokeStyle = 'rgba(120,170,190,0.18)'; g.lineWidth = 1.5; g.stroke();   // 月光照到的邊
+  }
+  return c;
+}
+// 法術圖示(火焰、閃電、旋風、葉子、水滴)
+function drawIcon(g, el, x, y, s, color) {
+  g.save(); g.translate(x, y); g.fillStyle = color; g.strokeStyle = color; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath();
+  if (el === 0) {
+    g.moveTo(0, -s); g.bezierCurveTo(s * 0.9, -s * 0.2, s * 0.8, s * 0.9, 0, s * 0.9);
+    g.bezierCurveTo(-s * 0.8, s * 0.9, -s * 0.9, -s * 0.1, -s * 0.2, -s * 0.4);
+    g.bezierCurveTo(-s * 0.1, 0, s * 0.1, -s * 0.3, 0, -s); g.fill();
+  } else if (el === 1) {
+    g.moveTo(s * 0.25, -s); g.lineTo(-s * 0.55, s * 0.1); g.lineTo(-s * 0.02, s * 0.1);
+    g.lineTo(-s * 0.3, s); g.lineTo(s * 0.6, -s * 0.15); g.lineTo(s * 0.05, -s * 0.15); g.closePath(); g.fill();
+  } else if (el === 2) {
+    g.lineWidth = s * 0.22;
+    g.arc(0, 0, s * 0.85, Math.PI * 1.1, Math.PI * 1.9); g.stroke();
+    g.beginPath(); g.arc(s * 0.1, s * 0.05, s * 0.5, Math.PI * 0.9, Math.PI * 1.95); g.stroke();
+    g.beginPath(); g.moveTo(-s * 0.9, s * 0.45); g.lineTo(s * 0.7, s * 0.45); g.stroke();
+    g.beginPath(); g.moveTo(-s * 0.6, s * 0.85); g.lineTo(s * 0.4, s * 0.85); g.stroke();
+  } else if (el === 3) {
+    g.rotate(-0.6); g.ellipse(0, 0, s * 0.45, s * 0.95, 0, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = s * 0.1; g.beginPath(); g.moveTo(0, -s * 0.8); g.lineTo(0, s * 0.9); g.stroke();
+  } else {
+    g.moveTo(0, -s); g.bezierCurveTo(s * 0.4, -s * 0.4, s * 0.75, 0, s * 0.75, s * 0.3);
+    g.arc(0, s * 0.3, s * 0.75, 0, Math.PI); g.bezierCurveTo(-s * 0.75, 0, -s * 0.4, -s * 0.4, 0, -s); g.fill();
+  }
+  g.restore();
+}
+function makeTarget(el) {
+  const c = mk(64, 112), g = c.getContext('2d'), col = ELEM[el].rgb;
+  g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.ellipse(32, 109, 18, 3, 0, 0, 7); g.fill();
+  g.fillStyle = '#3a2a1c'; g.fillRect(29, 52, 6, 58); g.fillStyle = '#5c4430'; g.fillRect(29, 52, 2, 58);
+  g.strokeStyle = '#3a2a1c'; g.lineWidth = 4; g.beginPath(); g.moveTo(32, 95); g.lineTo(20, 110); g.moveTo(32, 95); g.lineTo(44, 110); g.stroke();
+  const cx = 32, cy = 34;
+  const ring = (r, f) => { g.fillStyle = f; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); };
+  ring(31, '#1a120c'); ring(29, rgbs(col.map(v => v * 0.55))); ring(23, '#d8ccb0'); ring(18, rgbs(col)); ring(12, '#e9dfc8');
+  drawIcon(g, el, cx, cy, 8, rgbs(col.map(v => v * 0.7)));
+  g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, 27, Math.PI * 1.1, Math.PI * 1.6); g.stroke();
+  return c;
+}
+function makeScroll(el) {
+  const c = mk(64, 64), g = c.getContext('2d'), col = ELEM[el].rgb;
+  g.save(); g.translate(32, 32); g.rotate(-0.25);
+  const pg = g.createLinearGradient(0, -14, 0, 14); pg.addColorStop(0, '#f6e8c0'); pg.addColorStop(1, '#c9b07a');
+  g.fillStyle = pg; g.fillRect(-20, -13, 40, 26);
+  g.fillStyle = '#a08050'; g.beginPath(); g.ellipse(-21, 0, 5, 15, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(21, 0, 5, 15, 0, 0, 7); g.fill();
+  g.fillStyle = rgbs(col); g.fillRect(-3, -14, 6, 28);
+  drawIcon(g, el, -10, 0, 6, rgbs(col.map(v => v * 0.75)));
+  g.fillStyle = 'rgba(90,60,30,0.6)'; for (let i = 0; i < 3; i++) g.fillRect(4, -7 + i * 6, 12, 1.5);
+  g.restore();
+  return c;
+}
+const LAMP_POS = [[26, 70], [44, 46], [64, 36], [84, 46], [102, 70]];   // 石碑上 5 盞燈的位置(在圖上的座標)
+function makeStone() {
+  const c = mk(128, 200), g = c.getContext('2d');
+  g.fillStyle = 'rgba(0,0,0,0.4)'; g.beginPath(); g.ellipse(64, 194, 60, 7, 0, 0, 7); g.fill();
+  const sg = g.createLinearGradient(14, 0, 114, 0);
+  sg.addColorStop(0, '#7d8794'); sg.addColorStop(0.45, '#4d5560'); sg.addColorStop(1, '#22272e');
+  g.fillStyle = sg; g.beginPath(); g.moveTo(16, 196); g.lineTo(22, 60); g.quadraticCurveTo(64, 0, 106, 60); g.lineTo(112, 196); g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(40, 120); g.lineTo(48, 140); g.lineTo(44, 160); g.moveTo(90, 100); g.lineTo(84, 125); g.stroke();
+  g.strokeStyle = 'rgba(190,220,255,0.25)'; g.lineWidth = 2;          // 刻在石頭上的符文
+  for (let i = 0; i < 4; i++) { const y = 100 + i * 20; g.beginPath(); g.moveTo(46, y); g.lineTo(54, y - 6); g.lineTo(62, y); g.moveTo(68, y - 4); g.lineTo(80, y - 4); g.lineTo(76, y + 4); g.stroke(); }
+  for (let i = 0; i < 200; i++) { g.fillStyle = `rgba(${50 + Math.random() * 40 | 0},${110 + Math.random() * 60 | 0},60,0.5)`; g.fillRect(18 + Math.random() * 92, 168 + Math.random() * 28, 2 + Math.random() * 3, 2 + Math.random() * 3); }
+  for (const [x, y] of LAMP_POS) { g.fillStyle = '#1b1f26'; g.beginPath(); g.arc(x, y, 10, 0, 7); g.fill(); g.strokeStyle = '#8a95a3'; g.lineWidth = 2; g.stroke(); }
+  return c;
+}
+function makeMushroom() {
+  const c = mk(32, 32), g = c.getContext('2d');
+  const one = (x, h, r) => {
+    g.fillStyle = '#cfe8e8'; g.fillRect(x - 1.5, 31 - h, 3, h);
+    const mg = g.createRadialGradient(x, 31 - h, 0, x, 31 - h, r);
+    mg.addColorStop(0, '#d8ffff'); mg.addColorStop(1, '#3fc7e6');
+    g.fillStyle = mg; g.beginPath(); g.ellipse(x, 31 - h, r, r * 0.6, 0, Math.PI, 0); g.fill();
+  };
+  one(12, 12, 8); one(22, 8, 6); one(6, 6, 4);
+  return c;
+}
+// 同一張圖做出 8 種「被霧蓋住」的程度,越遠用越霧的那張
+function fogLevels(img) {
+  const arr = [];
+  for (let k = 0; k < 8; k++) {
+    const c = mk(img.width, img.height), g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = rgbs(FOG, (k / 7) * 0.97); g.fillRect(0, 0, img.width, img.height);
+    arr.push(c);
+  }
+  return arr;
+}
+const glowCache = {};
+function glowImg(rgb) {
+  const k = (rgb[0] | 0) + ',' + (rgb[1] | 0) + ',' + (rgb[2] | 0);
+  if (glowCache[k]) return glowCache[k];
+  const c = mk(64, 64), g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, `rgba(${k},1)`); gr.addColorStop(0.22, `rgba(${k},0.6)`); gr.addColorStop(1, `rgba(${k},0)`);
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return (glowCache[k] = c);
+}
+function glow(x, y, r, rgb, a) {
+  if (r < 0.4 || a <= 0.01) return;
+  ctx.globalAlpha = Math.min(1, a);
+  ctx.drawImage(glowImg(rgb), x - r, y - r, r * 2, r * 2);
+}
+
+const TEX = { 1: makeBark(false), 2: makeBark(true) };
+const TREE_IMG = [0, 1, 2].map(v => fogLevels(makeTree(v)));
+const TARGET_IMG = [0, 1, 2, 3, 4].map(e => fogLevels(makeTarget(e)));
+const SCROLL_IMG = [0, 1, 2, 3, 4].map(e => makeScroll(e));
+const STONE_IMG = fogLevels(makeStone());
+const MUSH_IMG = makeMushroom();
+const STARS = [];
+for (let i = 0; i < 240; i++) STARS.push({ a: Math.random() * Math.PI * 2, e: Math.random(), b: 0.3 + Math.random() * 0.7, p: Math.random() * 6 });
+const RIDGE = [];
+for (let i = 0; i < 360; i++) RIDGE.push(14 + Math.abs(Math.sin(i * 0.31) * 16 + Math.sin(i * 1.7) * 9 + Math.sin(i * 0.07) * 10));
+const VIGNETTE = (() => {
+  const c = mk(W, H), g = c.getContext('2d');
+  const gr = g.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.95);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.65)');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H); return c;
+})();
+
+// ===== 聲音(全部用 Web Audio 程式產生)=====
+let AC = null, master = null, noiseBuf = null, muted = false;
+function initAudio() {
+  if (AC) return;
+  try {
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return;
+    AC = new C();
+    master = AC.createGain(); master.gain.value = muted ? 0 : 0.7; master.connect(AC.destination);
+    noiseBuf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    // 背景:輕輕的晚風
+    const src = AC.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 380;
+    const gn = AC.createGain(); gn.gain.value = 0.035;
+    src.connect(f); f.connect(gn); gn.connect(master); src.start();
+  } catch (e) { AC = null; }
+}
+function tone(fr, dur, o = {}) {
+  if (!AC) return;
+  try {
+    const t = AC.currentTime + (o.delay || 0), vol = o.vol || 0.15;
+    const os = AC.createOscillator(), g = AC.createGain();
+    os.type = o.type || 'sine'; os.frequency.setValueAtTime(fr, t);
+    if (o.f2) os.frequency.exponentialRampToValueAtTime(o.f2, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + (o.attack || 0.005));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    os.connect(g); let out = g;
+    if (o.pan && AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = o.pan; g.connect(p); out = p; }
+    out.connect(master); os.start(t); os.stop(t + dur + 0.05);
+  } catch (e) {}
+}
+function noise(dur, o = {}) {
+  if (!AC || !noiseBuf) return;
+  try {
+    const t = AC.currentTime + (o.delay || 0);
+    const s = AC.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+    const f = AC.createBiquadFilter(); f.type = o.type || 'bandpass'; f.frequency.setValueAtTime(o.f || 1000, t); f.Q.value = o.Q || 1;
+    if (o.f2) f.frequency.exponentialRampToValueAtTime(o.f2, t + dur);
+    const g = AC.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(o.vol || 0.15, t + (o.attack || 0.01));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
+  } catch (e) {}
+}
+const SFX = {
+  cast(el, lv) {
+    const v = 1 + lv * 0.08;
+    if (el === 0) { noise(0.4, { f: 300, f2: 1400, vol: 0.22 * v, Q: 1.5 }); tone(140, 0.3, { type: 'sawtooth', f2: 60, vol: 0.04 }); }
+    if (el === 1) { noise(0.22, { type: 'highpass', f: 2500, vol: 0.25 * v }); tone(1400, 0.16, { type: 'square', f2: 180, vol: 0.05 }); }
+    if (el === 2) { noise(0.5, { f: 700, f2: 2600, vol: 0.2 * v, Q: 4 }); }
+    if (el === 3) { tone(260, 0.22, { type: 'triangle', f2: 620, vol: 0.14 }); tone(390, 0.2, { type: 'triangle', f2: 900, vol: 0.1, delay: 0.05 }); noise(0.15, { f: 3000, vol: 0.05 }); }
+    if (el === 4) { tone(480, 0.14, { f2: 1100, vol: 0.14 }); tone(650, 0.12, { f2: 1500, vol: 0.1, delay: 0.07 }); tone(560, 0.1, { f2: 1300, vol: 0.08, delay: 0.13 }); }
+  },
+  impact(el) {
+    if (el === 1) { noise(0.35, { type: 'lowpass', f: 900, vol: 0.18 }); }
+    else if (el === 4) { noise(0.25, { f: 1800, f2: 600, vol: 0.12 }); }
+    else noise(0.2, { f: 900, vol: 0.08 });
+  },
+  shatter() { [1568, 2093, 2637, 3136].forEach((f, i) => tone(f, 0.35, { type: 'triangle', vol: 0.08, delay: i * 0.035 })); noise(0.25, { type: 'highpass', f: 4000, vol: 0.12 }); },
+  wrong() { tone(1320, 0.45, { vol: 0.12 }); tone(1980, 0.3, { vol: 0.05, delay: 0.01 }); },
+  levelUp() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.3, { type: 'triangle', vol: 0.12, delay: i * 0.08 })); },
+  learn() { [392, 523, 587, 659, 784, 1047, 1175, 1568].forEach((f, i) => tone(f, 0.6, { vol: 0.09, delay: i * 0.07 })); tone(196, 1.6, { type: 'triangle', vol: 0.08, attack: 0.3 }); },
+  lamp() { tone(392, 1.8, { vol: 0.16 }); tone(784, 1.2, { vol: 0.08 }); tone(1176, 0.8, { vol: 0.04 }); },
+  win() { [[262, 330, 392], [349, 440, 523], [392, 494, 587], [523, 659, 784, 1047]].forEach((ch, i) => ch.forEach(f => tone(f, 1.3, { type: 'triangle', vol: 0.07, delay: i * 0.45, attack: 0.05 }))); },
+  step() { noise(0.09, { type: 'lowpass', f: 380, vol: 0.07 }); },
+  fly() { noise(0.6, { f: 400, f2: 1400, vol: 0.08, Q: 2 }); },
+  click() { tone(880, 0.07, { type: 'triangle', vol: 0.08 }); },
+  cricket() {
+    const pan = Math.random() * 1.6 - 0.8, f = Math.random() < 0.5 ? 4300 : 3600, n = 2 + (Math.random() * 3 | 0);
+    for (let i = 0; i < n; i++) tone(f, 0.035, { vol: 0.018, delay: i * 0.06, pan });
+  },
+};
+function setMute(m) {
+  muted = m;
+  try { if (master) master.gain.value = muted ? 0 : 0.7; } catch (e) {}
+  const b = document.getElementById('bMute'); if (b) b.textContent = muted ? '🔇 聲音關 (M)' : '🔊 聲音開 (M)';
+}
+
+// ===== 遊戲狀態 =====
+let state = 'title', time = 0, playTime = 0, won = false, freeMode = false, winSeq = 0;
+const player = { x: 20.5, y: 36.5, a: -Math.PI / 2, z: 0 };
+let pitch = 0;
+let learned, level, xp, cur = 0, cool = 0, castHeld = false, handPush = 0, bookFlip = 0, walkPhase = 0, moving = false;
+let targets = [], trees = [], mushrooms = [], scrolls = [], stone = null;
+let projectiles = [], particles = [], fireflies = [], flashes = [], floats = [], notes = [], noteCur = null;
+let totalBroken = 0, screenFlash = 0, flashRGB = [255, 255, 255], wrongHintCD = 0, flyHintCD = 0, cricketT = 1, wasFlying = false;
+let slotBounce = [0, 0, 0, 0, 0], uiButtons = [], aimNow = null;
+let bestTime = null;
+try { const v = localStorage.getItem('yeguang_best'); if (v) bestTime = parseFloat(v); } catch (e) {}
+
+function addTarget(x, y, el) {
+  targets.push({ x, y, el, alive: true, respawn: 0, wrong: 0, shake: 0, grow: 1, ph: rnd() * 6 });
+}
+function free(x, y, r) {
+  for (let dx = -r; dx <= r + 1e-9; dx += r) for (let dy = -r; dy <= r + 1e-9; dy += r) if (cell(x + dx, y + dy)) return false;
+  return true;
+}
+function buildWorld() {
+  stone = { x: 20.5, y: 5.5, lamps: [false, false, false, false, false], pop: [0, 0, 0, 0, 0] };
+  scrolls = SCROLL_SPOTS.map(s => ({ x: s[0], y: s[1], el: s[2], taken: false, bob: rnd() * 6 }));
+  targets = [];
+  // 出發點附近:先放火靶,讓玩家一開始就能練習;再放一個黃色的,學會「用錯會比較慢」
+  [[18.5, 32.5, 0], [22.5, 32.5, 0], [20.5, 30.5, 0], [16.5, 29.5, 0], [24.5, 29.5, 1]].forEach(f => addTarget(f[0], f[1], f[2]));
+  // 每個卷軸旁邊,放兩個怕這種法術的靶子
+  for (const s of scrolls) {
+    if (free(s.x + 2, s.y + 1.5, 0.6)) addTarget(s.x + 2, s.y + 1.5, s.el);
+    if (free(s.x - 2, s.y - 1.5, 0.6)) addTarget(s.x - 2, s.y - 1.5, s.el);
+  }
+  let tries = 0, k = 0;
+  while (targets.length < SETTINGS.靶子數量 && tries < 6000) {
+    tries++;
+    const x = 2 + rnd() * (N - 4), y = 2 + rnd() * (N - 4);
+    if (!free(x, y, 1)) continue;
+    if (targets.some(t => Math.hypot(t.x - x, t.y - y) < 2.6)) continue;
+    if (Math.hypot(x - stone.x, y - stone.y) < 3.5 || Math.hypot(x - 20.5, y - 36.5) < 3) continue;
+    addTarget(x, y, k % 5); k++;
+  }
+  trees = []; tries = 0;
+  while (trees.length < SETTINGS.樹木數量 && tries < 30000) {
+    tries++;
+    const x = 1.5 + rnd() * (N - 3), y = 1.5 + rnd() * (N - 3);
+    if (!free(x, y, 0.7)) continue;
+    if (targets.some(t => Math.hypot(t.x - x, t.y - y) < 1.4)) continue;
+    if (scrolls.some(s => Math.hypot(s.x - x, s.y - y) < 1.6)) continue;
+    if (Math.hypot(x - stone.x, y - stone.y) < 3.4 || Math.hypot(x - 20.5, y - 36.5) < 2.2) continue;
+    if (trees.some(t => Math.hypot(t.x - x, t.y - y) < 1.25)) continue;
+    trees.push({ x, y, s: 0.75 + rnd() * 0.5, v: Math.floor(rnd() * 3) });
+  }
+  mushrooms = [];
+  for (let i = 0; i < SETTINGS.蘑菇數量 && trees.length; i++) {
+    const t = trees[Math.floor(rnd() * trees.length)], a = rnd() * 6.28, d = 0.45 + rnd() * 0.3;
+    const x = t.x + Math.cos(a) * d, y = t.y + Math.sin(a) * d;
+    if (!cell(x, y)) mushrooms.push({ x, y, s: 0.7 + rnd() * 0.6, ph: rnd() * 6 });
+  }
+}
+function initFireflies() {
+  fireflies = [];
+  for (let i = 0; i < SETTINGS.螢火蟲數量; i++) fireflies.push(newFirefly(true));
+}
+function newFirefly(anywhere) {
+  const a = Math.random() * 6.28, d = anywhere ? 1.5 + Math.random() * 9 : 6 + Math.random() * 4;
+  return { x: player.x + Math.cos(a) * d, y: player.y + Math.sin(a) * d, z: 0.3 + Math.random() * 2.6,
+    vx: 0, vy: 0, vz: 0, ph: Math.random() * 6.28, sp: 0.6 + Math.random() * 1.4 };
+}
+function resetGame() {
+  seed = 20261120;
+  buildMap(); buildWorld();
+  player.x = 20.5; player.y = 36.5; player.a = -Math.PI / 2; player.z = 0; pitch = 0;
+  learned = [true, false, false, false, false]; level = [1, 1, 1, 1, 1]; xp = [0, 0, 0, 0, 0];
+  cur = 0; cool = 0; castHeld = false; handPush = 0; bookFlip = 0;
+  projectiles = []; particles = []; flashes = []; floats = []; notes = []; noteCur = null;
+  playTime = 0; won = false; freeMode = false; winSeq = 0; totalBroken = 0; screenFlash = 0;
+  wrongHintCD = 0; flyHintCD = 0; wasFlying = false; slotBounce = [0, 0, 0, 0, 0];
+  initFireflies();
+}
+
+// ===== 提示訊息、特效 =====
+function notify(text, rgb, dur) { notes.push({ text, rgb: rgb || [255, 255, 255], dur: dur || 2.6 }); }
+function burst(x, y, z, rgb, n, kind) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.28, sp = 0.6 + Math.random() * 2.2, up = Math.random() * 2.5;
+    const p = { x, y, z, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: up - 0.5, life: 0.6 + Math.random() * 0.7, max: 1.2,
+      rgb, size: 0.05 + Math.random() * 0.06, grav: 2.5 };
+    if (kind === 0) { p.vz = 1 + Math.random() * 2.5; p.grav = -0.6; p.rgb = Math.random() < 0.5 ? [255, 120, 40] : [255, 210, 90]; }
+    if (kind === 1) { p.vx *= 2.2; p.vy *= 2.2; p.life *= 0.5; p.grav = 0; }
+    if (kind === 2) { p.vz = 0.5 + Math.random(); p.grav = -0.3; p.swirl = 4; }
+    if (kind === 3) { p.vz = 1 + Math.random(); p.grav = 1.2; p.size *= 1.4; p.rgb = Math.random() < 0.5 ? [80, 225, 95] : [150, 240, 120]; }
+    if (kind === 4) { p.vz = 1.5 + Math.random() * 2; p.grav = 6; }
+    p.max = p.life; particles.push(p);
+  }
+  if (particles.length > 500) particles.splice(0, particles.length - 500);
+}
+function addFloat(x, y, z, text, rgb) { floats.push({ x, y, z, text, rgb, life: 1.3 }); }
+
+// ===== 輸入:鍵盤 =====
+const keys = {};
+let 用過鍵盤 = false, usedTouch = false, locked = false, wasLocked = false;
+let lookPtr = null, joy = null, flyHold = false, flyPtr = null, lastPauseAt = 0;
+function 取得焦點() { try { window.focus(); cv.focus(); } catch (e) {} }
+// 用 e.code(實體按鍵位置)判斷,才不會被注音輸入法/Caps Lock/Shift 影響
+function 鍵名(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c.indexOf('Digit') === 0) return c.slice(5);
+  if (c.indexOf('Numpad') === 0 && c.length === 7) return c.slice(6);
+  if (c === 'Space') return ' ';
+  if (c.indexOf('Arrow') === 0) return c;
+  if (c === 'ShiftLeft' || c === 'ShiftRight') return 'Shift';
+  if (c === 'Escape') return 'Escape';
+  const k = e.key || '';
+  return k.length === 1 ? k.toLowerCase() : k;
+}
+const 遊戲鍵 = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's', ' ', 'p', 'm', 'Escape', 'q', 'e', '1', '2', '3', '4', '5', 'Shift'];
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e);
+  if (遊戲鍵.indexOf(k) < 0) return;
+  e.preventDefault(); 用過鍵盤 = true;
+  const first = !keys[k]; keys[k] = true;
+  initAudio();
+  if (!first) return;
+  if (k === 'm') { setMute(!muted); return; }
+  if (k === 'p' || k === 'Escape') {
+    if (state === 'playing') pauseGame();
+    else if (state === 'paused' && (k === 'p' || time - lastPauseAt > 0.4)) resumeGame();
+    return;
+  }
+  if (state === 'title') { if (k !== 'Shift') startGame(); return; }
+  if (state !== 'playing') return;
+  if (k === 'q') cycleSpell(-1);
+  if (k === 'e') cycleSpell(1);
+  if ('12345'.indexOf(k) >= 0 && k.length === 1) selectSpell(+k - 1);
+});
+window.addEventListener('keyup', e => { keys[鍵名(e)] = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; castHeld = false; });
+
+// ===== 輸入:滑鼠 / 觸控 =====
+function toGame(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height, s: W / r.width };
+}
+function tryLock() {
+  try { if (cv.requestPointerLock) { const r = cv.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } } catch (e) {}
+}
+function unlock() { try { if (document.exitPointerLock && locked) document.exitPointerLock(); } catch (e) {} }
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === cv;
+  if (locked) wasLocked = true;
+  else if (wasLocked && state === 'playing') pauseGame();
+});
+function slotRect(i) { return { x: W / 2 + (i - 2) * 58 - 25, y: H - 70, w: 50, h: 56 }; }
+const inR = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+cv.addEventListener('pointerdown', e => {
+  取得焦點(); initAudio();
+  const p = toGame(e);
+  if (e.pointerType === 'touch') usedTouch = true;
+  if (state !== 'playing') for (const b of uiButtons) if (inR(p, b)) { SFX.click(); b.act(); return; }
+  if (state === 'title') { startGame(); if (e.pointerType === 'mouse') tryLock(); return; }
+  if (state !== 'playing') return;
+  if (!locked) {
+    for (let i = 0; i < 5; i++) if (inR(p, slotRect(i))) { selectSpell(i); return; }
+    if (usedTouch && learned[2] && Math.hypot(p.x - (W - 66), p.y - (H - 170)) < 40) { flyHold = true; flyPtr = e.pointerId; return; }
+    if (e.pointerType === 'touch' && p.x < W * 0.4 && p.y > H * 0.45) { joy = { id: e.pointerId, ox: p.x, oy: p.y, dx: 0, dy: 0 }; return; }
+    if (e.pointerType === 'mouse') tryLock();
+    lookPtr = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  }
+  castHeld = true; cast();
+  try { cv.setPointerCapture(e.pointerId); } catch (er) {}
+});
+window.addEventListener('pointerdown', 取得焦點);
+cv.addEventListener('pointermove', e => {
+  if (state !== 'playing') return;
+  if (locked) {
+    player.a += (e.movementX || 0) * SETTINGS.滑鼠靈敏度;
+    pitch = clamp(pitch - (e.movementY || 0) * 0.9, -160, 160);
+    return;
+  }
+  if (joy && e.pointerId === joy.id) {
+    const p = toGame(e); joy.dx = clamp((p.x - joy.ox) / 50, -1, 1); joy.dy = clamp((p.y - joy.oy) / 50, -1, 1); return;
+  }
+  if (lookPtr && e.pointerId === lookPtr.id) {
+    const s = W / cv.getBoundingClientRect().width;
+    player.a += (e.clientX - lookPtr.x) * s * SETTINGS.拖曳靈敏度;
+    pitch = clamp(pitch - (e.clientY - lookPtr.y) * s * 1.2, -160, 160);
+    lookPtr.x = e.clientX; lookPtr.y = e.clientY;
+  }
+});
+function endPtr(e) {
+  if (joy && e.pointerId === joy.id) joy = null;
+  if (flyPtr === e.pointerId) { flyHold = false; flyPtr = null; }
+  if (lookPtr && e.pointerId === lookPtr.id) lookPtr = null;
+  if (!lookPtr) castHeld = false;
+}
+cv.addEventListener('pointerup', e => { endPtr(e); if (locked) castHeld = false; });
+cv.addEventListener('pointercancel', endPtr);
+cv.addEventListener('wheel', e => { if (state === 'playing') { e.preventDefault(); cycleSpell(e.deltaY > 0 ? 1 : -1); } }, { passive: false });
+document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'playing') pauseGame(); });
+document.getElementById('bPause').addEventListener('click', () => { initAudio(); if (state === 'playing') pauseGame(); else if (state === 'paused') resumeGame(); 取得焦點(); });
+document.getElementById('bMute').addEventListener('click', () => { initAudio(); setMute(!muted); 取得焦點(); });
+取得焦點();
+
+// ===== 遊戲流程 =====
+function startGame() { resetGame(); state = 'playing'; notify('用 🔥 火球打紅色的靶子試試看!', ELEM[0].rgb, 3.5); }
+function pauseGame() { state = 'paused'; lastPauseAt = time; castHeld = false; unlock(); }
+function resumeGame() { state = 'playing'; tryLock(); }
+function selectSpell(i) {
+  if (!learned[i]) { notify('還沒學會這個法術,去森林裡找卷軸 📜', [200, 200, 220], 1.8); return; }
+  if (i !== cur) { cur = i; bookFlip = 1; slotBounce[i] = 1; SFX.click(); }
+}
+function cycleSpell(d) {
+  let i = cur;
+  for (let n = 0; n < 5; n++) { i = (i + d + 5) % 5; if (learned[i]) break; }
+  selectSpell(i);
+}
+function hasLOS(x0, y0, x1, y1) {
+  const d = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(d / 0.25);
+  for (let i = 1; i < n; i++) { const t = i / n; if (cell(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)) return false; }
+  return true;
+}
+// 幫小朋友瞄準:準心附近有靶子就自動對準
+function findAim() {
+  let best = null, bestScore = 1e9;
+  const consider = (x, y, z, ref, kind) => {
+    const dx = x - player.x, dy = y - player.y, d = Math.hypot(dx, dy);
+    if (d > 18 || d < 0.3) return;
+    const ad = Math.abs(wrapA(Math.atan2(dy, dx) - player.a));
+    if (ad > 0.09 + 0.35 / d) return;
+    if (!hasLOS(player.x, player.y, x, y)) return;
+    if (ad < bestScore) { bestScore = ad; best = { x, y, z, ref, kind }; }
+  };
+  for (const t of targets) if (t.alive) consider(t.x, t.y, 1.05, t, 'target');
+  if (stone && stone.lamps.some(l => !l)) consider(stone.x, stone.y, 2.2, stone, 'stone');
+  return best;
+}
+function cast() {
+  if (state !== 'playing' || cool > 0) return;
+  const el = cur, lv = level[el];
+  cool = SETTINGS.施法冷卻[lv - 1];
+  const ez = SETTINGS.眼睛高度 + player.z - 0.15;
+  let ang = player.a, slope = pitch / proj;
+  const aim = findAim();
+  if (aim) { const d = Math.hypot(aim.x - player.x, aim.y - player.y); ang = Math.atan2(aim.y - player.y, aim.x - player.x); slope = (aim.z - ez) / d; }
+  const sp = SETTINGS.法術速度 * (el === 1 ? 1.8 : 1) * (1 + 0.06 * (lv - 1));
+  const rx = -Math.sin(player.a), ry = Math.cos(player.a);
+  projectiles.push({ x: player.x + Math.cos(player.a) * 0.3 + rx * 0.1, y: player.y + Math.sin(player.a) * 0.3 + ry * 0.1, z: ez,
+    vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, vz: slope * sp, el, lv, life: 2.2, t: 0, aim, size: 0.1 + 0.025 * lv, trailT: 0 });
+  handPush = 1; SFX.cast(el, lv);
+}
+function hitTarget(t, el) {
+  t.shake = 1;
+  if (el === t.el) { breakTarget(t, el, true); return; }
+  t.wrong++;
+  SFX.wrong();
+  addFloat(t.x, t.y, 1.7, `${t.wrong} / ${SETTINGS.用錯要打幾下}`, [220, 220, 240]);
+  if (wrongHintCD <= 0) {
+    notify(`這個靶子怕「${ELEM[t.el].名}」!` + (learned[t.el] ? `換成 ${t.el + 1} 號法術` : '(還沒學會,多打幾下也行)'), ELEM[t.el].rgb, 2.4);
+    wrongHintCD = 6;
+  }
+  if (t.wrong >= SETTINGS.用錯要打幾下) breakTarget(t, el, false);
+}
+function breakTarget(t, el, right) {
+  t.alive = false; t.respawn = SETTINGS.靶子復活秒數; t.wrong = 0;
+  totalBroken++;
+  burst(t.x, t.y, 1.05, ELEM[t.el].rgb, right ? 34 : 24, t.el);
+  burst(t.x, t.y, 1.05, [255, 250, 230], 10, 1);
+  flashes.push({ x: t.x, y: t.y, rgb: ELEM[t.el].rgb, life: 0.35 });
+  SFX.shatter();
+  if (level[el] < SETTINGS.最高等級) {
+    xp[el]++;
+    addFloat(t.x, t.y, 1.6, `+1 ${ELEM[el].名}經驗`, ELEM[el].亮);
+    if (xp[el] >= SETTINGS.每級要打碎幾個) {
+      xp[el] = 0; level[el]++;
+      slotBounce[el] = 1.5; screenFlash = 0.35; flashRGB = ELEM[el].rgb;
+      SFX.levelUp();
+      notify(level[el] >= SETTINGS.最高等級 ? `⭐ ${ELEM[el].名} 練到最高 5 級了!太強了!` : `⬆️ ${ELEM[el].名} 升到 ${level[el]} 級!變得更強了`, ELEM[el].亮, 2.8);
+    }
+  } else addFloat(t.x, t.y, 1.6, '⭐ 滿級', ELEM[el].亮);
+  slotBounce[el] = Math.max(slotBounce[el], 0.6);
+}
+function hitStone(el) {
+  if (stone.lamps[el]) { addFloat(stone.x, stone.y, 3, `${ELEM[el].名}之燈已經亮了`, [210, 210, 230]); return; }
+  stone.lamps[el] = true; stone.pop[el] = 1;
+  SFX.lamp(); screenFlash = 0.4; flashRGB = ELEM[el].rgb;
+  burst(stone.x, stone.y, 2.4, ELEM[el].rgb, 40, el);
+  const n = stone.lamps.filter(Boolean).length;
+  notify(`🗿 ${ELEM[el].名}之燈亮了!(${n} / 5)`, ELEM[el].亮, 2.8);
+  if (n === 5) { winSeq = 3.2; SFX.win(); }
+}
+function learnScroll(s) {
+  s.taken = true; learned[s.el] = true; cur = s.el; bookFlip = 1; slotBounce[s.el] = 2;
+  SFX.learn(); screenFlash = 0.6; flashRGB = ELEM[s.el].rgb;
+  burst(s.x, s.y, 1, ELEM[s.el].亮, 50, 2);
+  notify(`📜 學會了「${ELEM[s.el].名}」!按 ${s.el + 1} 就能用`, ELEM[s.el].亮, 3.4);
+  if (s.el === 2) notify('🌪️ 現在可以飛了!按住空白鍵往上飛', ELEM[2].亮, 3.6);
+  if (learned.every(Boolean)) notify('5 種法術都學會了!去北邊的大石碑點亮 5 盞燈 🗿', [255, 240, 200], 4);
+}
+
+// ===== 移動與碰撞 =====
+function blocked(x, y) { const r = 0.22; return !!(cell(x - r, y - r) || cell(x + r, y - r) || cell(x - r, y + r) || cell(x + r, y + r)); }
+function pushOut(ox, oy, rad) {
+  const ex = player.x - ox, ey = player.y - oy, d2 = ex * ex + ey * ey;
+  if (d2 < rad * rad && d2 > 1e-8) {
+    const d = Math.sqrt(d2), nx = ox + ex / d * rad, ny = oy + ey / d * rad;
+    if (!blocked(nx, ny)) { player.x = nx; player.y = ny; }
+  }
+}
+function moveBy(dx, dy) {
+  if (!blocked(player.x + dx, player.y)) player.x += dx;
+  if (!blocked(player.x, player.y + dy)) player.y += dy;
+  if (player.z < 2.4) for (const t of trees) if (Math.abs(t.x - player.x) < 0.5 && Math.abs(t.y - player.y) < 0.5) pushOut(t.x, t.y, 0.4);
+  if (player.z < 2.6) pushOut(stone.x, stone.y, 0.95);
+  if (player.z < 1.2) for (const t of targets) if (t.alive && Math.abs(t.x - player.x) < 0.5) pushOut(t.x, t.y, 0.35);
+  player.x = clamp(player.x, 1.25, N - 1.25); player.y = clamp(player.y, 1.25, N - 1.25);
+}
+
+// ===== 更新 =====
+function update(dt) {
+  time += dt;
+  for (let i = 0; i < 5; i++) slotBounce[i] = Math.max(0, slotBounce[i] - dt * 2.5);
+  if (state === 'title') { player.a += dt * 0.1; updateFireflies(dt); return; }
+  if (state !== 'playing') return;
+  if (!won) playTime += dt;
+
+  // 轉頭(方向鍵)
+  if (keys.ArrowLeft) player.a -= SETTINGS.鍵盤轉頭速度 * dt;
+  if (keys.ArrowRight) player.a += SETTINGS.鍵盤轉頭速度 * dt;
+  // 走路
+  let f = 0, s = 0;
+  if (keys.w || keys.ArrowUp) f += 1;
+  if (keys.s || keys.ArrowDown) f -= 1;
+  if (keys.d) s += 1;
+  if (keys.a) s -= 1;
+  if (joy) { f -= joy.dy; s += joy.dx; }
+  const len = Math.hypot(f, s); if (len > 1) { f /= len; s /= len; }
+  const spd = SETTINGS.走路速度 * (keys.Shift ? SETTINGS.跑步倍數 : 1) * (player.z > 0.3 ? 1.25 : 1);
+  const dX = Math.cos(player.a), dY = Math.sin(player.a);
+  moveBy((dX * f - dY * s) * spd * dt, (dY * f + dX * s) * spd * dt);
+  moving = len > 0.1;
+  if (moving) {
+    const before = Math.floor(walkPhase / Math.PI);
+    walkPhase += dt * (keys.Shift ? 11 : 8);
+    if (Math.floor(walkPhase / Math.PI) !== before && player.z < 0.05) SFX.step();
+  }
+  // 飛行(學會風才行)
+  const wantFly = keys[' '] || flyHold;
+  if (wantFly && learned[2]) {
+    if (!wasFlying) SFX.fly();
+    wasFlying = true;
+    player.z = Math.min(SETTINGS.最高飛行高度, player.z + SETTINGS.往上飛速度 * dt);
+    if (Math.random() < dt * 20) burst(player.x + Math.cos(player.a) * 0.6, player.y + Math.sin(player.a) * 0.6, player.z, [230, 240, 255], 1, 2);
+  } else {
+    wasFlying = false;
+    player.z = Math.max(0, player.z - SETTINGS.飄落速度 * dt);
+    if (wantFly && !learned[2] && flyHintCD <= 0) { notify('學會 🌪️ 風 的法術就能飛!卷軸在西邊', ELEM[2].亮, 2.6); flyHintCD = 5; }
+  }
+  wrongHintCD -= dt; flyHintCD -= dt;
+
+  // 施法
+  cool -= dt;
+  if (castHeld && cool <= 0) cast();
+  handPush = Math.max(0, handPush - dt * 5);
+  bookFlip = Math.max(0, bookFlip - dt * 3);
+  aimNow = findAim();
+
+  // 撿卷軸
+  for (const sc of scrolls) if (!sc.taken && Math.hypot(sc.x - player.x, sc.y - player.y) < 0.85 && player.z < 1.8) learnScroll(sc);
+
+  // 靶子
+  for (const t of targets) {
+    t.shake = Math.max(0, t.shake - dt * 4);
+    if (!t.alive) { t.respawn -= dt; if (t.respawn <= 0) { t.alive = true; t.grow = 0; t.wrong = 0; } }
+    t.grow = Math.min(1, t.grow + dt * 3);
+  }
+  for (let i = 0; i < 5; i++) stone.pop[i] = Math.max(0, stone.pop[i] - dt * 1.5);
+
+  // 法術飛行
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i];
+    p.t += dt; p.life -= dt;
+    if (p.aim && (p.aim.kind === 'stone' || p.aim.ref.alive)) {
+      const tx = p.aim.x - p.x, ty = p.aim.y - p.y, d = Math.hypot(tx, ty), sp = Math.hypot(p.vx, p.vy), k = Math.min(1, dt * 6);
+      if (d > 0.05) { p.vx += (tx / d * sp - p.vx) * k; p.vy += (ty / d * sp - p.vy) * k; p.vz += ((p.aim.z - p.z) / Math.max(d, 0.3) * sp - p.vz) * k; }
+    }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    p.trailT -= dt;
+    if (p.trailT <= 0) {
+      p.trailT = 0.025;
+      particles.push({ x: p.x, y: p.y, z: p.z, vx: (Math.random() - 0.5) * 0.6, vy: (Math.random() - 0.5) * 0.6, vz: p.el === 0 ? 0.8 : (Math.random() - 0.5) * 0.5,
+        life: 0.35, max: 0.35, rgb: ELEM[p.el].rgb, size: p.size * 0.6, grav: p.el === 4 ? 3 : 0, swirl: p.el === 2 ? 6 : 0 });
+    }
+    let hit = false;
+    if (cell(p.x, p.y) || p.z < 0.02 || p.z > 6) hit = true;
+    if (!hit) for (const t of targets) {
+      if (!t.alive) continue;
+      if (Math.abs(t.x - p.x) < 0.6 && Math.hypot(t.x - p.x, t.y - p.y) < 0.38 + p.size && p.z > 0.4 && p.z < 1.65) { hitTarget(t, p.el); hit = true; break; }
+    }
+    if (!hit && Math.hypot(stone.x - p.x, stone.y - p.y) < 0.95 && p.z < 3.3) { hitStone(p.el); hit = true; }
+    if (hit || p.life <= 0) {
+      if (hit) { burst(p.x, p.y, Math.max(0.1, p.z), ELEM[p.el].rgb, 14, p.el); flashes.push({ x: p.x, y: p.y, rgb: ELEM[p.el].rgb, life: 0.25 }); SFX.impact(p.el); }
+      projectiles.splice(i, 1);
+    }
+  }
+  updateParticles(dt);
+  updateFireflies(dt);
+  for (let i = flashes.length - 1; i >= 0; i--) { flashes[i].life -= dt; if (flashes[i].life <= 0) flashes.splice(i, 1); }
+  for (let i = floats.length - 1; i >= 0; i--) { floats[i].life -= dt; floats[i].z += dt * 0.6; if (floats[i].life <= 0) floats.splice(i, 1); }
+  screenFlash = Math.max(0, screenFlash - dt);
+  if (noteCur) { noteCur.t += dt; if (noteCur.t > noteCur.dur) noteCur = null; }
+  if (!noteCur && notes.length) { noteCur = notes.shift(); noteCur.t = 0; }
+
+  // 石碑全亮 → 修練完成
+  if (winSeq > 0) {
+    winSeq -= dt;
+    if (Math.random() < dt * 30) burst(stone.x, stone.y, 1 + Math.random() * 4, ELEM[Math.random() * 5 | 0].亮, 2, 2);
+    if (winSeq <= 0 && !won) {
+      won = true; state = 'win'; castHeld = false; unlock();
+      try { if (bestTime === null || playTime < bestTime) { bestTime = playTime; localStorage.setItem('yeguang_best', String(playTime)); } } catch (e) { if (bestTime === null || playTime < bestTime) bestTime = playTime; }
+    }
+  }
+  // 蟲鳴
+  cricketT -= dt;
+  if (cricketT <= 0) { SFX.cricket(); cricketT = 0.4 + Math.random() * 1.8; }
+}
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+    if (p.swirl) { const a = p.swirl * dt, c = Math.cos(a), s = Math.sin(a); const vx = p.vx * c - p.vy * s; p.vy = p.vx * s + p.vy * c; p.vx = vx; }
+    p.vz -= p.grav * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    if (p.z < 0) { p.z = 0; p.vz *= -0.3; p.vx *= 0.6; p.vy *= 0.6; }
+  }
+}
+function updateFireflies(dt) {
+  for (let i = 0; i < fireflies.length; i++) {
+    const f = fireflies[i];
+    f.ph += dt * f.sp;
+    f.vx += (Math.random() - 0.5) * dt * 2; f.vy += (Math.random() - 0.5) * dt * 2; f.vz += (Math.random() - 0.5) * dt * 1.2;
+    f.vx *= 0.98; f.vy *= 0.98; f.vz *= 0.97;
+    f.x += f.vx * dt * 0.6; f.y += f.vy * dt * 0.6; f.z = clamp(f.z + f.vz * dt * 0.5, 0.2, 3.4);
+    if (Math.hypot(f.x - player.x, f.y - player.y) > 11 || cell(f.x, f.y)) fireflies[i] = newFirefly(false);
+  }
+}
+
+// ===== 繪圖:3D 森林 =====
+const zbuf = new Float32Array(R);
+let cDX, cDY, cPX, cPY, invDet, eyeZ, hor;
+function setupCam() {
+  cDX = Math.cos(player.a); cDY = Math.sin(player.a); cPX = -cDY * PLANE; cPY = cDX * PLANE;
+  invDet = 1 / (cPX * cDY - cDX * cPY); eyeZ = SETTINGS.眼睛高度 + player.z; hor = H / 2 + pitch;
+}
+function toCam(x, y) {
+  const rx = x - player.x, ry = y - player.y;
+  return [invDet * (cDY * rx - cDX * ry), invDet * (-cPY * rx + cPX * ry)];
+}
+function lightAt(d) {    // 距離越遠越暗,手上的魔法光會照亮附近
+  const base = clamp(1 - d / SETTINGS.霧的距離, 0, 1);
+  return clamp(Math.pow(base, 1.15) + clamp(1 - d / 3.2, 0, 1) * 0.25, 0, 1);
+}
+function fogIdx(d) { return clamp(Math.floor((1 - lightAt(d)) * 7.99), 0, 7); }
+// 把一張圖畫成「站在地上的看板」,被樹幹擋住的部分不畫
+function drawBillboard(img, tx, ty, wW, wH, baseZ, alpha) {
+  const cx = W / 2 * (1 + tx / ty), wpx = proj * wW / ty, hpx = proj * wH / ty;
+  const yBot = hor + (eyeZ - baseZ) * proj / ty, yTop = yBot - hpx, x0 = cx - wpx / 2, x1 = cx + wpx / 2;
+  if (x1 < 0 || x0 > W || yBot < 0 || yTop > H || wpx < 0.5) return null;
+  const c0 = Math.max(0, Math.floor(x0 / colW)), c1 = Math.min(R - 1, Math.floor(x1 / colW));
+  ctx.globalAlpha = alpha == null ? 1 : alpha;
+  let run = -1;
+  for (let c = c0; c <= c1 + 1; c++) {
+    const vis = c <= c1 && zbuf[c] > ty;
+    if (vis && run < 0) run = c;
+    else if (!vis && run >= 0) {
+      const rx0 = Math.max(x0, run * colW), rx1 = Math.min(x1, c * colW);
+      const u0 = (rx0 - x0) / wpx * img.width, u1 = (rx1 - x0) / wpx * img.width;
+      if (u1 - u0 > 0.05) ctx.drawImage(img, u0, 0, u1 - u0, img.height, rx0, yTop, rx1 - rx0, hpx);
+      run = -1;
+    }
+  }
+  ctx.globalAlpha = 1;
+  return { cx, yTop, yBot, wpx, hpx };
+}
+function screenPt(x, y, z) {
+  const [tx, ty] = toCam(x, y);
+  if (ty < 0.15) return null;
+  const sx = W / 2 * (1 + tx / ty);
+  return { x: sx, y: hor + (eyeZ - z) * proj / ty, ty, col: Math.floor(sx / colW) };
+}
+function visibleAt(p) { return p && p.col >= 0 && p.col < R && zbuf[p.col] > p.ty; }
+
+function drawSky() {
+  const sg = ctx.createLinearGradient(0, Math.min(hor, 0) - 200, 0, hor);
+  sg.addColorStop(0, '#010208'); sg.addColorStop(0.6, '#050a18'); sg.addColorStop(1, rgbs(FOG));
+  ctx.fillStyle = sg; ctx.fillRect(0, 0, W, Math.max(0, hor));
+  // 星星
+  for (const s of STARS) {
+    const dx = wrapA(s.a - player.a); if (Math.abs(dx) > FOVA * 0.6) continue;
+    const x = W / 2 + dx / FOVA * W, y = hor - 70 - s.e * 420;
+    if (y < 0 || y > hor - 40) continue;
+    ctx.fillStyle = `rgba(220,230,255,${s.b * (0.6 + 0.4 * Math.sin(time * 2 + s.p))})`;
+    ctx.fillRect(x, y, s.b > 0.8 ? 2 : 1.3, s.b > 0.8 ? 2 : 1.3);
+  }
+  // 月亮
+  const md = wrapA(-0.9 - player.a);
+  if (Math.abs(md) < FOVA) {
+    const mx = W / 2 + md / FOVA * W, my = hor - 260;
+    ctx.globalCompositeOperation = 'lighter'; glow(mx, my, 120, [120, 150, 210], 0.35); ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#e9eefc'; ctx.beginPath(); ctx.arc(mx, my, 22, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(160,170,200,0.4)'; ctx.beginPath(); ctx.arc(mx - 6, my - 4, 5, 0, 7); ctx.arc(mx + 7, my + 6, 3.5, 0, 7); ctx.fill();
+  }
+  // 遠方的樹林剪影
+  ctx.fillStyle = '#0a1120'; ctx.beginPath(); ctx.moveTo(0, hor + 2);
+  for (let x = 0; x <= W; x += 6) {
+    const a = player.a + (x / W - 0.5) * FOVA, i = ((Math.floor(a / (Math.PI * 2) * 360) % 360) + 360) % 360;
+    ctx.lineTo(x, hor - RIDGE[i] * (1 + player.z * 0.1) + player.z * 6);
+  }
+  ctx.lineTo(W, hor + 2); ctx.closePath(); ctx.fill();
+  // 地面
+  const gg = ctx.createLinearGradient(0, hor, 0, H + Math.max(0, pitch));
+  gg.addColorStop(0, rgbs(FOG)); gg.addColorStop(0.25, '#0b1712'); gg.addColorStop(1, '#14261a');
+  ctx.fillStyle = gg; ctx.fillRect(0, Math.max(0, hor), W, H - Math.max(0, hor));
+}
+function drawWalls() {
+  const px = player.x, py = player.y;
+  const lights = [];
+  for (const p of projectiles) lights.push({ x: p.x, y: p.y, rgb: ELEM[p.el].rgb, r: 2.8, k: 0.5 });
+  for (const f of flashes) lights.push({ x: f.x, y: f.y, rgb: f.rgb, r: 4, k: f.life * 2.5 });
+  for (let i = 0; i < R; i++) {
+    const camX = 2 * (i + 0.5) / R - 1;
+    const rdx = cDX + cPX * camX, rdy = cDY + cPY * camX;
+    let mx = px | 0, my = py | 0;
+    const ddx = Math.abs(1 / rdx), ddy = Math.abs(1 / rdy);
+    let sx, sy, sdx, sdy;
+    if (rdx < 0) { sx = -1; sdx = (px - mx) * ddx; } else { sx = 1; sdx = (mx + 1 - px) * ddx; }
+    if (rdy < 0) { sy = -1; sdy = (py - my) * ddy; } else { sy = 1; sdy = (my + 1 - py) * ddy; }
+    let side = 0, hit = 0, steps = 0;
+    while (steps++ < 90) {
+      if (sdx < sdy) { sdx += ddx; mx += sx; side = 0; } else { sdy += ddy; my += sy; side = 1; }
+      hit = cell(mx, my); if (hit) break;
+    }
+    const perp = Math.max(0.05, side === 0 ? sdx - ddx : sdy - ddy);
+    zbuf[i] = perp;
+    if (perp > SETTINGS.霧的距離 + 1) continue;
+    let wx = side === 0 ? py + perp * rdy : px + perp * rdx; wx -= Math.floor(wx);
+    const top = hor + (eyeZ - 6) * proj / perp, bot = hor + eyeZ * proj / perp;
+    const x = i * colW;
+    ctx.drawImage(TEX[hit] || TEX[1], (wx * 64) | 0, 0, 1, 128, x, top, colW + 0.6, bot - top);
+    const b = lightAt(perp) * (side ? 0.78 : 1);
+    ctx.fillStyle = rgbs(FOG, 1 - b); ctx.fillRect(x, top, colW + 0.6, bot - top);
+    if (lights.length) {
+      const hx = px + rdx * perp, hy = py + rdy * perp;
+      for (const L of lights) {
+        const d = Math.hypot(L.x - hx, L.y - hy); if (d > L.r) continue;
+        const a = (1 - d / L.r) * L.k;
+        ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = rgbs(L.rgb, a * 0.5);
+        ctx.fillRect(x, Math.max(top, bot - (bot - top) * 0.5), colW + 0.6, (bot - top) * 0.5);
+        ctx.globalCompositeOperation = 'source-over';
+      }
+    }
+  }
+}
+function drawSprites() {
+  const list = [];
+  const maxD = SETTINGS.霧的距離 + 1;
+  const add = (x, y, fn) => { const [tx, ty] = toCam(x, y); if (ty > 0.2 && ty < maxD && Math.abs(tx) < ty * 1.8 + 2) list.push({ tx, ty, fn }); };
+  for (const t of trees) add(t.x, t.y, (tx, ty) => drawBillboard(TREE_IMG[t.v][fogIdx(ty)], tx, ty, 2.1 * t.s, 5.2 * t.s, 0));
+  for (const m of mushrooms) add(m.x, m.y, (tx, ty) => {
+    const r = drawBillboard(MUSH_IMG, tx, ty, 0.36 * m.s, 0.36 * m.s, 0, lightAt(ty) * 0.6 + 0.3);
+    if (r) { ctx.globalCompositeOperation = 'lighter'; glow(r.cx, r.yTop + r.hpx * 0.4, r.wpx * 0.9, [80, 220, 255], (0.25 + 0.1 * Math.sin(time * 2 + m.ph)) * lightAt(ty * 0.6)); ctx.globalCompositeOperation = 'source-over'; }
+  });
+  for (const t of targets) if (t.alive) add(t.x, t.y, (tx, ty) => {
+    const sh = Math.sin(time * 50) * t.shake * 0.06, g = 0.3 + 0.7 * t.grow;
+    const r = drawBillboard(TARGET_IMG[t.el][Math.min(5, fogIdx(ty))], tx + sh, ty, 0.95 * g, 1.66 * g, 0);
+    if (r) {
+      ctx.globalCompositeOperation = 'lighter';
+      glow(r.cx, r.yTop + r.hpx * 0.3, r.wpx * 1.1, ELEM[t.el].rgb, (0.22 + 0.1 * Math.sin(time * 3 + t.ph)) * Math.max(0.35, lightAt(ty)));
+      ctx.globalCompositeOperation = 'source-over';
+      if (t.wrong > 0) {         // 用錯法術打到的裂痕
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = Math.max(1, r.wpx / 40);
+        const cx = r.cx, cy = r.yTop + r.hpx * 0.3, s = r.wpx * 0.4;
+        ctx.beginPath(); ctx.moveTo(cx - s * 0.1, cy - s * 0.8); ctx.lineTo(cx + s * 0.2, cy - s * 0.1); ctx.lineTo(cx - s * 0.15, cy + s * 0.3);
+        if (t.wrong > 1) { ctx.moveTo(cx + s * 0.2, cy - s * 0.1); ctx.lineTo(cx + s * 0.75, cy + s * 0.2); ctx.moveTo(cx - s * 0.6, cy - s * 0.3); ctx.lineTo(cx - s * 0.1, cy); }
+        ctx.stroke();
+      }
+    }
+  });
+  for (const s of scrolls) if (!s.taken) add(s.x, s.y, (tx, ty) => {
+    const z = 0.6 + Math.sin(time * 2 + s.bob) * 0.12, col = ELEM[s.el].rgb;
+    // 天空中的光柱,遠遠就看得到
+    const cx = W / 2 * (1 + tx / ty), c = Math.floor(cx / colW);
+    if (c >= 0 && c < R && zbuf[c] > ty) {
+      const w = Math.max(3, proj * 0.5 / ty), yb = hor + eyeZ * proj / ty;
+      ctx.globalCompositeOperation = 'lighter';
+      const pg = ctx.createLinearGradient(0, -50, 0, yb);
+      pg.addColorStop(0, rgbs(col, 0)); pg.addColorStop(1, rgbs(col, 0.35 + 0.1 * Math.sin(time * 2)));
+      ctx.fillStyle = pg; ctx.fillRect(cx - w / 2, -50, w, yb + 50);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    const r = drawBillboard(SCROLL_IMG[s.el], tx, ty, 0.7, 0.7, z);
+    if (r) { ctx.globalCompositeOperation = 'lighter'; glow(r.cx, (r.yTop + r.yBot) / 2, r.wpx * 1.4, ELEM[s.el].亮, 0.55); ctx.globalCompositeOperation = 'source-over'; }
+  });
+  add(stone.x, stone.y, (tx, ty) => {
+    const r = drawBillboard(STONE_IMG[Math.min(4, fogIdx(ty))], tx, ty, 2.2, 3.44, 0);
+    const lit = stone.lamps.filter(Boolean).length;
+    // 石碑頂上淡淡的光柱,讓玩家找得到
+    const c = Math.floor((W / 2 * (1 + tx / ty)) / colW);
+    if (c >= 0 && c < R && zbuf[c] > ty) {
+      const cx = W / 2 * (1 + tx / ty), w = proj * (0.8 + (winSeq > 0 || won ? 1.5 : 0)) / ty, yb = hor + (eyeZ - 3) * proj / ty;
+      ctx.globalCompositeOperation = 'lighter';
+      const pg = ctx.createLinearGradient(0, -50, 0, yb);
+      pg.addColorStop(0, 'rgba(200,220,255,0)'); pg.addColorStop(1, `rgba(200,220,255,${0.12 + lit * 0.05 + (winSeq > 0 || won ? 0.3 : 0)})`);
+      ctx.fillStyle = pg; ctx.fillRect(cx - w / 2, -50, w, yb + 50);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    if (!r) return;
+    for (let i = 0; i < 5; i++) {
+      const lx = r.cx + (LAMP_POS[i][0] / 128 - 0.5) * r.wpx, ly = r.yTop + LAMP_POS[i][1] / 200 * r.hpx, lr = r.wpx * 9 / 128;
+      const col = ELEM[i].rgb;
+      if (stone.lamps[i]) {
+        ctx.fillStyle = rgbs(ELEM[i].亮); ctx.beginPath(); ctx.arc(lx, ly, lr * (1 + stone.pop[i] * 0.6), 0, 7); ctx.fill();
+        ctx.globalCompositeOperation = 'lighter'; glow(lx, ly, lr * (4 + stone.pop[i] * 6), col, 0.8); ctx.globalCompositeOperation = 'source-over';
+      } else {
+        ctx.strokeStyle = rgbs(col, 0.55); ctx.lineWidth = Math.max(1, lr * 0.25); ctx.beginPath(); ctx.arc(lx, ly, lr * 0.75, 0, 7); ctx.stroke();
+        drawIcon(ctx, i, lx, ly, lr * 0.5, rgbs(col, 0.5));
+      }
+    }
+  });
+  for (const p of projectiles) add(p.x, p.y, (tx, ty) => {
+    const sp = screenPt(p.x, p.y, p.z); if (!visibleAt(sp)) return;
+    const r = proj * p.size / ty, col = ELEM[p.el].rgb;
+    ctx.globalCompositeOperation = 'lighter';
+    glow(sp.x, sp.y, r * 14, col, 0.22);
+    glow(sp.x, sp.y, r * 4, col, 0.9);
+    glow(sp.x, sp.y, r * 1.6, ELEM[p.el].亮, 1);
+    if (p.el === 1) {       // 雷:閃電的鋸齒
+      ctx.strokeStyle = rgbs(ELEM[1].亮, 0.9); ctx.lineWidth = Math.max(1, r * 0.3); ctx.beginPath(); ctx.moveTo(sp.x, sp.y);
+      for (let k = 1; k < 5; k++) ctx.lineTo(sp.x + (Math.random() - 0.5) * r * 5, sp.y + (Math.random() - 0.5) * r * 5);
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  });
+  for (const p of particles) add(p.x, p.y, (tx, ty) => {
+    const sp = screenPt(p.x, p.y, p.z); if (!visibleAt(sp)) return;
+    ctx.globalCompositeOperation = 'lighter'; glow(sp.x, sp.y, Math.max(1.5, proj * p.size / ty * 2.5), p.rgb, p.life / p.max); ctx.globalCompositeOperation = 'source-over';
+  });
+  for (const f of fireflies) add(f.x, f.y, (tx, ty) => {
+    const sp = screenPt(f.x, f.y, f.z); if (!visibleAt(sp)) return;
+    const b = Math.max(0, Math.sin(f.ph * 1.7)) * 0.9 + 0.1;
+    ctx.globalCompositeOperation = 'lighter';
+    glow(sp.x, sp.y, Math.max(2, proj * 0.22 / ty), [190, 255, 120], b * 0.5 * Math.max(0.3, lightAt(ty * 0.7)));
+    glow(sp.x, sp.y, Math.max(1, proj * 0.04 / ty), [240, 255, 200], b);
+    ctx.globalCompositeOperation = 'source-over';
+  });
+  for (const fl of floats) add(fl.x, fl.y, (tx, ty) => {
+    const sp = screenPt(fl.x, fl.y, fl.z); if (!sp) return;
+    ctx.globalAlpha = clamp(fl.life * 1.5, 0, 1);
+    ctx.font = `bold ${clamp(proj * 0.28 / ty, 12, 30) | 0}px sans-serif`; ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(fl.text, sp.x + 2, sp.y + 2);
+    ctx.fillStyle = rgbs(fl.rgb); ctx.fillText(fl.text, sp.x, sp.y);
+    ctx.globalAlpha = 1;
+  });
+  list.sort((a, b) => b.ty - a.ty);
+  for (const s of list) s.fn(s.tx, s.ty);
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+}
+
+// ===== 繪圖:第一視角的手和魔法書 =====
+function drawHands() {
+  const el = cur, col = ELEM[el].rgb, br = ELEM[el].亮;
+  const bobX = moving ? Math.cos(walkPhase / 2) * 6 : Math.sin(time * 1.2) * 2;
+  const bobY = moving ? Math.abs(Math.sin(walkPhase / 2)) * 8 : Math.sin(time * 1.6) * 3;
+  const flyOff = player.z > 0.05 ? 14 : 0;
+  // --- 右手 ---
+  const hx = W * 0.79 + bobX, hy = H * 0.83 + bobY + flyOff - handPush * 26;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#1a1d44'; ctx.lineWidth = 74; ctx.beginPath(); ctx.moveTo(hx + 110, H + 70); ctx.lineTo(hx + 22, hy + 40); ctx.stroke();
+  ctx.strokeStyle = '#2a2f66'; ctx.lineWidth = 50; ctx.beginPath(); ctx.moveTo(hx + 100, H + 60); ctx.lineTo(hx + 26, hy + 44); ctx.stroke();
+  ctx.save(); ctx.translate(hx + 16, hy + 34); ctx.rotate(-0.5);
+  ctx.fillStyle = '#b8923e'; ctx.beginPath(); ctx.ellipse(0, 0, 40, 14, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#1a1d44'; ctx.beginPath(); ctx.ellipse(0, -2, 34, 9, 0, 0, 7); ctx.fill(); ctx.restore();
+  const skin = ctx.createLinearGradient(0, hy - 40, 0, hy + 30);
+  skin.addColorStop(0, rgbs([150 + col[0] * 0.35, 110 + col[1] * 0.3, 95 + col[2] * 0.3])); skin.addColorStop(1, '#5a3d32');
+  ctx.fillStyle = skin;
+  for (let i = 0; i < 4; i++) {     // 四根手指微微彎著,托住魔法
+    ctx.save(); ctx.translate(hx - 26 + i * 16, hy - 8); ctx.rotate(-0.25 + i * 0.12);
+    rr(ctx, -6.5, -30 + Math.abs(i - 1.5) * 4, 13, 34, 6.5); ctx.fill(); ctx.restore();
+  }
+  ctx.beginPath(); ctx.ellipse(hx, hy + 6, 34, 26, -0.15, 0, 7); ctx.fill();
+  ctx.save(); ctx.translate(hx - 32, hy + 8); ctx.rotate(-0.9); rr(ctx, -7, -26, 14, 30, 7); ctx.fill(); ctx.restore();
+  // 手上的魔法球
+  const ox = hx - 4, oy = hy - 52 - handPush * 10, pulse = 1 + Math.sin(time * 6) * 0.08 + handPush * 0.3;
+  ctx.globalCompositeOperation = 'lighter';
+  glow(ox, oy, 120 * pulse, col, 0.28);
+  glow(ox, oy, 46 * pulse, col, 0.8);
+  glow(ox, oy, 20 * pulse, br, 1);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.save(); ctx.translate(ox, oy);
+  ctx.globalAlpha = 0.85;
+  if (el === 0) { for (let k = 0; k < 3; k++) drawIcon(ctx, 0, Math.sin(time * 9 + k * 2) * 4, -4 - k * 3, 14 - k * 3, rgbs(k ? br : col)); }
+  else if (el === 1) { ctx.strokeStyle = rgbs(br); ctx.lineWidth = 2; for (let k = 0; k < 3; k++) { ctx.beginPath(); let a = Math.random() * 6.28; ctx.moveTo(0, 0); for (let j = 1; j < 4; j++) ctx.lineTo(Math.cos(a) * j * 9 + (Math.random() - 0.5) * 6, Math.sin(a) * j * 9 + (Math.random() - 0.5) * 6); ctx.stroke(); } }
+  else if (el === 2) { ctx.strokeStyle = rgbs(br); ctx.lineWidth = 2.5; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(0, 0, 8 + k * 7, time * 6 + k * 2, time * 6 + k * 2 + 2.2); ctx.stroke(); } }
+  else if (el === 3) { for (let k = 0; k < 5; k++) { const a = time * 2 + k * 1.256; ctx.save(); ctx.translate(Math.cos(a) * 16, Math.sin(a) * 10); ctx.rotate(a); drawIcon(ctx, 3, 0, 0, 6, rgbs(k % 2 ? br : col)); ctx.restore(); } }
+  else { ctx.fillStyle = rgbs(br, 0.7); ctx.beginPath(); ctx.arc(0, 0, 13 + Math.sin(time * 4) * 2, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.beginPath(); ctx.arc(-4, -5, 3.5, 0, 7); ctx.fill(); }
+  ctx.globalAlpha = 1; ctx.restore();
+
+  // --- 左手拿魔法書 ---
+  const bx = W * 0.18 + bobX * 0.6, by = H * 0.86 + bobY * 0.8 + flyOff;
+  ctx.strokeStyle = '#1a1d44'; ctx.lineWidth = 70; ctx.beginPath(); ctx.moveTo(bx - 120, H + 70); ctx.lineTo(bx - 40, by + 50); ctx.stroke();
+  ctx.fillStyle = '#4a1f1a';              // 書的封面
+  ctx.beginPath(); ctx.moveTo(bx - 104, by - 34); ctx.lineTo(bx - 4, by - 48); ctx.lineTo(bx + 96, by - 38); ctx.lineTo(bx + 104, by + 50); ctx.lineTo(bx - 4, by + 44); ctx.lineTo(bx - 110, by + 54); ctx.closePath(); ctx.fill();
+  const pageL = ctx.createLinearGradient(bx - 100, 0, bx, 0); pageL.addColorStop(0, '#6e6248'); pageL.addColorStop(1, '#b3a27c');
+  ctx.fillStyle = pageL; ctx.beginPath(); ctx.moveTo(bx - 96, by - 30); ctx.lineTo(bx - 4, by - 42); ctx.lineTo(bx - 4, by + 38); ctx.lineTo(bx - 100, by + 46); ctx.closePath(); ctx.fill();
+  const pageR = ctx.createLinearGradient(bx, 0, bx + 96, 0); pageR.addColorStop(0, rgbs([180 + col[0] * 0.15, 165 + col[1] * 0.15, 130 + col[2] * 0.15])); pageR.addColorStop(1, '#8a7c5e');
+  ctx.fillStyle = pageR; ctx.beginPath(); ctx.moveTo(bx - 4, by - 42); ctx.lineTo(bx + 88, by - 34); ctx.lineTo(bx + 94, by + 42); ctx.lineTo(bx - 4, by + 38); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(60,40,25,0.55)'; ctx.lineWidth = 1.5;
+  for (let i = 0; i < 6; i++) { const y = by - 24 + i * 11; ctx.beginPath(); ctx.moveTo(bx - 86, y + 2); ctx.lineTo(bx - 16, y - 4); ctx.stroke(); }
+  ctx.globalCompositeOperation = 'lighter'; glow(bx + 44, by, 52, col, 0.45); ctx.globalCompositeOperation = 'source-over';
+  drawIcon(ctx, el, bx + 44, by, 18, rgbs(br));
+  ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(60,40,25,0.8)';
+  ctx.fillText(`${ELEM[el].名} Lv.${level[el]}`, bx + 44, by + 32);
+  if (bookFlip > 0) {                      // 翻頁動畫
+    const t = 1 - bookFlip, px = bx + 90 - t * 186;
+    ctx.fillStyle = 'rgba(220,205,170,0.9)'; ctx.beginPath(); ctx.moveTo(bx - 4, by - 42); ctx.lineTo(px, by - 40 - Math.sin(t * Math.PI) * 30); ctx.lineTo(px + 4, by + 42 - Math.sin(t * Math.PI) * 20); ctx.lineTo(bx - 4, by + 38); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = '#6a4a3c';               // 拇指壓著書
+  ctx.save(); ctx.translate(bx - 60, by + 44); ctx.rotate(-0.3); rr(ctx, -9, -16, 30, 16, 8); ctx.fill(); ctx.restore();
+}
+
+// ===== 繪圖:畫面上的資訊 =====
+function panel(x, y, w, h) { ctx.fillStyle = 'rgba(6,10,22,0.8)'; rr(ctx, x, y, w, h, 10); ctx.fill(); ctx.strokeStyle = 'rgba(140,170,230,0.25)'; ctx.lineWidth = 1; ctx.stroke(); }
+function drawHUD() {
+  // 準心
+  const col = ELEM[cur].rgb;
+  ctx.strokeStyle = rgbs(col, aimNow ? 1 : 0.6); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(W / 2, H / 2, aimNow ? 9 + Math.sin(time * 10) : 7, 0, 7); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(W / 2 - 1, H / 2 - 1, 2, 2);
+  // 左上:目標
+  panel(10, 10, 228, 76);
+  ctx.textAlign = 'left'; ctx.font = 'bold 14px sans-serif'; ctx.fillStyle = '#e8eefc';
+  ctx.fillText('🗿 石碑之燈', 20, 31);
+  for (let i = 0; i < 5; i++) {
+    const x = 118 + i * 22, y = 26, on = stone.lamps[i];
+    if (on) { ctx.globalCompositeOperation = 'lighter'; glow(x, y, 14, ELEM[i].rgb, 0.7); ctx.globalCompositeOperation = 'source-over'; }
+    ctx.fillStyle = on ? rgbs(ELEM[i].亮) : 'rgba(255,255,255,0.08)'; ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fill();
+    ctx.strokeStyle = rgbs(ELEM[i].rgb, 0.8); ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  const nl = learned.filter(Boolean).length;
+  ctx.fillText(`📜 法術 ${nl} / 5`, 20, 53);
+  ctx.font = '12px sans-serif'; ctx.fillStyle = '#b8c6e6';
+  const goal = won ? '♾️ 自由修練中!想練多久就練多久' : nl < 5 ? '找天空中的光柱,那裡有卷軸 📜' : '去北邊的大石碑,用 5 種法術點燈!';
+  ctx.fillText(goal, 20, 75);
+  // 右上:小地圖
+  const ms = 110, mx0 = W - ms - 10, my0 = 10, k = ms / N;
+  panel(mx0 - 4, my0 - 4, ms + 8, ms + 8);
+  ctx.fillStyle = 'rgba(70,90,70,0.6)';
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const c = map[y * N + x]; if (c) { ctx.fillStyle = c === 1 ? 'rgba(30,50,40,0.9)' : 'rgba(110,140,100,0.85)'; ctx.fillRect(mx0 + x * k, my0 + y * k, k + 0.3, k + 0.3); } }
+  for (const t of targets) if (t.alive) { ctx.fillStyle = rgbs(ELEM[t.el].rgb); ctx.fillRect(mx0 + t.x * k - 1.2, my0 + t.y * k - 1.2, 2.4, 2.4); }
+  for (const s of scrolls) if (!s.taken) {
+    const b = 0.5 + 0.5 * Math.sin(time * 5);
+    ctx.globalCompositeOperation = 'lighter'; glow(mx0 + s.x * k, my0 + s.y * k, 8, ELEM[s.el].rgb, b); ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#fff'; ctx.fillRect(mx0 + s.x * k - 1.5, my0 + s.y * k - 1.5, 3, 3);
+  }
+  ctx.fillStyle = '#dfe8ff'; ctx.fillRect(mx0 + stone.x * k - 3, my0 + stone.y * k - 4, 6, 8);
+  ctx.save(); ctx.translate(mx0 + player.x * k, my0 + player.y * k); ctx.rotate(player.a);
+  ctx.fillStyle = '#ffe680'; ctx.beginPath(); ctx.moveTo(5, 0); ctx.lineTo(-3.5, -3.5); ctx.lineTo(-2, 0); ctx.lineTo(-3.5, 3.5); ctx.closePath(); ctx.fill(); ctx.restore();
+  // 中上:常駐操作提示
+  ctx.textAlign = 'center'; ctx.font = '13px sans-serif';
+  const hint = (用過鍵盤 || usedTouch)
+    ? (usedTouch && !用過鍵盤 ? '左下拖曳走路・右邊拖曳轉頭・點一下施法' : 'WASD 走・滑鼠轉頭・點擊施法・1~5 換法術' + (learned[2] ? '・空白鍵飛' : ''))
+    : '👆 鍵盤沒反應?先點一下畫面,或用滑鼠拖曳轉頭、點擊施法';
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillText(hint, W / 2 + 1, 25); ctx.fillStyle = 'rgba(220,230,255,0.85)'; ctx.fillText(hint, W / 2, 24);
+  // 飛行高度
+  if (player.z > 0.05) {
+    ctx.fillStyle = rgbs(ELEM[2].亮, 0.9); ctx.font = 'bold 13px sans-serif';
+    ctx.fillText(`🌪️ 飛行中 ${(player.z / SETTINGS.最高飛行高度 * 100) | 0}%`, W / 2, H / 2 + 40);
+  }
+  // 下方:法術欄
+  for (let i = 0; i < 5; i++) {
+    const r = slotRect(i), s = 1 + Math.sin(slotBounce[i] * 9) * slotBounce[i] * 0.12, cx = r.x + r.w / 2, cy = r.y + 24;
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s); ctx.translate(-cx, -cy);
+    const sel = i === cur;
+    ctx.fillStyle = sel ? 'rgba(30,38,70,0.9)' : 'rgba(6,10,22,0.7)'; rr(ctx, r.x, r.y, r.w, r.h, 9); ctx.fill();
+    ctx.strokeStyle = sel ? rgbs(ELEM[i].亮) : 'rgba(140,170,230,0.25)'; ctx.lineWidth = sel ? 2.5 : 1; ctx.stroke();
+    if (learned[i]) {
+      if (sel) { ctx.globalCompositeOperation = 'lighter'; glow(cx, cy - 2, 26, ELEM[i].rgb, 0.45); ctx.globalCompositeOperation = 'source-over'; }
+      drawIcon(ctx, i, cx, cy - 4, 11, rgbs(ELEM[i].rgb));
+      for (let l = 0; l < 5; l++) { ctx.fillStyle = l < level[i] ? rgbs(ELEM[i].亮) : 'rgba(255,255,255,0.15)'; ctx.beginPath(); ctx.arc(r.x + 9 + l * 8, r.y + 40, 2.6, 0, 7); ctx.fill(); }
+      const prog = level[i] >= SETTINGS.最高等級 ? 1 : xp[i] / SETTINGS.每級要打碎幾個;
+      ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(r.x + 6, r.y + 47, r.w - 12, 4);
+      ctx.fillStyle = rgbs(ELEM[i].rgb); ctx.fillRect(r.x + 6, r.y + 47, (r.w - 12) * prog, 4);
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('?', cx, cy + 4);
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = '10px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(String(i + 1), r.x + 5, r.y + 12);
+    ctx.restore();
+  }
+  // 觸控用的搖桿和飛行鈕
+  if (usedTouch) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2;
+    const jx = joy ? joy.ox : 90, jy = joy ? joy.oy : H - 150;
+    ctx.beginPath(); ctx.arc(jx, jy, 50, 0, 7); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.beginPath(); ctx.arc(jx + (joy ? joy.dx * 50 : 0), jy + (joy ? joy.dy * 50 : 0), 20, 0, 7); ctx.fill();
+    if (learned[2]) { ctx.fillStyle = flyHold ? 'rgba(220,240,255,0.5)' : 'rgba(220,240,255,0.2)'; ctx.beginPath(); ctx.arc(W - 66, H - 170, 36, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('飛⬆', W - 66, H - 165); }
+  }
+  // 提示橫幅
+  if (noteCur) {
+    const a = clamp(Math.min(noteCur.t * 5, (noteCur.dur - noteCur.t) * 3), 0, 1), y = 108 - (1 - a) * 12;
+    ctx.globalAlpha = a; ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'center';
+    const w = Math.min(W - 40, ctx.measureText(noteCur.text).width + 40);
+    panel(W / 2 - w / 2, y - 24, w, 36);
+    ctx.fillStyle = rgbs(noteCur.rgb); ctx.fillText(noteCur.text, W / 2, y);
+    ctx.globalAlpha = 1;
+  }
+}
+function bigText(t, x, y, size, rgb, glowA) {
+  ctx.font = `bold ${size}px "PingFang TC","Microsoft JhengHei",sans-serif`; ctx.textAlign = 'center';
+  if (glowA) { ctx.shadowColor = rgbs(rgb, glowA); ctx.shadowBlur = 24; }
+  ctx.fillStyle = rgbs(rgb); ctx.fillText(t, x, y); ctx.shadowBlur = 0;
+}
+function button(x, y, w, h, label, act, rgb) {
+  ctx.fillStyle = rgbs(rgb || [40, 60, 110], 0.9); rr(ctx, x, y, w, h, h / 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 17px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(label, x + w / 2, y + h / 2 + 6);
+  uiButtons.push({ x, y, w, h, act });
+}
+function fmtTime(s) { const m = Math.floor(s / 60), r = Math.floor(s % 60); return `${m} 分 ${r} 秒`; }
+function drawTitle() {
+  ctx.fillStyle = 'rgba(2,4,12,0.45)'; ctx.fillRect(0, 0, W, H);
+  const t = time;
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 5; i++) glow(W / 2 + Math.cos(t * 0.8 + i * 1.256) * 180, 120 + Math.sin(t * 0.8 + i * 1.256) * 30, 60, ELEM[i].rgb, 0.35);
+  ctx.globalCompositeOperation = 'source-over';
+  bigText('夜光魔法師', W / 2, 140, 64, [235, 242, 255], 0.9);
+  ctx.font = '17px sans-serif'; ctx.fillStyle = '#b8c8ea'; ctx.textAlign = 'center';
+  ctx.fillText('在夜晚的螢火蟲森林裡,修練五種法術', W / 2, 180);
+  panel(W / 2 - 230, 205, 460, 170);
+  ctx.textAlign = 'left'; ctx.font = '15px sans-serif'; ctx.fillStyle = '#e8eefc';
+  const lines = ['🚶 WASD 走路(按住 Shift 跑步)', '🖱️ 移動滑鼠轉頭,點一下施法', '🔢 1~5 / 滾輪 / Q E 換法術', '🎯 用「對的」法術打靶子 1 下就碎,用錯要 3 下', '📜 找到卷軸學新法術・🌪️ 學會風就能按住空白鍵飛', '🗿 用 5 種法術點亮北邊石碑的 5 盞燈!'];
+  lines.forEach((l, i) => ctx.fillText(l, W / 2 - 210, 232 + i * 25));
+  const a = 0.6 + 0.4 * Math.sin(time * 4);
+  ctx.globalAlpha = a; bigText('👆 點一下畫面開始', W / 2, 420, 26, [255, 230, 150], 0.6); ctx.globalAlpha = 1;
+  if (bestTime !== null) { ctx.font = '14px sans-serif'; ctx.fillStyle = '#9fb0d0'; ctx.textAlign = 'center'; ctx.fillText(`🏆 最快修練完成:${fmtTime(bestTime)}`, W / 2, 455); }
+}
+function drawPause() {
+  ctx.fillStyle = 'rgba(2,4,12,0.6)'; ctx.fillRect(0, 0, W, H);
+  bigText('⏸ 休息一下', W / 2, 170, 44, [235, 242, 255], 0.6);
+  ctx.font = '15px sans-serif'; ctx.fillStyle = '#b8c8ea'; ctx.textAlign = 'center';
+  ctx.fillText(`已經打碎 ${totalBroken} 個靶子・修練了 ${fmtTime(playTime)}`, W / 2, 210);
+  button(W / 2 - 110, 250, 220, 48, '▶ 繼續修練', resumeGame, [50, 90, 160]);
+  button(W / 2 - 110, 312, 220, 44, '🔄 從頭開始', () => { startGame(); tryLock(); }, [70, 50, 90]);
+  ctx.font = '13px sans-serif'; ctx.fillStyle = '#9fb0d0'; ctx.fillText('按 P 也可以繼續', W / 2, 385);
+}
+function drawWin() {
+  ctx.fillStyle = 'rgba(4,6,16,0.55)'; ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 18; i++) { const a = time * 0.7 + i * 0.35; glow(W / 2 + Math.cos(a) * (150 + i * 6), 160 + Math.sin(a * 1.3) * 60, 30, ELEM[i % 5].rgb, 0.5); }
+  ctx.globalCompositeOperation = 'source-over';
+  bigText('✨ 修練完成! ✨', W / 2, 140, 52, [255, 240, 190], 0.9);
+  ctx.font = '17px sans-serif'; ctx.fillStyle = '#e8eefc'; ctx.textAlign = 'center';
+  ctx.fillText('石碑的 5 盞燈全部亮起來,你成為真正的夜光魔法師了!', W / 2, 185);
+  ctx.font = '15px sans-serif'; ctx.fillStyle = '#b8c8ea';
+  ctx.fillText(`這次花了 ${fmtTime(playTime)}・打碎 ${totalBroken} 個靶子`, W / 2, 218);
+  ctx.fillText(`法術等級:` + ELEM.map((e, i) => `${e.名} ${level[i]}`).join('・'), W / 2, 243);
+  if (bestTime !== null) ctx.fillText(`🏆 最快紀錄:${fmtTime(bestTime)}`, W / 2, 268);
+  button(W / 2 - 150, 300, 300, 50, '♾️ 繼續自由修練', () => { state = 'playing'; freeMode = true; tryLock(); notify('♾️ 自由修練!把每個法術都練到 5 級吧', [255, 240, 200], 3); }, [50, 110, 90]);
+  button(W / 2 - 150, 362, 300, 46, '🔄 再玩一次', () => { startGame(); tryLock(); }, [70, 50, 90]);
+}
+function render() {
+  uiButtons = [];
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.shadowBlur = 0;
+  setupCam();
+  drawSky();
+  drawWalls();
+  drawSprites();
+  ctx.drawImage(VIGNETTE, 0, 0);
+  if (state !== 'title') { drawHands(); drawHUD(); }
+  if (screenFlash > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = rgbs(flashRGB, screenFlash * 0.4); ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over'; }
+  if (state === 'title') drawTitle();
+  if (state === 'paused') drawPause();
+  if (state === 'win') drawWin();
+  const bp = document.getElementById('bPause'); if (bp) bp.textContent = state === 'paused' ? '▶ 繼續 (P)' : '⏸ 暫停 (P)';
+}
+
+// ===== 主迴圈 =====
+resetGame();
+let last = 0;
+function loop(now) {
+  now = now || 0;
+  let dt = (now - last) / 1000; last = now;
+  if (!(dt > 0)) dt = 0.016;
+  dt = Math.min(dt, 0.05);
+  update(dt); render();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小兔子救援隊大冒險</title>
+<style>
+/* VOICE: 可愛、輕快、帶一點神秘的兒童冒險
+   IDEA: 一台像素掌上遊戲機,裡面是迷宮
+   PICTURE: 遊戲畫面本身
+   COLOUR and TYPE: 深夜藍底、奶油黃按鈕;粗圓黑體
+   LAYOUT: 畫面在上,按鈕在下,從上往下排 */
+:root{ color-scheme: light; }
+*{ box-sizing:border-box; }
+body{ margin:0; padding:8px 0; background:#1b1f3b; color:#fff;
+  font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;
+  display:flex; flex-direction:column; align-items:center; gap:8px; }
+canvas{ display:block; width:min(100%,800px); height:auto; touch-action:none;
+  image-rendering:pixelated; border-radius:12px; box-shadow:0 6px 24px rgba(0,0,0,.45);
+  outline:none; background:#000; cursor:pointer; }
+.bar{ display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+button{ font:inherit; font-size:16px; padding:10px 18px; min-height:44px; border-radius:999px; border:none;
+  background:#ffd166; color:#3b2a2a; font-weight:bold; cursor:pointer; box-shadow:0 3px 0 #c99a2e; }
+button:active{ transform:translateY(2px); box-shadow:0 1px 0 #c99a2e; }
+button:focus-visible{ outline:3px solid #fff; outline-offset:2px; }
+.tip{ font-size:13px; opacity:.8; text-align:center; padding:0 12px; }
+</style>
+</head>
+<body>
+<canvas id="cv" width="800" height="576" tabindex="0"></canvas>
+<div class="bar">
+  <button id="pauseBtn">⏸ 暫停</button>
+  <button id="muteBtn">🔊 聲音開</button>
+</div>
+<div class="tip">⬅️⬆️⬇️➡️ 一格一格跳 · 也可以直接點格子讓小兔子跑過去 · P 暫停 · M 聲音</div>
+<script>
+{
+'use strict';
+// ================= 設定(想改難度改這裡) =================
+const SETTINGS = {
+  格子: 32, 寬格: 23, 高格: 15,
+  命: 5, 最多命: 5,
+  每關秒數: 300,          // 每關 5 分鐘
+  胡蘿蔔秒數: 12,         // 變強 12 秒
+  受傷無敵秒數: 2,        // 被碰到後閃光 2 秒
+  跳一格秒數: 0.13,
+  滑鼠跑一格秒數: 0.15,
+  星星分: 1, 撞飛分: 5,
+  外星人復活秒數: 4,
+  開場等待秒數: 2,        // 外星人一開始先睡 2 秒
+  碰到距離: 0.6,          // 幾格以內算碰到
+  關卡: [
+    { 名稱:'海底迷宮', 圖示:'🌊', 主題:'sea',   星星:16, 外星人:2, 速度:1.6, 追人:0.25, 胡蘿蔔:2, 愛心:1,
+      新東西:'撿光所有星星 ⭐ 出口的門就會打開!外星人被撞飛變成的星星也要撿喔!' },
+    { 名稱:'太空迷宮', 圖示:'🌌', 主題:'space', 星星:18, 外星人:3, 速度:2.4, 追人:0.4,  胡蘿蔔:2, 愛心:1,
+      新東西:'外星人變成 3 隻,而且跑得更快了!這關的出口就是小兔子的家 🏠' },
+    { 名稱:'城市迷宮', 圖示:'🌃', 主題:'city',  星星:20, 外星人:4, 速度:3.4, 追人:0.55, 胡蘿蔔:2, 愛心:1,
+      新東西:'4 隻外星人!撿光星星,籠子就會打開,快去救小松鼠 🐿️' },
+  ],
+};
+const T = SETTINGS.格子, COLS = SETTINGS.寬格, ROWS = SETTINGS.高格;
+const W = 800, H = 576, OX = (W - COLS * T) / 2, OY = 56;
+const FONT = '"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif';
+const 最高分KEY = 'bunnyRescueHigh';
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const pauseBtn = document.getElementById('pauseBtn');
+const muteBtn = document.getElementById('muteBtn');
+
+// ================= 美術:像素圖 =================
+function 做像素圖(rows, pal) {
+  const h = rows.length, w = rows[0].length;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const ch = rows[y][x];
+    if (ch !== '.' && pal[ch]) { g.fillStyle = pal[ch]; g.fillRect(x, y, 1, 1); }
+  }
+  return c;
+}
+const 兔子像素 = [
+  '....kk....kk....',
+  '...kwwk..kbbk...',
+  '...kwpk..kbpk...',
+  '...kwpk..kbpk...',
+  '...kwpk..kbpk...',
+  '...kwwkkkkbbk...',
+  '..kwwwwwwbbbbk..',
+  '.kwwwwwwwwbbbwk.',
+  '.kwwewwwwwwewwk.',
+  '.kwwewwwwwwewwk.',
+  '.kcwwwwppwwwwck.',
+  '.kwwwwwkkwwwwwk.',
+  '..kwwwwwwwwwbwk.',
+  '..kwbbwwwwwwwk..',
+  '...kwwk..kwwk...',
+  '....kk....kk....',
+];
+const 兔子眨眼像素 = 兔子像素.map((r, i) => i === 8 ? r.replace(/e/g, 'w') : i === 9 ? r.replace(/e/g, 'k') : r);
+const 兔子色 = { k:'#3b2a2a', w:'#ffffff', b:'#b07a4f', p:'#ff9fb6', e:'#222222', c:'#ffb3c6' };
+
+const 外星像素1 = [
+  '...y........y...',
+  '....k......k....',
+  '.....k....k.....',
+  '....kkkkkkkk....',
+  '...kvvvvvvvvk...',
+  '..kvlvveeeevvvk.',
+  '.kvlvveeooeevvvk',
+  '.kvvvveeooeevvvk',
+  '.kvvvvveeeevvvvk',
+  '.kvvvvvvvvvvvvvk',
+  '.kvvvvvkkkvvvvvk',
+  '..kvvvvvvvvvvvk.',
+  '...kvvkvvkvvk...',
+  '...kvk.kvk.kvk..',
+  '....k...k...k...',
+  '................',
+];
+const 外星像素2 = 外星像素1.map((r, i) => i === 13 ? '..kvk.kvk.kvk...' : i === 14 ? '...k...k...k....' : r);
+const 外星色 = { k:'#2b1d4a', v:'#a77bff', l:'#d9c7ff', e:'#ffffff', o:'#1a1030', y:'#ffe66d' };
+const 害怕色 = { k:'#1d2a5a', v:'#5b7cff', l:'#a9c0ff', e:'#ffffff', o:'#ff6b6b', y:'#ffffff' };
+const 白閃色 = { k:'#5b5b7a', v:'#f4f4ff', l:'#ffffff', e:'#ffffff', o:'#5b7cff', y:'#ffffff' };
+
+const 星像素 = [
+  '.....kk.....',
+  '....kyyk....',
+  '....kyyk....',
+  'kkkkyyyykkkk',
+  'kyyyyyyyyyyk',
+  '.kyyywyyyyk.',
+  '..kyyyyyyk..',
+  '..kyyyyyyk..',
+  '.kyyykkyyyk.',
+  '.kyyk..kyyk.',
+  'kyk......kyk',
+  'kk........kk',
+];
+const 蘿蔔像素 = [
+  '.....g.g....',
+  '....gGgGg...',
+  '.....gGg....',
+  '....kkkkk...',
+  '....kooodk..',
+  '....kodook..',
+  '.....kook...',
+  '.....kodk...',
+  '.....kook...',
+  '......kok...',
+  '......kk....',
+  '............',
+];
+const 心像素 = [
+  '............',
+  '.kkk...kkk..',
+  'krrrk.krrrk.',
+  'krRrrkrrrrrk',
+  'krRrrrrrrrrk',
+  'krrrrrrrrrrk',
+  '.krrrrrrrrk.',
+  '..krrrrrrk..',
+  '...krrrrk...',
+  '....krrk....',
+  '.....kk.....',
+  '............',
+];
+const 松鼠像素 = [
+  '..kk.kk.........',
+  '.kaakaak..kkkk..',
+  '.kaaaaak.kaaaak.',
+  'kaaeaeaakkaAaak.',
+  'kaAAkAAak.kaAak.',
+  '.kAAAAAk..kaAak.',
+  '..kaaaaakkaAaak.',
+  '.kaaAAaaakaAak..',
+  '.kaAAAAaaaAaak..',
+  '.kaAAAAaaaak....',
+  '.kaaAAaaaak.....',
+  '..kaaaaaak......',
+  '..kak..kak......',
+  '...k....k.......',
+  '................',
+  '................',
+];
+const 兔圖 = 做像素圖(兔子像素, 兔子色);
+const 兔眨圖 = 做像素圖(兔子眨眼像素, 兔子色);
+const 外星圖 = {
+  一般: [做像素圖(外星像素1, 外星色), 做像素圖(外星像素2, 外星色)],
+  害怕: [做像素圖(外星像素1, 害怕色), 做像素圖(外星像素2, 害怕色)],
+  白:   [做像素圖(外星像素1, 白閃色), 做像素圖(外星像素2, 白閃色)],
+};
+const 星圖 = 做像素圖(星像素, { k:'#8a5a00', y:'#ffe066', w:'#ffffff' });
+const 蘿蔔圖 = 做像素圖(蘿蔔像素, { k:'#5a2a0a', o:'#ff8a2b', d:'#d9661a', g:'#5fd35f', G:'#2e8f3a' });
+const 心圖 = 做像素圖(心像素, { k:'#5a1020', r:'#ff4d6d', R:'#ffb3c0' });
+const 松鼠圖 = 做像素圖(松鼠像素, { k:'#3a1e0a', a:'#c8743a', A:'#f6c48f', e:'#1a1a1a' });
+
+const 主題色 = {
+  sea:   { 背景1:'#0b4d7a', 背景2:'#04182c', 地:'#0f4c75', 地2:'#11568a', 牆:'#2a9d8f', 牆亮:'#7fe3d5', 牆暗:'#17605a', 點:'#ff8fab' },
+  space: { 背景1:'#22185a', 背景2:'#05051a', 地:'#0d0b2b', 地2:'#131036', 牆:'#6c5ce7', 牆亮:'#b3adff', 牆暗:'#3a2f98', 點:'#ffe66d' },
+  city:  { 背景1:'#2e3070', 背景2:'#0f1028', 地:'#2f3147', 地2:'#35374f', 牆:'#c0504d', 牆亮:'#ef8f84', 牆暗:'#7a2c2a', 點:'#ffe08a' },
+};
+
+// ================= 小工具 =================
+function 圓角(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+}
+function 字(t, x, y, size, color, align, stroke, lw) {
+  ctx.font = 'bold ' + size + 'px ' + FONT; ctx.textAlign = align || 'center'; ctx.textBaseline = 'middle';
+  if (lw) { ctx.lineWidth = lw; ctx.strokeStyle = stroke || '#2b1d4a'; ctx.lineJoin = 'round'; ctx.strokeText(t, x, y); }
+  ctx.fillStyle = color; ctx.fillText(t, x, y);
+}
+function 寫段落(text, x, y, maxW, lh, size, color) {
+  ctx.font = 'bold ' + size + 'px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = color;
+  const lines = []; let line = '';
+  for (const ch of text) { const test = line + ch; if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = ch; } else line = test; }
+  if (line) lines.push(line);
+  lines.forEach((l, i) => ctx.fillText(l, x, y + i * lh));
+  return lines.length;
+}
+function 面板(x, y, w, h) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; 圓角(x + 4, y + 6, w, h, 18); ctx.fill();
+  ctx.fillStyle = 'rgba(255,250,240,.97)'; 圓角(x, y, w, h, 18); ctx.fill();
+  ctx.lineWidth = 4; ctx.strokeStyle = '#2b1d4a'; ctx.stroke();
+  ctx.restore();
+}
+function 畫圖(img, cx, cy, s, opt) {
+  opt = opt || {};
+  const w = img.width * s, h = img.height * s;
+  ctx.save(); ctx.translate(cx, cy);
+  if (opt.rot) ctx.rotate(opt.rot);
+  ctx.scale((opt.flip ? -1 : 1) * (opt.sx || 1), opt.sy || 1);
+  if (opt.alpha !== undefined) ctx.globalAlpha = Math.max(0, Math.min(1, opt.alpha));
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, -w / 2, -h / 2, w, h);
+  ctx.restore();
+}
+function 洗牌(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+function 隨機(a) { return a[(Math.random() * a.length) | 0]; }
+
+// ================= 聲音(Web Audio 自己做) =================
+let AC = null, master = null, musicGain = null, sfxGain = null, 靜音 = false, 下個音 = 0, 音步 = 0;
+function 開聲音() {
+  if (AC) { try { if (AC.state === 'suspended') AC.resume(); } catch (e) {} return; }
+  try {
+    const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+    AC = new C();
+    master = AC.createGain(); master.gain.value = 靜音 ? 0 : 0.6; master.connect(AC.destination);
+    musicGain = AC.createGain(); musicGain.gain.value = 0.3; musicGain.connect(master);
+    sfxGain = AC.createGain(); sfxGain.gain.value = 0.8; sfxGain.connect(master);
+    下個音 = AC.currentTime + 0.1;
+  } catch (e) { AC = null; }
+}
+function 音(freq, dur, type, vol, delay, slide, dest, at) {
+  if (!AC) return;
+  try {
+    const t = at !== undefined ? at : AC.currentTime + (delay || 0);
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type || 'square'; o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol || 0.2, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(dest || sfxGain); o.start(t); o.stop(t + dur + 0.03);
+  } catch (e) {}
+}
+function 雜音(dur, vol) {
+  if (!AC) return;
+  try {
+    const n = Math.floor(AC.sampleRate * dur), b = AC.createBuffer(1, n, AC.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = b; g.gain.value = vol;
+    s.connect(g); g.connect(sfxGain); s.start();
+  } catch (e) {}
+}
+const 音效 = {
+  跳: () => 音(520, 0.07, 'square', 0.06, 0, 780),
+  星: () => { 音(988, 0.08, 'square', 0.1); 音(1319, 0.14, 'square', 0.1, 0.07); },
+  胡蘿蔔: () => [523, 659, 784, 1047, 1319].forEach((f, i) => 音(f, 0.12, 'triangle', 0.22, i * 0.06)),
+  愛心: () => { 音(660, 0.1, 'sine', 0.25); 音(880, 0.2, 'sine', 0.25, 0.1); },
+  撞飛: () => { 音(260, 0.28, 'square', 0.12, 0, 1000); 雜音(0.12, 0.18); },
+  噗: () => 音(1400, 0.18, 'sine', 0.15, 0, 500),
+  受傷: () => 音(440, 0.4, 'sawtooth', 0.13, 0, 110),
+  開門: () => [784, 988, 1175, 1568].forEach((f, i) => 音(f, 0.2, 'triangle', 0.2, i * 0.09)),
+  撞牆: () => 音(140, 0.06, 'triangle', 0.12),
+  過關: () => [523, 659, 784, 659, 784, 1047].forEach((f, i) => 音(f, 0.16, 'square', 0.1, i * 0.12)),
+  輸: () => [523, 466, 415, 392].forEach((f, i) => 音(f, 0.3, 'triangle', 0.18, i * 0.22)),
+  贏: () => [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => 音(f, 0.22, 'square', 0.11, i * 0.13)),
+  按鈕: () => 音(660, 0.05, 'square', 0.07),
+};
+// 背景音樂:輕快可愛又有點神秘(每關換一個調)
+const 旋律 = [0,null,3,5, 7,null,5,3, 0,null,3,5, 10,7,null,null, 8,null,7,5, 3,null,5,7, 3,null,0,-2, 0,null,null,null];
+const 低音 = [0, 0, -4, -4, -7, -7, -5, -5];
+const 亮點 = [12, 15, 19, 22];
+const 調 = [0, -2, 3], 拍 = 0.2;
+const midi = m => 440 * Math.pow(2, (m - 69) / 12);
+function 排音樂() {
+  if (!AC || 靜音) return;
+  if (state === 'paused' || state === 'lose') return;
+  if (下個音 < AC.currentTime - 0.1) 下個音 = AC.currentTime + 0.05;   // 切分頁回來不會一口氣狂播
+  const k = state === 'title' || state === 'win' ? 0 : 調[關];
+  while (下個音 < AC.currentTime + 0.15) {
+    const i = 音步 % 32, m = 旋律[i];
+    if (m !== null) 音(midi(69 + k + m), 拍 * 0.9, 'triangle', 0.22, 0, 0, musicGain, 下個音);
+    if (i % 4 === 0) 音(midi(45 + k + 低音[(i / 4) | 0]), 拍 * 3.6, 'sine', 0.32, 0, 0, musicGain, 下個音);
+    if (i % 8 === 6) 音(midi(81 + k + 亮點[(i / 8) | 0]), 0.5, 'sine', 0.05, 0, 0, musicGain, 下個音);
+    下個音 += 拍; 音步++;
+  }
+}
+function 切換靜音() {
+  靜音 = !靜音;
+  try { if (master) master.gain.setValueAtTime(靜音 ? 0 : 0.6, AC.currentTime); } catch (e) {}
+  muteBtn.textContent = 靜音 ? '🔇 聲音關' : '🔊 聲音開';
+}
+
+// ================= 最高分(存不了也沒關係) =================
+function 讀最高分() { try { return parseInt(localStorage.getItem(最高分KEY) || '0', 10) || 0; } catch (e) { return 0; } }
+let 最高分 = 讀最高分(), 新紀錄 = false;
+function 存最高分() {
+  新紀錄 = 分數 > 最高分;
+  if (新紀錄) { 最高分 = 分數; try { localStorage.setItem(最高分KEY, String(最高分)); } catch (e) {} }
+}
+
+// ================= 遊戲狀態 =================
+let state = 'title', stateT = 0, 動畫T = 0;
+let 關 = 0, 分數 = 0, 關卡開始分數 = 0, 命 = SETTINGS.命;
+let 迷宮 = null, 迷宮圖 = null, 門 = { x: COLS - 2, y: ROWS - 2 };
+let 星星 = [], 胡蘿蔔 = [], 愛心 = [], 外星人 = [];
+let 玩家 = null, 距離 = null, 距離格 = -1;
+let 剩秒 = 0, 變強 = 0, 無敵 = 0, 開場等 = 0;
+let 路線 = [], 目標點 = null, 緩衝方向 = null;
+let 粒子 = [], 飄字 = [], 環境 = [], 晃 = 0;
+let 門開了 = false, 輸的原因 = '', 本關星 = 0, 本關撞飛 = 0, 救援T = 0, 門提示冷卻 = 0;
+const hud跳 = { 分: 0, 命: 0, 星: 0 };
+let 用過鍵盤 = false;
+const keys = {};
+const 標題星 = []; for (let i = 0; i < 90; i++) 標題星.push({ x: Math.random() * W, y: Math.random() * H, ph: Math.random() * 6, s: Math.random() < 0.2 ? 3 : 2 });
+
+function 換狀態(s) {
+  state = s; stateT = 0;
+  pauseBtn.textContent = s === 'paused' ? '▶️ 繼續' : '⏸ 暫停';
+}
+
+// ================= 迷宮 =================
+const 四方 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+function 是地(x, y) { return x >= 0 && y >= 0 && x < COLS && y < ROWS && 迷宮[y][x] === 0; }
+function 鄰居(x, y) { const r = []; for (const d of 四方) if (是地(x + d[0], y + d[1])) r.push({ x: x + d[0], y: y + d[1] }); return r; }
+function 做迷宮() {
+  const g = []; for (let y = 0; y < ROWS; y++) { g.push(new Array(COLS).fill(1)); }
+  const cw = (COLS - 1) / 2, ch = (ROWS - 1) / 2;
+  const seen = []; for (let y = 0; y < ch; y++) seen.push(new Array(cw).fill(false));
+  const stack = [[0, 0]]; seen[0][0] = true; g[1][1] = 0;
+  while (stack.length) {
+    const [cx, cy] = stack[stack.length - 1];
+    const nb = [];
+    for (const d of 四方) { const nx = cx + d[0], ny = cy + d[1]; if (nx >= 0 && ny >= 0 && nx < cw && ny < ch && !seen[ny][nx]) nb.push([nx, ny, d[0], d[1]]); }
+    if (!nb.length) { stack.pop(); continue; }
+    const [nx, ny, dx, dy] = 隨機(nb);
+    seen[ny][nx] = true; g[cy * 2 + 1 + dy][cx * 2 + 1 + dx] = 0; g[ny * 2 + 1][nx * 2 + 1] = 0;
+    stack.push([nx, ny]);
+  }
+  // 多開幾個洞,讓迷宮有好幾條路可以繞(比較不會被外星人堵死)
+  for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
+    if (g[y][x] !== 1) continue;
+    const 橫 = g[y][x - 1] === 0 && g[y][x + 1] === 0 && g[y - 1][x] === 1 && g[y + 1][x] === 1;
+    const 直 = g[y - 1][x] === 0 && g[y + 1][x] === 0 && g[y][x - 1] === 1 && g[y][x + 1] === 1;
+    if ((橫 || 直) && Math.random() < 0.13) g[y][x] = 0;
+  }
+  return g;
+}
+function BFS距離(sx, sy) {
+  const d = new Array(COLS * ROWS).fill(-1); const q = [sx + sy * COLS]; d[q[0]] = 0; let h = 0;
+  while (h < q.length) {
+    const i = q[h++], x = i % COLS, y = (i / COLS) | 0;
+    for (const dd of 四方) { const nx = x + dd[0], ny = y + dd[1]; if (是地(nx, ny)) { const j = nx + ny * COLS; if (d[j] < 0) { d[j] = d[i] + 1; q.push(j); } } }
+  }
+  return d;
+}
+function 找路(sx, sy, ex, ey) {
+  if (!是地(ex, ey)) return null;
+  const prev = new Array(COLS * ROWS).fill(-2); const s = sx + sy * COLS, e = ex + ey * COLS; prev[s] = -1;
+  const q = [s]; let h = 0;
+  while (h < q.length) {
+    const i = q[h++]; if (i === e) break;
+    const x = i % COLS, y = (i / COLS) | 0;
+    for (const dd of 四方) { const nx = x + dd[0], ny = y + dd[1]; if (是地(nx, ny)) { const j = nx + ny * COLS; if (prev[j] === -2) { prev[j] = i; q.push(j); } } }
+  }
+  if (prev[e] === -2) return null;
+  const path = []; let c = e; while (c !== s) { path.unshift({ x: c % COLS, y: (c / COLS) | 0 }); c = prev[c]; }
+  return path;
+}
+function 雜湊(x, y) { return ((x * 73856093) ^ (y * 19349663) ^ (關 * 83492791)) >>> 0; }
+function 畫迷宮底圖() {
+  const c = document.createElement('canvas'); c.width = COLS * T; c.height = ROWS * T;
+  const g = c.getContext('2d'); const th = 主題色[SETTINGS.關卡[關].主題], 主 = SETTINGS.關卡[關].主題;
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    const px = x * T, py = y * T, h = 雜湊(x, y);
+    if (迷宮[y][x] === 1) {
+      g.fillStyle = th.牆暗; g.fillRect(px, py, T, T);
+      g.fillStyle = th.牆; g.fillRect(px, py, T, T - 6);
+      g.fillStyle = th.牆亮; g.fillRect(px, py, T, 4);
+      if (主 === 'sea') {            // 珊瑚石:粉紅小點點
+        g.fillStyle = th.點; g.fillRect(px + 6 + (h % 12), py + 10 + (h >> 4) % 8, 4, 4);
+        g.fillStyle = th.牆暗; g.fillRect(px + 18 - (h >> 8) % 10, py + 16, 3, 3);
+      } else if (主 === 'space') {   // 太空金屬板:四顆螺絲
+        g.fillStyle = th.牆亮; [[4, 8], [25, 8], [4, 20], [25, 20]].forEach(p => g.fillRect(px + p[0], py + p[1], 3, 3));
+        g.fillStyle = th.牆暗; g.fillRect(px + 8, py + 14, 16, 2);
+      } else {                        // 城市磚牆 + 亮著的小窗
+        g.fillStyle = th.牆暗; g.fillRect(px, py + 12, T, 2); g.fillRect(px, py + 20, T, 2);
+        g.fillRect(px + 10, py + 4, 2, 8); g.fillRect(px + 22, py + 14, 2, 6);
+        if (h % 5 === 0) { g.fillStyle = th.點; g.fillRect(px + 12, py + 5, 8, 6); }
+      }
+    } else {
+      g.fillStyle = (x + y) % 2 ? th.地 : th.地2; g.fillRect(px, py, T, T);
+      if (主 === 'space' && h % 4 === 0) { g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(px + h % 28, py + (h >> 5) % 28, 2, 2); }
+      if (主 === 'sea' && h % 3 === 0) { g.fillStyle = 'rgba(255,240,200,.12)'; g.fillRect(px + h % 26, py + (h >> 5) % 26, 3, 2); }
+      if (主 === 'city' && h % 4 === 0) { g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(px + 8, py + 15, 16, 2); }
+      if (y > 0 && 迷宮[y - 1][x] === 1) { g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(px, py, T, 5); }  // 牆的影子
+    }
+  }
+  return c;
+}
+
+// ================= 物件 =================
+function 新外星人(x, y) {
+  const a = { x, y, px: x, py: y, nx: x, ny: y, t: 0, state: 'active', anim: 0, respawnT: 0, appearT: 0, ph: Math.random() * 6, kx: 0, ky: 0 };
+  選方向(a); return a;
+}
+function 選方向(a) {
+  let opts = 鄰居(a.x, a.y);
+  const 不回頭 = opts.filter(n => !(n.x === a.px && n.y === a.py));
+  if (不回頭.length) opts = 不回頭;
+  if (!opts.length) { a.nx = a.x; a.ny = a.y; return; }
+  const dd = n => 距離[n.x + n.y * COLS];
+  let pick;
+  if (變強 > 0) pick = opts.reduce((b, n) => dd(n) > dd(b) ? n : b, 隨機(opts));          // 害怕:逃走
+  else if (Math.random() < SETTINGS.關卡[關].追人) pick = opts.reduce((b, n) => dd(n) < dd(b) ? n : b, 隨機(opts)); // 追小兔子
+  else pick = 隨機(opts);
+  a.nx = pick.x; a.ny = pick.y;
+}
+function 外星位置(a) { return { x: a.x + (a.nx - a.x) * a.t, y: a.y + (a.ny - a.y) * a.t }; }
+function 玩家位置() { const p = 玩家, e = 1 - (1 - p.t) * (1 - p.t); return { x: p.fx + (p.x - p.fx) * e, y: p.fy + (p.y - p.fy) * e }; }
+function 門開() { return 星星.length === 0 && !外星人.some(a => a.state === 'knocked'); }
+function 星星剩() { return 星星.length + 外星人.filter(a => a.state === 'knocked').length; }
+function 格中心(x, y) { return { x: OX + (x + 0.5) * T, y: OY + (y + 0.5) * T }; }
+
+// ================= 特效 =================
+function 噴(x, y, colors, n, sp, size) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = (0.4 + Math.random()) * (sp || 120);
+    粒子.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.5 + Math.random() * 0.4, max: 0.9, c: 隨機(colors), s: size || 4, g: 120 });
+  }
+}
+function 飄(x, y, text, color, size) { 飄字.push({ x, y, text, c: color || '#fff', s: size || 20, life: 1, max: 1 }); }
+function 慶祝(x, y) { 噴(x, y, ['#ffd166', '#ff8fab', '#7fe3d5', '#b3adff', '#ffffff'], 40, 220, 5); }
+
+// ================= 關卡流程 =================
+function 開始新遊戲() { 分數 = 0; 命 = SETTINGS.命; 進入關卡(0); }
+function 重試這關() { 分數 = 關卡開始分數; 命 = SETTINGS.命; 進入關卡(關); }
+function 進入關卡(n) {
+  關 = n; const L = SETTINGS.關卡[n];
+  迷宮 = 做迷宮(); 門 = { x: COLS - 2, y: ROWS - 2 };
+  const d0 = BFS距離(1, 1);
+  const 地 = [];
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    if (!是地(x, y) || (x === 1 && y === 1) || (x === 門.x && y === 門.y)) continue;
+    地.push({ x, y, d: d0[x + y * COLS], n: 鄰居(x, y).length });
+  }
+  const 可放 = 地.filter(t => t.d >= 2);
+  const 死路 = 洗牌(可放.filter(t => t.n === 1)), 其他 = 洗牌(可放.filter(t => t.n !== 1));
+  const 排 = 死路.concat(其他);
+  星星 = 排.splice(0, L.星星).map(t => ({ x: t.x, y: t.y, ph: Math.random() * 6 }));
+  const 遠 = 洗牌(排.filter(t => t.d >= 6));
+  胡蘿蔔 = 遠.splice(0, L.胡蘿蔔).map(t => ({ x: t.x, y: t.y, ph: Math.random() * 6 }));
+  愛心 = 遠.splice(0, L.愛心).map(t => ({ x: t.x, y: t.y, ph: Math.random() * 6 }));
+  玩家 = { x: 1, y: 1, fx: 1, fy: 1, t: 1, 速: SETTINGS.跳一格秒數, 面向: 1, 落地T: 0, 撞: 0 };
+  距離 = BFS距離(1, 1); 距離格 = 1 + COLS;
+  變強 = 0; 無敵 = 0;
+  let 生點 = 洗牌(地.filter(t => t.d >= 12));
+  if (生點.length < L.外星人) 生點 = 地.slice().sort((a, b) => b.d - a.d).slice(0, L.外星人 * 2);
+  外星人 = [];
+  for (let i = 0; i < L.外星人; i++) { const p = 生點[i % 生點.length]; 外星人.push(新外星人(p.x, p.y)); }
+  剩秒 = SETTINGS.每關秒數; 開場等 = SETTINGS.開場等待秒數;
+  路線 = []; 目標點 = null; 緩衝方向 = null;
+  粒子 = []; 飄字 = []; 環境 = []; 晃 = 0;
+  門開了 = false; 本關星 = 0; 本關撞飛 = 0; 門提示冷卻 = 0;
+  for (const k in keys) keys[k] = false;
+  迷宮圖 = 畫迷宮底圖();
+  關卡開始分數 = 分數;
+  換狀態('intro');
+}
+function 過關() { 音效.過關(); const c = 格中心(門.x, 門.y); 慶祝(c.x, c.y); 換狀態('clear'); }
+function 救援() { 音效.贏(); 救援T = 2; const c = 格中心(門.x, 門.y); 慶祝(c.x, c.y); 飄(c.x, c.y - 30, '救到你了!💕', '#ff8fab', 24); 換狀態('rescued'); }
+function 贏() { 存最高分(); 粒子 = []; 換狀態('win'); }
+function 輸(why) { 輸的原因 = why; 存最高分(); 音效.輸(); 換狀態('lose'); }
+function 前進() {
+  if (stateT < 0.4) return;
+  音效.按鈕();
+  if (state === 'title') 開始新遊戲();
+  else if (state === 'intro') 換狀態('playing');
+  else if (state === 'clear') 進入關卡(關 + 1);
+  else if (state === 'lose') 重試這關();
+  else if (state === 'win') 開始新遊戲();
+  else if (state === 'paused') 換狀態('playing');
+  else if (state === 'rescued') 贏();
+}
+function 切換暫停() {
+  if (state === 'playing') 換狀態('paused');
+  else if (state === 'paused') 換狀態('playing');
+}
+
+// ================= 小兔子移動 =================
+function 試著走(dx, dy, 速) {
+  if (玩家.t < 1) { 緩衝方向 = [dx, dy]; return false; }
+  if (dx) 玩家.面向 = dx;
+  const nx = 玩家.x + dx, ny = 玩家.y + dy;
+  if (!是地(nx, ny)) { 音效.撞牆(); 玩家.撞 = 0.15; 玩家.撞向 = [dx, dy]; 路線 = []; 目標點 = null; return false; }
+  玩家.fx = 玩家.x; 玩家.fy = 玩家.y; 玩家.x = nx; 玩家.y = ny; 玩家.t = 0; 玩家.速 = 速 || SETTINGS.跳一格秒數;
+  音效.跳();
+  return true;
+}
+function 走下一步() { const n = 路線.shift(); if (!n) return; 試著走(n.x - 玩家.x, n.y - 玩家.y, SETTINGS.滑鼠跑一格秒數); }
+function 落地() {
+  玩家.落地T = 0.12;
+  if (玩家.x === 門.x && 玩家.y === 門.y && !門開() && 門提示冷卻 <= 0) {
+    const c = 格中心(門.x, 門.y); 飄(c.x, c.y - 20, '還差 ' + 星星剩() + ' 顆星星!', '#ffe66d', 18); 音效.撞牆(); 門提示冷卻 = 1;
+  }
+}
+
+// ================= 每一格更新 =================
+function 更新遊戲(dt) {
+  const L = SETTINGS.關卡[關];
+  if (開場等 > 0) 開場等 -= dt;
+  剩秒 -= dt;
+  if (剩秒 <= 0) { 剩秒 = 0; 輸('時間到了 ⏰'); return; }
+  if (變強 > 0) 變強 = Math.max(0, 變強 - dt);
+  if (無敵 > 0) 無敵 -= dt;
+  if (門提示冷卻 > 0) 門提示冷卻 -= dt;
+  if (玩家.撞 > 0) 玩家.撞 -= dt;
+  if (玩家.落地T > 0) 玩家.落地T -= dt;
+
+  // 小兔子
+  if (玩家.t < 1) { 玩家.t += dt / 玩家.速; if (玩家.t >= 1) { 玩家.t = 1; 落地(); } }
+  if (玩家.t >= 1) {
+    if (緩衝方向) { const d = 緩衝方向; 緩衝方向 = null; 試著走(d[0], d[1]); }
+    else if (路線.length) 走下一步();
+    else 目標點 = null;
+  }
+  const 格 = 玩家.x + 玩家.y * COLS;
+  if (格 !== 距離格) { 距離 = BFS距離(玩家.x, 玩家.y); 距離格 = 格; }
+
+  // 外星人
+  for (const a of 外星人) {
+    if (a.state === 'knocked') {
+      a.anim += dt;
+      if (a.anim >= 0.6) {   // 變成星星!
+        const sx = Math.round(a.kx), sy = Math.round(a.ky);
+        星星.push({ x: sx, y: sy, ph: 0, 新: 0.5 });
+        const c = 格中心(sx, sy); 噴(c.x, c.y, ['#ffe066', '#ffffff'], 14, 90, 3); 飄(c.x, c.y - 16, '噗!變星星 ✨', '#ffe066', 16); 音效.噗();
+        a.state = 'gone'; a.respawnT = SETTINGS.外星人復活秒數;
+      }
+      continue;
+    }
+    if (a.state === 'gone') {
+      a.respawnT -= dt;
+      if (a.respawnT <= 0) {
+        let 候選 = [];
+        for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (是地(x, y) && 距離[x + y * COLS] >= 10) 候選.push({ x, y });
+        if (!候選.length) { let best = null, bd = -1; for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (是地(x, y) && 距離[x + y * COLS] > bd) { bd = 距離[x + y * COLS]; best = { x, y }; } 候選 = [best]; }
+        const p = 隨機(候選), ph = a.ph;
+        Object.assign(a, 新外星人(p.x, p.y)); a.ph = ph;
+      }
+      continue;
+    }
+    a.appearT += dt;
+    if (開場等 > 0) continue;
+    a.t += L.速度 * (變強 > 0 ? 0.6 : 1) * dt;
+    let guard = 0;
+    while (a.t >= 1 && guard++ < 5) {
+      a.t -= 1; a.px = a.x; a.py = a.y; a.x = a.nx; a.y = a.ny; 選方向(a);
+      if (a.nx === a.x && a.ny === a.y) { a.t = 0; break; }
+    }
+  }
+
+  // 撿東西
+  const P = 玩家位置(), cx = Math.round(P.x), cy = Math.round(P.y), pc = 格中心(P.x, P.y);
+  for (let i = 星星.length - 1; i >= 0; i--) {
+    const s = 星星[i]; if (s.新 > 0) s.新 -= dt;
+    if (s.x === cx && s.y === cy) {
+      星星.splice(i, 1); 分數 += SETTINGS.星星分; 本關星++; hud跳.分 = 0.35; hud跳.星 = 0.35;
+      噴(pc.x, pc.y, ['#ffe066', '#fff3b0', '#ffffff'], 12, 110, 3); 飄(pc.x, pc.y - 18, '+1', '#ffe066'); 音效.星();
+    }
+  }
+  for (let i = 胡蘿蔔.length - 1; i >= 0; i--) {
+    const c = 胡蘿蔔[i];
+    if (c.x === cx && c.y === cy) {
+      胡蘿蔔.splice(i, 1); 變強 = SETTINGS.胡蘿蔔秒數;
+      for (const a of 外星人) if (a.state === 'active' && (a.nx !== a.x || a.ny !== a.y)) {   // 外星人嚇得往回跑
+        const ox = a.x, oy = a.y; a.x = a.nx; a.y = a.ny; a.nx = ox; a.ny = oy; a.t = 1 - a.t; a.px = a.x; a.py = a.y;
+      }
+      噴(pc.x, pc.y, ['#ff8a2b', '#5fd35f', '#ffffff'], 20, 150, 4); 飄(pc.x, pc.y - 20, '變強了!🥕 12 秒', '#ffb26b', 20); 音效.胡蘿蔔();
+    }
+  }
+  for (let i = 愛心.length - 1; i >= 0; i--) {
+    const h = 愛心[i];
+    if (h.x === cx && h.y === cy) {
+      愛心.splice(i, 1);
+      if (命 < SETTINGS.最多命) { 命++; hud跳.命 = 0.5; 飄(pc.x, pc.y - 20, '+1 ❤️', '#ff8fab', 22); }
+      else 飄(pc.x, pc.y - 20, '命已經滿滿了!❤️', '#ff8fab', 18);
+      噴(pc.x, pc.y, ['#ff4d6d', '#ffb3c0'], 14, 100, 4); 音效.愛心();
+    }
+  }
+
+  // 碰到外星人
+  for (const a of 外星人) {
+    if (a.state !== 'active' || a.appearT < 0.8) continue;
+    const ap = 外星位置(a);
+    if (Math.hypot(ap.x - P.x, ap.y - P.y) < SETTINGS.碰到距離) {
+      if (變強 > 0) {
+        a.state = 'knocked'; a.anim = 0; a.kx = ap.x; a.ky = ap.y;
+        分數 += SETTINGS.撞飛分; 本關撞飛++; hud跳.分 = 0.5;
+        const c = 格中心(ap.x, ap.y); 噴(c.x, c.y, ['#b3adff', '#ffffff', '#ffe066'], 22, 200, 4); 飄(c.x, c.y - 20, '+5 撞飛!', '#b3ffcb', 22); 音效.撞飛();
+      } else if (無敵 <= 0) {
+        命--; 無敵 = SETTINGS.受傷無敵秒數; 晃 = 0.35; hud跳.命 = 0.5;
+        飄(pc.x, pc.y - 20, '哎喲!-1 ❤️', '#ff6b6b', 20); 音效.受傷(); 噴(pc.x, pc.y, ['#ffffff', '#ff8fab'], 10, 120, 3);
+        if (命 <= 0) { 命 = 0; 輸('被外星人碰到太多次了 👾'); return; }
+      }
+    }
+  }
+
+  // 門 / 籠子
+  const 開 = 門開();
+  if (開 && !門開了) {
+    const c = 格中心(門.x, 門.y); 音效.開門(); 慶祝(c.x, c.y);
+    飄(c.x, c.y - 26, 關 === 2 ? '籠子打開了!🔓' : '門打開了!🚪', '#7CFC9A', 22);
+  }
+  門開了 = 開;
+  if (開 && 玩家.t >= 1 && 玩家.x === 門.x && 玩家.y === 門.y) { if (關 < 2) 過關(); else 救援(); return; }
+
+  // 變強時小兔子身上冒光點
+  if (變強 > 0 && Math.random() < 0.3) 粒子.push({ x: pc.x + (Math.random() - 0.5) * 20, y: pc.y + 10, vx: 0, vy: -30, life: 0.5, max: 0.5, c: 'hsl(' + ((動畫T * 300) % 360) + ',90%,70%)', s: 3, g: 0 });
+}
+
+function 更新環境(dt) {
+  const 主 = SETTINGS.關卡[關].主題;
+  if (環境.length < 36 && Math.random() < dt * 12) {
+    const x = OX + Math.random() * COLS * T, y = OY + Math.random() * ROWS * T;
+    if (主 === 'sea') 環境.push({ k: 'b', x, y: OY + ROWS * T, vx: 0, vy: -(18 + Math.random() * 22), r: 2 + Math.random() * 3, life: 8, max: 8, ph: Math.random() * 6 });
+    else if (主 === 'space') 環境.push({ k: 's', x, y, vx: 0, vy: 0, r: 1.5 + Math.random() * 1.5, life: 2, max: 2, ph: 0 });
+    else 環境.push({ k: 'f', x, y, vx: (Math.random() - 0.5) * 16, vy: (Math.random() - 0.5) * 16, r: 2, life: 4, max: 4, ph: Math.random() * 6 });
+  }
+  for (let i = 環境.length - 1; i >= 0; i--) {
+    const e = 環境[i]; e.life -= dt; e.x += (e.vx + (e.k === 'b' ? Math.sin(動畫T * 2 + e.ph) * 10 : 0)) * dt; e.y += e.vy * dt;
+    if (e.life <= 0 || e.y < OY) 環境.splice(i, 1);
+  }
+}
+
+function update(dt) {
+  動畫T += dt; stateT += dt;
+  排音樂();
+  for (const k in hud跳) if (hud跳[k] > 0) hud跳[k] = Math.max(0, hud跳[k] - dt * 1.5);
+  if (state === 'paused') return;
+  if (晃 > 0) 晃 = Math.max(0, 晃 - dt);
+  if (state === 'playing') 更新遊戲(dt);
+  else if (state === 'rescued') {
+    救援T -= dt;
+    if (Math.random() < 0.4) { const c = 格中心(門.x, 門.y); 慶祝(c.x + (Math.random() - 0.5) * 80, c.y + (Math.random() - 0.5) * 60); }
+    if (救援T <= 0) 贏();
+  } else if (state === 'win') {
+    for (let i = 0; i < 2; i++) 粒子.push({ x: Math.random() * W, y: -10, vx: (Math.random() - 0.5) * 60, vy: 80 + Math.random() * 80, life: 6, max: 6, c: 隨機(['#ffd166', '#ff8fab', '#7fe3d5', '#b3adff', '#ffffff']), s: 5, g: 0, 彩: Math.random() * 6 });
+  }
+  if (state !== 'title' && state !== 'win' && 玩家) 更新環境(dt);
+  for (let i = 粒子.length - 1; i >= 0; i--) {
+    const p = 粒子[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt;
+    if (p.life <= 0 || p.y > H + 20) 粒子.splice(i, 1);
+  }
+  for (let i = 飄字.length - 1; i >= 0; i--) { const f = 飄字[i]; f.life -= dt * 0.8; f.y -= 32 * dt; if (f.life <= 0) 飄字.splice(i, 1); }
+}
+
+// ================= 畫面 =================
+function 畫背景(c1, c2) { const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, c1); g.addColorStop(1, c2); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
+function 畫粒子() {
+  for (const p of 粒子) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, p.life / p.max * 1.5)); ctx.fillStyle = p.c;
+    if (p.彩 !== undefined) { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(動畫T * 4 + p.彩); ctx.fillRect(-p.s / 2, -p.s, p.s, p.s * 2); ctx.restore(); }
+    else ctx.fillRect(p.x - p.s / 2, p.y - p.s / 2, p.s, p.s);
+  }
+  ctx.globalAlpha = 1;
+  for (const f of 飄字) { ctx.globalAlpha = Math.min(1, f.life * 2); 字(f.text, f.x, f.y, f.s, f.c, 'center', '#1a1030', 5); }
+  ctx.globalAlpha = 1;
+}
+function 畫門() {
+  const x = OX + 門.x * T, y = OY + 門.y * T, cx = x + 16, cy = y + 16, 開 = 門開();
+  if (關 === 2) {   // 小松鼠的籠子
+    const hop = 開 ? Math.abs(Math.sin(動畫T * 7)) * 7 : Math.abs(Math.sin(動畫T * 2)) * 2;
+    if (開) { const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, 34); g.addColorStop(0, 'rgba(255,240,170,.7)'); g.addColorStop(1, 'rgba(255,240,170,0)'); ctx.fillStyle = g; ctx.fillRect(cx - 34, cy - 34, 68, 68); }
+    畫圖(松鼠圖, cx, cy - hop, 2, { flip: true });
+    if (!開) {
+      ctx.fillStyle = '#aab0c5';
+      for (let i = 0; i < 5; i++) ctx.fillRect(x + 2 + i * 6.5, y + 2, 3, 29);
+      ctx.fillRect(x + 1, y + 1, 30, 3); ctx.fillRect(x + 1, y + 29, 30, 3);
+      ctx.fillStyle = '#ffd166'; ctx.fillRect(x + 12, y + 15, 8, 7); ctx.fillStyle = '#5a3a00'; ctx.fillRect(x + 15, y + 17, 2, 3);
+      if (Math.sin(動畫T * 3) > -0.4) { ctx.fillStyle = '#fff'; 圓角(x - 16, y - 26, 64, 22, 8); ctx.fill(); ctx.fillRect(x + 12, y - 6, 6, 4); 字('救我~', cx, y - 15, 13, '#e63946'); }
+    } else 字('💕', cx + 14, cy - 18 - hop, 14, '#fff');
+    return;
+  }
+  if (開) {
+    const r = 30 + Math.sin(動畫T * 4) * 4, g = ctx.createRadialGradient(cx, cy, 2, cx, cy, r);
+    g.addColorStop(0, 'rgba(255,245,180,.85)'); g.addColorStop(1, 'rgba(255,245,180,0)'); ctx.fillStyle = g; ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    ctx.fillStyle = '#5a3a22'; ctx.fillRect(x + 3, y + 1, 26, 31);
+    const g2 = ctx.createLinearGradient(0, y + 4, 0, y + 32); g2.addColorStop(0, '#fffbe0'); g2.addColorStop(1, '#ffd166');
+    ctx.fillStyle = g2; ctx.fillRect(x + 7, y + 5, 18, 27);
+    字('⬇', cx, y - 8 + Math.sin(動畫T * 6) * 4, 18, '#ffffff', 'center', '#2b1d4a', 4);
+  } else {
+    ctx.fillStyle = '#5a3a22'; ctx.fillRect(x + 3, y + 1, 26, 31);
+    ctx.fillStyle = '#b5703a'; ctx.fillRect(x + 6, y + 4, 20, 28);
+    ctx.fillStyle = '#8a5228'; ctx.fillRect(x + 12, y + 4, 2, 28); ctx.fillRect(x + 19, y + 4, 2, 28);
+    ctx.fillStyle = '#ffd166'; ctx.fillRect(x + 21, y + 18, 3, 3);
+    ctx.fillStyle = '#ffd166'; ctx.fillRect(x + 12, y + 20, 8, 7); ctx.fillStyle = '#5a3a00'; ctx.fillRect(x + 15, y + 22, 2, 3);
+    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x + 16, y + 20, 3, Math.PI, 0); ctx.stroke();
+    if (關 === 1) 畫圖(心圖, cx, y + 11, 1);   // 家的門上有愛心
+  }
+}
+function 畫兔子(x, y, s, 抬, 眨, opt) {
+  畫圖(眨 ? 兔眨圖 : 兔圖, x, y - 抬, s, opt);
+}
+function 畫遊戲畫面() {
+  const L = SETTINGS.關卡[關], th = 主題色[L.主題];
+  畫背景(th.背景1, th.背景2);
+  ctx.save();
+  if (晃 > 0) ctx.translate((Math.random() - 0.5) * 晃 * 28, (Math.random() - 0.5) * 晃 * 28);
+  ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(OX - 4, OY - 4, COLS * T + 8, ROWS * T + 8);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(迷宮圖, OX, OY);
+  // 環境小東西
+  for (const e of 環境) {
+    const a = Math.min(1, e.life / e.max * 2, (e.max - e.life) * 2);
+    if (e.k === 'b') { ctx.strokeStyle = 'rgba(200,240,255,' + 0.5 * a + ')'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); ctx.stroke(); }
+    else if (e.k === 's') { ctx.fillStyle = 'rgba(255,255,230,' + Math.sin(e.life / e.max * Math.PI) + ')'; ctx.fillRect(e.x - e.r, e.y - 0.5, e.r * 2, 1); ctx.fillRect(e.x - 0.5, e.y - e.r, 1, e.r * 2); }
+    else { ctx.fillStyle = 'rgba(255,230,140,' + 0.6 * a * (0.6 + 0.4 * Math.sin(動畫T * 5 + e.ph)) + ')'; ctx.fillRect(e.x - 1.5, e.y - 1.5, 3, 3); }
+  }
+  畫門();
+  // 道具
+  for (const s of 星星) {
+    const c = 格中心(s.x, s.y), b = Math.sin(動畫T * 3 + s.ph);
+    ctx.fillStyle = 'rgba(255,230,109,.18)'; ctx.beginPath(); ctx.arc(c.x, c.y, 13 + b * 2, 0, 7); ctx.fill();
+    const 大 = s.新 > 0 ? 1 + s.新 : 1;
+    畫圖(星圖, c.x, c.y + b * 2, 2 * 大 * (1 + 0.06 * Math.sin(動畫T * 5 + s.ph)));
+  }
+  for (const c0 of 胡蘿蔔) { const c = 格中心(c0.x, c0.y); 畫圖(蘿蔔圖, c.x, c.y + Math.sin(動畫T * 3 + c0.ph) * 3, 2, { rot: Math.sin(動畫T * 2 + c0.ph) * 0.15 }); }
+  for (const h of 愛心) { const c = 格中心(h.x, h.y); 畫圖(心圖, c.x, c.y, 2 * (1 + 0.1 * Math.abs(Math.sin(動畫T * 4 + h.ph)))); }
+  // 點擊目的地
+  if (目標點) { const c = 格中心(目標點.x, 目標點.y); ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(c.x, c.y, 8 + Math.sin(動畫T * 8) * 3, 0, 7); ctx.stroke(); }
+  // 外星人
+  const 幀 = ((動畫T * 4) | 0) % 2;
+  for (const a of 外星人) {
+    if (a.state === 'gone') continue;
+    if (a.state === 'knocked') {
+      const c = 格中心(a.kx, a.ky), k = a.anim / 0.6;
+      畫圖(外星圖.白[0], c.x, c.y - k * 30, 2 * (1 - k * 0.8), { rot: k * 12, alpha: 1 - k * 0.5 });
+      continue;
+    }
+    const p = 外星位置(a), c = 格中心(p.x, p.y), bob = Math.sin(動畫T * 3 + a.ph) * 3;
+    let 色 = '一般';
+    if (變強 > 0) 色 = (變強 < 3 && ((動畫T * 5) | 0) % 2) ? '白' : '害怕';
+    ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(c.x, c.y + 13, 10, 3, 0, 0, 7); ctx.fill();
+    const al = Math.min(1, a.appearT / 0.8);
+    畫圖(外星圖[色][幀], c.x, c.y - 4 + bob, 2, { alpha: al, flip: a.nx < a.x });
+    if (開場等 > 0) 字('z', c.x + 14, c.y - 18 - (動畫T * 10 % 6), 12, '#ffffff');
+    if (al < 1 && Math.random() < 0.3) 噴(c.x, c.y, ['#b3adff', '#ffffff'], 1, 40, 2);
+  }
+  // 小兔子
+  const P = 玩家位置(), pc = 格中心(P.x, P.y);
+  const 抬 = 玩家.t < 1 ? Math.sin(玩家.t * Math.PI) * 9 : 0;
+  ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(pc.x, pc.y + 14, 11 - 抬 * 0.4, 3.5, 0, 0, 7); ctx.fill();
+  if (變強 > 0) {
+    ctx.strokeStyle = 'hsl(' + ((動畫T * 360) % 360) + ',90%,65%)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(pc.x, pc.y - 抬, 19 + Math.sin(動畫T * 10) * 2, 0, 7); ctx.stroke();
+  }
+  let bx = pc.x, by = pc.y - 2;
+  if (玩家.撞 > 0 && 玩家.撞向) { bx += 玩家.撞向[0] * 3 * Math.sin(玩家.撞 * 40); by += 玩家.撞向[1] * 3 * Math.sin(玩家.撞 * 40); }
+  const 閃 = 無敵 > 0 && ((動畫T * 10) | 0) % 2 === 0;
+  if (!閃) {
+    const sq = 玩家.落地T > 0 ? 1 + 玩家.落地T : 1;
+    畫兔子(bx, by, 2, 抬, (動畫T % 3) < 0.12, { flip: 玩家.面向 < 0, sx: sq, sy: 2 - sq });
+  }
+  畫粒子();
+  ctx.restore();
+}
+function 畫HUD() {
+  const L = SETTINGS.關卡[關];
+  ctx.fillStyle = 'rgba(10,8,30,.6)'; ctx.fillRect(0, 0, W, 48);
+  字('第' + (關 + 1) + '關 ' + L.名稱, 14, 24, 18, '#ffffff', 'left');
+  for (let i = 0; i < SETTINGS.最多命; i++) {
+    const has = i < 命, big = (i === 命 - 1 || i === 命) ? hud跳.命 * 2 : 0;
+    畫圖(心圖, 190 + i * 28, 24, 2 + big, { alpha: has ? 1 : 0.22 });
+  }
+  const 剩 = 星星剩();
+  畫圖(星圖, 350, 24, 2 * (1 + hud跳.星));
+  字(剩 > 0 ? '剩 ' + 剩 : (關 === 2 ? '籠子開了!' : '門開了!'), 368, 24, 18, 剩 > 0 ? '#ffe66d' : '#7CFC9A', 'left');
+  ctx.save(); ctx.translate(520, 24); ctx.scale(1 + hud跳.分, 1 + hud跳.分); 字('分數 ' + 分數, 0, 0, 18, '#ffffff'); ctx.restore();
+  if (變強 > 0) {
+    畫圖(蘿蔔圖, 598, 24, 2);
+    ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(614, 18, 62, 12);
+    ctx.fillStyle = 變強 < 3 && ((動畫T * 5) | 0) % 2 ? '#ffffff' : '#ff8a2b'; ctx.fillRect(614, 18, 62 * 變強 / SETTINGS.胡蘿蔔秒數, 12);
+  }
+  const s = Math.ceil(剩秒), mm = (s / 60) | 0, ss = s % 60, 紅 = 剩秒 < 30;
+  ctx.save(); ctx.translate(786, 24); if (紅) { const k = 1 + 0.1 * Math.abs(Math.sin(動畫T * 6)); ctx.scale(k, k); }
+  字('⏰ ' + mm + ':' + String(ss).padStart(2, '0'), 0, 0, 20, 紅 ? '#ff6b6b' : '#ffffff', 'right'); ctx.restore();
+}
+function 閃爍文字(t, y, size, color) { if (Math.sin(動畫T * 5) > -0.5) 字(t, W / 2, y, size, color, 'center', '#2b1d4a', 6); }
+function 畫標題() {
+  畫背景('#2a1f6b', '#0d0b2b');
+  for (const s of 標題星) { ctx.globalAlpha = 0.4 + 0.6 * Math.abs(Math.sin(動畫T * 1.5 + s.ph)); ctx.fillStyle = '#fff8d0'; ctx.fillRect(s.x, s.y, s.s, s.s); }
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#fff6c9'; ctx.beginPath(); ctx.arc(700, 80, 38, 0, 7); ctx.fill();
+  ctx.fillStyle = '#eadf9f'; ctx.beginPath(); ctx.arc(688, 70, 7, 0, 7); ctx.arc(712, 94, 5, 0, 7); ctx.fill();
+  const b = Math.sin(動畫T * 2) * 4;
+  字('小兔子救援隊', W / 2, 78 + b, 58, '#ffd166', 'center', '#2b1d4a', 12);
+  字('大冒險!', W / 2, 146 + b, 52, '#ff8fab', 'center', '#2b1d4a', 12);
+  // 角色
+  畫兔子(350, 238, 4, Math.abs(Math.sin(動畫T * 5)) * 22, (動畫T % 3) < 0.12);
+  畫圖(松鼠圖, 450, 240 - Math.abs(Math.sin(動畫T * 5 + 1.5)) * 12, 4, { flip: true });
+  畫圖(外星圖.一般[((動畫T * 4) | 0) % 2], 150 + Math.sin(動畫T) * 30, 230 + Math.sin(動畫T * 3) * 8, 3);
+  畫圖(外星圖.一般[((動畫T * 4) | 0) % 2], 650 + Math.sin(動畫T + 2) * 30, 236 + Math.sin(動畫T * 3 + 1) * 8, 3, { flip: true });
+  // 玩法說明
+  面板(40, 292, 720, 176);
+  字('怎麼玩?', W / 2, 314, 18, '#6b4fbf');
+  const 說明 = [
+    [兔圖, 3, '方向鍵跳一格', '或點格子跑過去'],
+    [星圖, 3, '撿光所有星星', '出口門就打開'],
+    [蘿蔔圖, 3, '胡蘿蔔:變強12秒', '撞飛外星人 +5'],
+    [心圖, 3, '愛心', '多一條命'],
+    [外星圖.一般[0], 3, '小心外星人!', '碰到少一條命'],
+  ];
+  說明.forEach((d, i) => {
+    const x = 112 + i * 144;
+    畫圖(d[0], x, 365 + Math.sin(動畫T * 3 + i) * 3, d[1]);
+    字(d[2], x, 412, 15, '#2b1d4a'); 字(d[3], x, 436, 14, '#6b5a8a');
+  });
+  閃爍文字('👆 點一下開始!', 508, 30, '#ffffff');
+  字('最高分:' + 最高分, W / 2, 540, 16, '#cfd3ff');
+}
+function 畫開場卡() {
+  const L = SETTINGS.關卡[關];
+  ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 48, W, H - 48);
+  面板(150, 120, 500, 320);
+  字('第 ' + (關 + 1) + ' 關', W / 2, 172, 46, '#ff8fab', 'center', '#2b1d4a', 8);
+  字(L.名稱 + ' ' + L.圖示, W / 2, 226, 30, '#2b1d4a');
+  寫段落(L.新東西, W / 2, 272, 420, 28, 19, '#4a3b6b');
+  for (let i = 0; i < L.外星人; i++) 畫圖(外星圖.一般[((動畫T * 4) | 0) % 2], W / 2 - (L.外星人 - 1) * 22 + i * 44, 352 + Math.sin(動畫T * 3 + i) * 3, 2);
+  閃爍文字('👆 點一下出發!', 406, 26, '#ffd166');
+}
+function 畫過關卡() {
+  ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(0, 48, W, H - 48);
+  面板(150, 120, 500, 320);
+  字('過關了!🎉', W / 2, 172, 44, '#ffd166', 'center', '#2b1d4a', 8);
+  const 故事 = 關 === 0 ? '小兔子游出了海底迷宮!下一站:太空 🚀'
+    : '回到家啦 🏠!咦…小松鼠被外星人抓到城市去了!快去救牠!';
+  寫段落(故事, W / 2, 238, 420, 30, 20, '#4a3b6b');
+  字('這關撿了 ' + 本關星 + ' 顆星星 · 撞飛 ' + 本關撞飛 + ' 隻外星人', W / 2, 330, 17, '#6b5a8a');
+  字('分數 ' + 分數, W / 2, 362, 24, '#2b1d4a');
+  閃爍文字('👆 點一下繼續', 410, 24, '#ffd166');
+}
+const 重試鈕 = { x: 180, y: 352, w: 210, h: 56 }, 從頭鈕 = { x: 410, y: 352, w: 210, h: 56 };
+function 畫按鈕(b, t, c) { ctx.fillStyle = 'rgba(0,0,0,.25)'; 圓角(b.x, b.y + 4, b.w, b.h, 28); ctx.fill(); ctx.fillStyle = c; 圓角(b.x, b.y, b.w, b.h, 28); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#2b1d4a'; ctx.stroke(); 字(t, b.x + b.w / 2, b.y + b.h / 2, 20, '#2b1d4a'); }
+function 畫失敗卡() {
+  ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, 48, W, H - 48);
+  面板(150, 110, 500, 330);
+  字('哎呀!', W / 2, 156, 42, '#ff8fab', 'center', '#2b1d4a', 8);
+  字(輸的原因, W / 2, 210, 22, '#2b1d4a');
+  字('沒關係,再試一次一定可以!💪', W / 2, 250, 20, '#4a3b6b');
+  字('分數 ' + 分數 + (新紀錄 ? ' · 新紀錄!🏆' : ' · 最高分 ' + 最高分), W / 2, 296, 18, '#6b5a8a');
+  畫兔子(W / 2, 324, 2, Math.abs(Math.sin(動畫T * 4)) * 4, false);
+  畫按鈕(重試鈕, '🔁 再試這一關', '#ffd166');
+  畫按鈕(從頭鈕, '🏠 從第 1 關開始', '#a0e7e5');
+}
+function 畫暫停() {
+  ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, 48, W, H - 48);
+  面板(250, 200, 300, 150);
+  字('暫停中 ⏸', W / 2, 248, 34, '#2b1d4a');
+  字('點一下畫面或按 P 繼續', W / 2, 300, 18, '#6b5a8a');
+}
+function 畫勝利() {
+  畫背景('#3a2f8a', '#120f30');
+  for (const s of 標題星) { ctx.globalAlpha = 0.3 + 0.5 * Math.abs(Math.sin(動畫T * 1.5 + s.ph)); ctx.fillStyle = '#fff8d0'; ctx.fillRect(s.x, s.y, s.s, s.s); }
+  ctx.globalAlpha = 1;
+  // 城市剪影
+  ctx.fillStyle = '#1c1946';
+  for (let i = 0; i < 12; i++) { const h = 60 + (i * 37) % 90; ctx.fillRect(i * 70, H - h - 40, 64, h + 40); }
+  ctx.fillStyle = '#ffe08a'; for (let i = 0; i < 12; i++) for (let j = 0; j < 3; j++) if ((i + j) % 3) ctx.fillRect(i * 70 + 12 + j * 16, H - 70 - ((i * 37) % 90) / 2, 6, 6);
+  字('救援成功!🎉', W / 2, 92, 58, '#ffd166', 'center', '#2b1d4a', 12);
+  字('小兔子和小松鼠一起回家了!', W / 2, 150, 24, '#ffffff', 'center', '#2b1d4a', 6);
+  畫兔子(340, 250, 5, Math.abs(Math.sin(動畫T * 5)) * 26, (動畫T % 3) < 0.12);
+  畫圖(松鼠圖, 460, 252 - Math.abs(Math.sin(動畫T * 5 + Math.PI / 2)) * 26, 5, { flip: true });
+  字('💕', W / 2, 200 + Math.sin(動畫T * 3) * 6, 30, '#fff');
+  面板(220, 330, 360, 130);
+  字('總分數 ' + 分數, W / 2, 370, 30, '#2b1d4a');
+  字(新紀錄 ? '🏆 新紀錄!' : '最高分 ' + 最高分, W / 2, 418, 20, 新紀錄 ? '#e76f51' : '#6b5a8a');
+  閃爍文字('👆 點一下再玩一次', 500, 26, '#ffffff');
+  畫粒子();
+}
+function 畫提示() {
+  const t = 用過鍵盤 ? '⬅️⬆️⬇️➡️ 一格一格跳 · P 暫停 · M 聲音' : '👆 鍵盤沒反應?先點一下畫面,或直接點格子讓小兔子跑過去';
+  ctx.globalAlpha = 0.85; 字(t, W / 2, H - 13, 14, '#ffffff', 'center', '#000', 3); ctx.globalAlpha = 1;
+}
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false; ctx.globalAlpha = 1;
+  if (state === 'title') 畫標題();
+  else if (state === 'win') 畫勝利();
+  else {
+    畫遊戲畫面(); 畫HUD();
+    if (state === 'intro') 畫開場卡();
+    else if (state === 'clear') 畫過關卡();
+    else if (state === 'lose') 畫失敗卡();
+    else if (state === 'paused') 畫暫停();
+    else if (state === 'playing' && 開場等 > 0) { ctx.globalAlpha = Math.min(1, 開場等); 字('出發!🐰', W / 2, H / 2, 54, '#ffd166', 'center', '#2b1d4a', 10); ctx.globalAlpha = 1; }
+    else if (state === 'rescued') 字('救到小松鼠了!💕', W / 2, H / 2, 44, '#ffd166', 'center', '#2b1d4a', 10);
+  }
+  畫提示();
+}
+
+// ================= 操作(鍵盤 + 滑鼠/觸控) =================
+function 取得焦點() { try { window.focus(); cv.focus(); } catch (e) {} }
+// 用 e.code(實體按鍵位置)判斷,才不會被中文輸入法 / Caps Lock / Shift 影響
+function 鍵名(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c === 'Space') return ' ';
+  if (c.indexOf('Arrow') === 0) return c;
+  if (c === 'Escape' || c === 'Enter' || c === 'NumpadEnter') return c === 'NumpadEnter' ? 'Enter' : c;
+  const k = e.key || '';
+  if (k === 'Esc') return 'Escape';
+  if (k === 'Left' || k === 'Right' || k === 'Up' || k === 'Down') return 'Arrow' + k;
+  return k.length === 1 ? k.toLowerCase() : k;
+}
+const 遊戲鍵 = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's', ' ', 'p', 'm', 'Escape', 'Enter'];
+const 方向表 = { ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0], ArrowUp: [0, -1], w: [0, -1], ArrowDown: [0, 1], s: [0, 1] };
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e);
+  if (遊戲鍵.indexOf(k) < 0) return;
+  e.preventDefault(); 用過鍵盤 = true; 開聲音();
+  keys[k] = true;
+  if (k === 'm') { if (!e.repeat) 切換靜音(); return; }
+  if (k === 'p' || k === 'Escape') { if (!e.repeat) 切換暫停(); return; }
+  const dir = 方向表[k];
+  if (state === 'playing') { if (dir) { 路線 = []; 目標點 = null; 試著走(dir[0], dir[1]); } return; }
+  if (e.repeat) return;
+  if (state === 'lose') { if (k === ' ' || k === 'Enter') 前進(); return; }
+  if (k === ' ' || k === 'Enter' || dir) 前進();
+});
+window.addEventListener('keyup', e => { keys[鍵名(e)] = false; });
+function 換座標(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+function 點到(b, p) { return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h; }
+cv.addEventListener('pointerdown', e => {
+  取得焦點(); 開聲音();
+  if (e.preventDefault) e.preventDefault();
+  const p = 換座標(e);
+  if (state === 'lose') {
+    if (stateT < 0.4) return;
+    音效.按鈕();
+    if (點到(從頭鈕, p)) 開始新遊戲(); else 重試這關();
+    return;
+  }
+  if (state !== 'playing') { 前進(); return; }
+  // 遊戲中:點格子 → 小兔子自己找路跑過去
+  const tx = Math.floor((p.x - OX) / T), ty = Math.floor((p.y - OY) / T);
+  if (!是地(tx, ty)) { 噴(p.x, p.y, ['#ffffff'], 4, 40, 2); return; }
+  const path = 找路(玩家.x, 玩家.y, tx, ty);
+  if (!path || !path.length) return;
+  路線 = path; 目標點 = { x: tx, y: ty }; 緩衝方向 = null;
+  if (玩家.t >= 1) 走下一步();
+});
+window.addEventListener('pointerdown', 取得焦點);
+pauseBtn.addEventListener('click', () => { 開聲音(); 切換暫停(); 取得焦點(); });
+muteBtn.addEventListener('click', () => { 開聲音(); 切換靜音(); 取得焦點(); });
+取得焦點();
+
+// ================= 主迴圈 =================
+let last = performance.now();
+function loop(now) {
+  let dt = (now - last) / 1000; last = now;
+  dt = Math.min(Math.max(dt, 0), 0.05);   // 切分頁回來不會瞬移
+  update(dt); draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// 給自動測試用(一般遊玩不會用到)
+if (window.__TEST_HOOK) window.__G = {
+  update, draw, 前進, 試著走, 找路, 進入關卡,
+  get s() { return { state, stateT, 關, 分數, 命, 星星, 胡蘿蔔, 愛心, 外星人, 玩家, 剩秒, 變強, 無敵, 門, 迷宮, 路線, 粒子, 開場等 }; },
+  set 命(v) { 命 = v; }, set 剩秒(v) { 剩秒 = v; }, set 變強(v) { 變強 = v; },
+  門開, 星星剩, 玩家位置,
+};
+}
+</script>
+</body>
+</html>
