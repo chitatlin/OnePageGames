@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>宇宙長龍</title>
+<style>
+/* VOICE: 小朋友的像素太空冒險,神秘又可愛
+   IDEA: 一台老式遊戲機的螢幕
+   PICTURE: 遊戲畫面本身
+   COLOUR and TYPE: 深夜太空藍黑 + 紫龍 + 金星星;粗體等寬字
+   LAYOUT: 畫面 → 按鈕,從上往下排 */
+:root{color-scheme:light}
+html,body{margin:0;background:#0b0820;color:#e8dcff;font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif}
+body{padding:8px 0;display:flex;flex-direction:column;align-items:center;gap:8px}
+#cv{width:min(100%,800px);height:auto;display:block;image-rendering:pixelated;touch-action:none;border-radius:6px;box-shadow:0 0 0 3px #3b2a6e,0 0 24px #5b3fd055;outline:none;cursor:pointer}
+.bar{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+button{font:inherit;font-size:16px;min-height:44px;padding:6px 16px;border-radius:8px;border:2px solid #7a5cff;background:#241a4d;color:#f0e8ff;cursor:pointer}
+button:hover{background:#33266b}
+button:focus-visible{outline:3px solid #5cd8ff}
+</style>
+</head>
+<body>
+<canvas id="cv" width="800" height="560" tabindex="0"></canvas>
+<div class="bar">
+  <button id="btnPause">⏸ 暫停 (P)</button>
+  <button id="btnMute">🔊 聲音 (M)</button>
+</div>
+<script>
+{
+'use strict';
+// ================= 設定(想改數字就改這裡) =================
+const SETTINGS = {
+  格子大小: 20, 欄數: 40, 列數: 24, 上方高度: 40,
+  移動間隔: 0.17,      // 每幾秒走一格(慢慢的 🐢)
+  生命: 5,
+  起始長度: 3,
+  星星分數: 10, 金星分數: 50,
+  星星變長: 1, 金星變長: 3,
+  幾顆出金星: 5,
+  撞到後等待: 1.3,     // 撞到後停幾秒
+  流星間隔: [2.5, 6],  // 幾秒出現一顆流星
+  顏色: { 框: '#2a0f55', 身: '#9b5cff', 身2: '#8447ea', 亮: '#d6b4ff', 尾: '#b98bff',
+          翅膜: '#d9b8ff', 翅骨: '#6a3bc0', 眼: '#5cd8ff', 角: '#ffd27a' }
+};
+const W = 800, H = 560, CS = SETTINGS.格子大小, COLS = SETTINGS.欄數, ROWS = SETTINGS.列數, TOP = SETTINGS.上方高度;
+const C = SETTINGS.顏色;
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+const F = s => 'bold ' + s + 'px "Courier New","PingFang TC","Microsoft JhengHei","Noto Sans TC",monospace';
+
+// ================= 美術:像素圖 =================
+const 龍頭圖 = [
+  '..hh......',
+  '.ohhoooo..',
+  'oppppppoo.',
+  'oppppewppo',
+  'oppppeeppo',
+  'opppppppno',
+  'oplllllppo',
+  '.olllllloo',
+  '..oooooo..'];
+const 龍頭色 = { o: C.框, p: C.身, l: C.亮, h: C.角, e: C.眼, w: '#ffffff', n: C.框 };
+const 星星圖 = [
+  '....y....',
+  '...yyy...',
+  'yyyyyyyyy',
+  '.yyywyyy.',
+  '..yyyyy..',
+  '..yyyyy..',
+  '.yyy.yyy.',
+  '.yy...yy.',
+  '.y.....y.'];
+const 星色 = { y: '#ffe96b', w: '#ffffff' };
+const 金色 = { y: '#ffb627', w: '#fff6c8' };
+const 愛心圖 = [
+  '.rr.rr.',
+  'rwrrrrr',
+  'rrrrrrr',
+  '.rrrrr.',
+  '..rrr..',
+  '...r...'];
+const 心色 = { r: '#ff5c8a', w: '#ffd0de' };
+const 空心色 = { r: '#3a2d5c', w: '#4a3d6c' };
+
+function 畫像素(圖, 色, x, y, s) {
+  for (let r = 0; r < 圖.length; r++) {
+    const row = 圖[r];
+    for (let c = 0; c < row.length; c++) {
+      const ch = row[c];
+      if (ch === '.') continue;
+      ctx.fillStyle = 色[ch];
+      ctx.fillRect(x + c * s, y + r * s, s, s);
+    }
+  }
+}
+
+function 字(txt, x, y, size, col, align, 外框) {
+  ctx.font = F(size); ctx.textAlign = align || 'center'; ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(3, size / 5); ctx.strokeStyle = 外框 || '#140830';
+  ctx.strokeText(txt, x, y); ctx.fillStyle = col; ctx.fillText(txt, x, y);
+}
+
+function 面板(x, y, w, h) {
+  ctx.fillStyle = 'rgba(16,9,44,0.9)'; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#7a5cff'; ctx.lineWidth = 4; ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+  ctx.strokeStyle = '#3b2a6e'; ctx.lineWidth = 2; ctx.strokeRect(x + 8, y + 8, w - 16, h - 16);
+}
+
+// ================= 背景:星雲、星星、流星 =================
+function 做星雲() {
+  try {
+    const c = document.createElement('canvas'); c.width = 200; c.height = 140;
+    const g = c.getContext('2d');
+    const 雲 = [[40, 35, 55, 'rgba(140,60,220,0.38)'], [155, 105, 65, 'rgba(40,90,230,0.32)'], [110, 45, 38, 'rgba(230,80,190,0.18)'], [30, 120, 40, 'rgba(60,180,255,0.15)']];
+    for (const [x, y, r, col] of 雲) {
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 200, 140);
+    }
+    // 小行星球(像素圓)
+    const px = 172, py = 30, R = 11;
+    for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) {
+      if (x * x + y * y > R * R) continue;
+      const band = Math.floor((y + R) / 4) % 2;
+      g.fillStyle = (x + y < -6) ? '#ffb3d9' : band ? '#c75a9e' : '#a8458a';
+      g.fillRect(px + x, py + y, 1, 1);
+    }
+    g.fillStyle = 'rgba(255,220,240,0.6)';
+    for (let x = -18; x <= 18; x++) { const y = Math.round(x * 0.25); if (Math.abs(x) > 9 || y > 2) g.fillRect(px + x, py + y + 1, 1, 1); }
+    return c;
+  } catch (e) { return null; }
+}
+const 星雲圖 = 做星雲();
+const 背景星 = [];
+for (let i = 0; i < 150; i++) 背景星.push({ x: Math.random() * W, y: Math.random() * H, 層: 1 + Math.floor(Math.random() * 3), 相: Math.random() * 6.28, 速: 1 + Math.random() * 3 });
+let 流星 = [], 流星計時 = 2;
+
+function 背景更新(dt) {
+  for (const s of 背景星) { s.x -= s.層 * 3 * dt; if (s.x < 0) s.x += W; }
+  流星計時 -= dt;
+  if (流星計時 <= 0) {
+    流星計時 = SETTINGS.流星間隔[0] + Math.random() * (SETTINGS.流星間隔[1] - SETTINGS.流星間隔[0]);
+    流星.push({ x: W * 0.4 + Math.random() * W * 0.7, y: -10 - Math.random() * 60, vx: -(300 + Math.random() * 200), vy: 150 + Math.random() * 90, 尾: [] });
+  }
+  for (let i = 流星.length - 1; i >= 0; i--) {
+    const m = 流星[i];
+    m.尾.unshift({ x: m.x, y: m.y }); if (m.尾.length > 14) m.尾.pop();
+    m.x += m.vx * dt; m.y += m.vy * dt;
+    if (m.x < -80 || m.y > H + 80) 流星.splice(i, 1);
+  }
+}
+
+function 畫背景() {
+  ctx.fillStyle = '#070418'; ctx.fillRect(0, 0, W, H);
+  if (星雲圖) { try { ctx.drawImage(星雲圖, 0, 0, W, H); } catch (e) {} }
+  for (const s of 背景星) {
+    ctx.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(時間 * s.速 * 0.5 + s.相));
+    ctx.fillStyle = s.層 === 3 ? '#ffffff' : s.層 === 2 ? '#bcd4ff' : '#8f86c8';
+    const x = Math.round(s.x / 2) * 2, y = Math.round(s.y / 2) * 2;
+    if (s.層 === 3) { ctx.fillRect(x, y - 2, 2, 6); ctx.fillRect(x - 2, y, 6, 2); }
+    else ctx.fillRect(x, y, 2, 2);
+  }
+  ctx.globalAlpha = 1;
+  for (const m of 流星) {
+    m.尾.forEach((p, i) => {
+      ctx.globalAlpha = (1 - i / 14) * 0.8;
+      ctx.fillStyle = i < 3 ? '#ffffff' : i < 7 ? '#ffe3a3' : '#ff9cd6';
+      const s = i < 4 ? 4 : 2;
+      ctx.fillRect(Math.round(p.x / 2) * 2, Math.round(p.y / 2) * 2, s, s);
+    });
+    ctx.globalAlpha = 1; ctx.fillStyle = '#fff';
+    ctx.fillRect(Math.round(m.x / 2) * 2 - 1, Math.round(m.y / 2) * 2 - 1, 6, 6);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function 畫場地框() {
+  // 格子小點點
+  ctx.fillStyle = 'rgba(170,150,255,0.10)';
+  for (let y = 1; y < ROWS; y++) for (let x = 1; x < COLS; x++) ctx.fillRect(x * CS - 1, TOP + y * CS - 1, 2, 2);
+  // 邊邊(撞到會痛)
+  ctx.fillStyle = '#5b3fd0';
+  ctx.fillRect(0, TOP, W, 3); ctx.fillRect(0, TOP + ROWS * CS - 3, W, 3);
+  ctx.fillRect(0, TOP, 3, ROWS * CS); ctx.fillRect(W - 3, TOP, 3, ROWS * CS);
+}
+
+// ================= 聲音(Web Audio 程式產生) =================
+let AC = null, 主音量 = null, 音樂音量 = null, 靜音 = false, 下一拍 = 0, 拍 = 0, 噪音 = null;
+function 開聲音() {
+  if (AC) { try { if (AC.state === 'suspended') AC.resume(); } catch (e) {} return; }
+  try {
+    const A = window.AudioContext || window.webkitAudioContext;
+    if (!A) return;
+    AC = new A();
+    主音量 = AC.createGain(); 主音量.gain.value = 靜音 ? 0 : 0.8; 主音量.connect(AC.destination);
+    音樂音量 = AC.createGain(); 音樂音量.gain.value = 0.4; 音樂音量.connect(主音量);
+    噪音 = AC.createBuffer(1, AC.sampleRate * 0.5, AC.sampleRate);
+    const d = 噪音.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    下一拍 = AC.currentTime + 0.1;
+  } catch (e) { AC = null; }
+}
+function 音(freq, dur, type, vol, slide, at, dest) {
+  if (!AC) return;
+  try {
+    const t0 = at !== undefined ? at : AC.currentTime;
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type || 'square'; o.frequency.setValueAtTime(freq, t0);
+    if (slide) o.frequency.exponentialRampToValueAtTime(slide, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol || 0.15, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(dest || 主音量); o.start(t0); o.stop(t0 + dur + 0.05);
+  } catch (e) {}
+}
+function 噪(dur, vol) {
+  if (!AC || !噪音) return;
+  try {
+    const s = AC.createBufferSource(), g = AC.createGain(), f = AC.createBiquadFilter();
+    s.buffer = 噪音; f.type = 'lowpass'; f.frequency.value = 900;
+    g.gain.setValueAtTime(vol, AC.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime + dur);
+    s.connect(f); f.connect(g); g.connect(主音量); s.start(); s.stop(AC.currentTime + dur);
+  } catch (e) {}
+}
+const 現在 = (d) => AC ? AC.currentTime + (d || 0) : 0;
+const 音效 = {
+  吃() { 音(660, 0.08, 'square', 0.12, 990); 音(1320, 0.1, 'square', 0.08, 0, 現在(0.06)); },
+  金() { [784, 988, 1175, 1568, 1976].forEach((f, i) => 音(f, 0.18, 'triangle', 0.16, 0, 現在(i * 0.06))); },
+  撞() { 噪(0.35, 0.4); 音(300, 0.35, 'sawtooth', 0.15, 70); },
+  結束() { [523, 440, 349, 262].forEach((f, i) => 音(f, 0.35, 'triangle', 0.16, 0, 現在(i * 0.18))); },
+  按鈕() { 音(440, 0.05, 'square', 0.08); },
+  出發() { 音(523, 0.1, 'triangle', 0.14, 784); 音(1046, 0.12, 'triangle', 0.1, 0, 現在(0.1)); },
+  紀錄() { [523, 659, 784, 1046, 784, 1046].forEach((f, i) => 音(f, 0.2, 'square', 0.1, 0, 現在(0.6 + i * 0.1))); }
+};
+// 神秘冒險音樂:A 小調琶音 + 低音 + 鈴聲
+const midi = m => 440 * Math.pow(2, (m - 69) / 12);
+const 和弦 = [[57, 60, 64, 69, 72, 69, 64, 60], [53, 57, 60, 65, 69, 65, 60, 57], [48, 55, 60, 64, 67, 64, 60, 55], [55, 59, 62, 67, 71, 67, 62, 59]];
+const 低音 = [45, 41, 48, 43];
+const 鈴聲 = [[76, 74], [72, 69], [79, 76], [74, 71]];
+function 排一拍(i, t0) {
+  const 小節 = Math.floor(i / 8), k = i % 8;
+  音(midi(和弦[小節][k]), 0.5, 'triangle', 0.07, 0, t0, 音樂音量);
+  if (k === 0) 音(midi(低音[小節]), 2.3, 'sine', 0.2, 0, t0, 音樂音量);
+  if (k === 0 || k === 5) { const m = 鈴聲[小節][k === 0 ? 0 : 1]; 音(midi(m), 1.4, 'sine', 0.05, 0, t0, 音樂音量); 音(midi(m + 12), 0.8, 'sine', 0.02, 0, t0, 音樂音量); }
+}
+function 音樂更新() {
+  if (!AC || !音樂音量) return;
+  const 播 = (狀態 === 'playing' || 狀態 === 'ready' || 狀態 === 'oops') && !暫停;
+  if (!播) { 下一拍 = AC.currentTime + 0.1; return; }
+  while (下一拍 < AC.currentTime + 0.25) { 排一拍(拍, 下一拍); 拍 = (拍 + 1) % 32; 下一拍 += 0.3; }
+}
+
+// ================= 最高分(存不了也沒關係) =================
+let 最高分 = 0;
+try { 最高分 = parseInt(localStorage.getItem('宇宙長龍_最高分') || '0', 10) || 0; } catch (e) { 最高分 = 0; }
+function 存最高分() { try { localStorage.setItem('宇宙長龍_最高分', String(最高分)); } catch (e) {} }
+
+// ================= 遊戲狀態 =================
+let 狀態 = 'title';  // title 標題 / playing 遊戲中 / ready 等你出發 / oops 撞到了 / over 結束
+let 暫停 = false, 時間 = 0, 真時間 = 0;
+let 龍 = null, 方向 = { x: 1, y: 0 }, 方向排隊 = [], 走計時 = 0, 待長 = 0;
+let 分數 = 0, 生命 = SETTINGS.生命, 吃到數 = 0, 星 = null, 金星 = null;
+let 撞計時 = 0, 結束計時 = 0, 晃動 = 0, 分數彈 = 0, 心閃 = 0, 新紀錄 = false, 撞到位置 = null;
+let 粒子 = [], 跳字 = [];
+let 用過鍵盤 = false;
+
+// 把龍擺好:短的放中間一直線,太長就像蛇一樣一排一排鋪
+function 擺放龍(L) {
+  if (L <= 30) {
+    const segs = [], row = 12, 頭 = 4 + L;
+    for (let i = 0; i < L; i++) segs.push({ x: 頭 - i, y: row });
+    return { segs, dir: { x: 1, y: 0 } };
+  }
+  const path = []; let row = ROWS - 2, 往右 = true;
+  while (path.length < L && row >= 0) {
+    if (往右) { for (let c = 2; c <= 37 && path.length < L; c++) path.push({ x: c, y: row }); }
+    else { for (let c = 37; c >= 2 && path.length < L; c--) path.push({ x: c, y: row }); }
+    row--; 往右 = !往右;
+  }
+  const h = path[path.length - 1], p = path[path.length - 2];
+  return { segs: path.reverse(), dir: { x: h.x - p.x, y: h.y - p.y } };
+}
+
+function 被佔(x, y) {
+  if (龍) for (const s of 龍.segs) if (s.x === x && s.y === y) return true;
+  if (星 && 星.x === x && 星.y === y) return true;
+  if (金星 && 金星.x === x && 金星.y === y) return true;
+  return false;
+}
+function 空格子() {
+  for (let i = 0; i < 300; i++) {
+    const x = Math.floor(Math.random() * COLS), y = Math.floor(Math.random() * ROWS);
+    if (!被佔(x, y)) return { x, y };
+  }
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (!被佔(x, y)) return { x, y };
+  return null;
+}
+function 放星星() { 星 = null; 星 = 空格子(); }
+function 放金星() { 金星 = null; 金星 = 空格子(); }
+
+function 開始遊戲() {
+  開聲音();
+  分數 = 0; 生命 = SETTINGS.生命; 吃到數 = 0; 待長 = 0;
+  粒子 = []; 跳字 = []; 晃動 = 0; 新紀錄 = false; 暫停 = false; 心閃 = 0; 分數彈 = 0;
+  const b = 擺放龍(SETTINGS.起始長度);
+  龍 = { segs: b.segs, 拍翅: 0 };
+  方向 = b.dir; 方向排隊 = []; 走計時 = 0;
+  星 = null; 金星 = null; 放星星();
+  狀態 = 'playing';
+  更新按鈕();
+  音效.出發();
+}
+
+function 格中心(c) { return { x: c.x * CS + CS / 2, y: TOP + c.y * CS + CS / 2 }; }
+
+function 噴粒子(x, y, n, 色們, 速) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = (速 || 120) * (0.4 + Math.random());
+    粒子.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, 命: 0.5 + Math.random() * 0.4, 色: 色們[i % 色們.length], 大: Math.random() < 0.5 ? 4 : 2 });
+  }
+}
+
+// 走一格
+function 走一步() {
+  if (方向排隊.length) 方向 = 方向排隊.shift();
+  const h = 龍.segs[0], nx = h.x + 方向.x, ny = h.y + 方向.y;
+  if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) { 撞到(nx, ny); return; }
+  const 會長 = 待長 > 0, n = 龍.segs.length;
+  for (let i = 0; i < n; i++) {
+    if (!會長 && i === n - 1) break;   // 尾巴這一格會讓開
+    const s = 龍.segs[i];
+    if (s.x === nx && s.y === ny) { 撞到(nx, ny); return; }
+  }
+  龍.segs.unshift({ x: nx, y: ny });
+  if (待長 > 0) 待長--; else 龍.segs.pop();
+
+  if (星 && 星.x === nx && 星.y === ny) {
+    分數 += SETTINGS.星星分數; 待長 += SETTINGS.星星變長; 吃到數++;
+    const p = 格中心(星);
+    跳字.push({ x: p.x, y: p.y, 字: '+' + SETTINGS.星星分數, 命: 0.9, 色: '#ffe96b', 大: 22 });
+    噴粒子(p.x, p.y, 12, ['#ffe96b', '#ffffff', '#c79bff']);
+    龍.拍翅 = 0.45; 分數彈 = 0.3; 音效.吃();
+    放星星();
+    if (吃到數 % SETTINGS.幾顆出金星 === 0 && !金星) 放金星();
+  } else if (金星 && 金星.x === nx && 金星.y === ny) {
+    分數 += SETTINGS.金星分數; 待長 += SETTINGS.金星變長;
+    const p = 格中心(金星);
+    跳字.push({ x: p.x, y: p.y, 字: '+' + SETTINGS.金星分數 + '!', 命: 1.2, 色: '#ffb627', 大: 32 });
+    噴粒子(p.x, p.y, 28, ['#ffb627', '#fff6c8', '#ffe96b', '#ff9cd6'], 180);
+    龍.拍翅 = 0.7; 分數彈 = 0.5; 晃動 = Math.max(晃動, 0.12); 音效.金();
+    金星 = null;
+  }
+}
+
+function 撞到(nx, ny) {
+  生命--; 心閃 = 0.8; 晃動 = 0.45; 音效.撞();
+  const h = 格中心(龍.segs[0]);
+  撞到位置 = h;
+  噴粒子(h.x, h.y, 26, ['#ffffff', '#ff9cd6', '#c79bff', '#5cd8ff'], 200);
+  跳字.push({ x: h.x, y: h.y - 10, 字: '碰!', 命: 1, 色: '#ff9cd6', 大: 28 });
+  方向排隊 = [];
+  if (生命 <= 0) {
+    生命 = 0; 狀態 = 'over'; 結束計時 = 0;
+    if (分數 > 最高分) { 最高分 = 分數; 新紀錄 = 分數 > 0; 存最高分(); }
+    音效.結束(); if (新紀錄) 音效.紀錄();
+    更新按鈕();
+  } else {
+    狀態 = 'oops'; 撞計時 = SETTINGS.撞到後等待;
+  }
+}
+
+function 復活() {
+  const L = Math.max(SETTINGS.起始長度, Math.floor(龍.segs.length / 2));
+  const b = 擺放龍(L);
+  龍.segs = b.segs; 方向 = b.dir; 方向排隊 = []; 待長 = 0; 走計時 = 0;
+  if (星 && 龍.segs.some(s => s.x === 星.x && s.y === 星.y)) 放星星();
+  if (!星) 放星星();
+  if (金星 && 龍.segs.some(s => s.x === 金星.x && s.y === 金星.y)) 放金星();
+  狀態 = 'ready';
+}
+
+// 想往某個方向轉
+function 想轉(d) {
+  if (暫停) return;
+  if (狀態 === 'ready') {
+    const 頭 = 龍.segs[0], 脖 = 龍.segs[1];
+    if (脖 && 頭.x + d.x === 脖.x && 頭.y + d.y === 脖.y) return;  // 不能往回鑽
+    方向 = d; 狀態 = 'playing'; 走計時 = 0; 音效.出發(); return;
+  }
+  if (狀態 !== 'playing') return;
+  const last = 方向排隊.length ? 方向排隊[方向排隊.length - 1] : 方向;
+  if ((d.x === last.x && d.y === last.y) || (d.x === -last.x && d.y === -last.y)) return;
+  if (方向排隊.length < 2) 方向排隊.push(d);
+}
+
+function 切換暫停() {
+  if (狀態 === 'playing' || 狀態 === 'ready' || 狀態 === 'oops') { 暫停 = !暫停; 音效.按鈕(); 更新按鈕(); }
+}
+function 切換聲音() {
+  靜音 = !靜音;
+  try { if (主音量) 主音量.gain.value = 靜音 ? 0 : 0.8; } catch (e) {}
+  更新按鈕();
+}
+const btnPause = document.getElementById('btnPause'), btnMute = document.getElementById('btnMute');
+function 更新按鈕() {
+  try {
+    btnPause.textContent = 暫停 ? '▶ 繼續 (P)' : '⏸ 暫停 (P)';
+    btnMute.textContent = 靜音 ? '🔇 沒聲音 (M)' : '🔊 聲音 (M)';
+  } catch (e) {}
+}
+
+// ================= 操作:鍵盤、滑鼠、觸控 =================
+function 取得焦點() { try { window.focus(); cv.focus(); } catch (e) {} }
+// 用 e.code(實體按鍵位置)判斷,才不會被中文輸入法 / Caps Lock / Shift 影響
+function 鍵名(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c === 'Space') return ' ';
+  if (c === 'Enter' || c === 'NumpadEnter') return 'Enter';
+  if (c.indexOf('Arrow') === 0) return c;
+  const k = e.key || '';
+  return k.length === 1 ? k.toLowerCase() : k;
+}
+const 方向表 = { ArrowUp: { x: 0, y: -1 }, w: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 }, s: { x: 0, y: 1 }, ArrowLeft: { x: -1, y: 0 }, a: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, d: { x: 1, y: 0 } };
+const 遊戲鍵 = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's', ' ', 'Enter', 'p', 'm', 'Escape'];
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e);
+  if (遊戲鍵.indexOf(k) < 0) return;
+  e.preventDefault(); 用過鍵盤 = true; 開聲音();
+  if (k === 'm') { 切換聲音(); return; }
+  if (k === 'p' || k === 'Escape') { 切換暫停(); return; }
+  if (狀態 === 'title' || (狀態 === 'over' && 結束計時 > 0.8)) { 開始遊戲(); return; }
+  if (暫停) { if (k === ' ' || k === 'Enter') 切換暫停(); return; }
+  if (方向表[k]) { 想轉(方向表[k]); return; }
+  if ((k === ' ' || k === 'Enter') && 狀態 === 'ready') 想轉(方向);
+});
+
+function 換座標(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+}
+// 點一下:看點在龍頭的哪一邊,就往那邊轉
+function 點擊方向(p) {
+  if (!龍) return null;
+  const h = 格中心(龍.segs[0]), dx = p.x - h.x, dy = p.y - h.y;
+  const 候選 = Math.abs(dx) > Math.abs(dy)
+    ? [{ x: Math.sign(dx), y: 0 }, { x: 0, y: Math.sign(dy) }]
+    : [{ x: 0, y: Math.sign(dy) }, { x: Math.sign(dx), y: 0 }];
+  const ref = 狀態 === 'ready' ? 方向 : (方向排隊.length ? 方向排隊[方向排隊.length - 1] : 方向);
+  for (const c of 候選) {
+    if (c.x === 0 && c.y === 0) continue;
+    if (c.x === -ref.x && c.y === -ref.y) continue;
+    if (c.x === ref.x && c.y === ref.y && 狀態 !== 'ready') continue;
+    return c;
+  }
+  return null;
+}
+let 按下點 = null;
+cv.addEventListener('pointerdown', e => {
+  取得焦點(); 開聲音();
+  按下點 = null;
+  if (狀態 === 'title' || (狀態 === 'over' && 結束計時 > 0.8)) { 開始遊戲(); return; }
+  if (狀態 === 'over') return;
+  if (暫停) { 切換暫停(); return; }
+  按下點 = 換座標(e);
+});
+cv.addEventListener('pointerup', e => {
+  if (!按下點) return;
+  const p = 換座標(e), dx = p.x - 按下點.x, dy = p.y - 按下點.y;
+  let d;
+  if (Math.hypot(dx, dy) > 30) d = Math.abs(dx) > Math.abs(dy) ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) };  // 滑一下
+  else d = 點擊方向(按下點);  // 點一下
+  按下點 = null;
+  if (d) 想轉(d);
+});
+cv.addEventListener('pointercancel', () => { 按下點 = null; });
+window.addEventListener('pointerdown', 取得焦點);
+btnPause.addEventListener('click', () => { 開聲音(); 切換暫停(); try { btnPause.blur(); } catch (e) {} 取得焦點(); });
+btnMute.addEventListener('click', () => { 開聲音(); 切換聲音(); try { btnMute.blur(); } catch (e) {} 取得焦點(); });
+取得焦點();
+
+// ================= 標題畫面的示範龍 =================
+const 示範路 = [];
+for (let x = 2; x <= 37; x++) 示範路.push({ x, y: 1 });
+for (let y = 2; y <= 22; y++) 示範路.push({ x: 37, y });
+for (let x = 36; x >= 2; x--) 示範路.push({ x, y: 22 });
+for (let y = 21; y >= 2; y--) 示範路.push({ x: 2, y });
+const 示範 = { i: 14, 計時: 0, 龍: { segs: [], 拍翅: 0 }, 拍計時: 1.5 };
+function 示範更新(dt) {
+  示範.計時 += dt;
+  while (示範.計時 > 0.12) {
+    示範.計時 -= 0.12; 示範.i = (示範.i + 1) % 示範路.length;
+    const segs = [];
+    for (let k = 0; k < 14; k++) segs.push(示範路[(示範.i - k + 示範路.length) % 示範路.length]);
+    示範.龍.segs = segs;
+  }
+  示範.拍計時 -= dt;
+  if (示範.拍計時 <= 0) { 示範.拍計時 = 1.6; 示範.龍.拍翅 = 0.45; }
+  示範.龍.拍翅 = Math.max(0, 示範.龍.拍翅 - dt);
+}
+
+// ================= 畫龍 =================
+const 翅膀塊 = [[-6, -10, 12], [-9, -13, 13], [-12, -16, 13], [-15, -19, 11], [-17, -22, 8], [-18, -25, 4]];
+function 畫翅膀(d) {
+  const s = d.segs[1], f = d.segs[0];
+  const fx = f.x - s.x, fy = f.y - s.y;
+  const c = 格中心(s);
+  let sy = 0.85 + 0.15 * Math.sin(時間 * 4);
+  if (d.拍翅 > 0) sy = 0.45 + 0.75 * Math.abs(Math.sin(d.拍翅 * 18));
+  ctx.save(); ctx.translate(c.x, c.y);
+  ctx.rotate(Math.atan2(fy, fx));
+  for (const 邊 of [-1, 1]) {
+    for (const [x, y, w] of 翅膀塊) {
+      const yy = Math.round(y * sy), hh = Math.max(2, Math.round(3 * sy));
+      const Y = 邊 < 0 ? yy : -yy - hh;
+      ctx.fillStyle = C.框; ctx.fillRect(x - 1, Y - 1, w + 2, hh + 2);
+    }
+    for (const [x, y, w] of 翅膀塊) {
+      const yy = Math.round(y * sy), hh = Math.max(2, Math.round(3 * sy));
+      const Y = 邊 < 0 ? yy : -yy - hh;
+      ctx.fillStyle = C.翅膜; ctx.fillRect(x, Y, w, hh);
+      ctx.fillStyle = C.翅骨; ctx.fillRect(x + w - 3, Y, 3, hh);   // 翅膀前緣骨頭
+      ctx.fillStyle = '#b48cf0'; ctx.fillRect(x, Y, 2, hh);       // 後緣
+    }
+  }
+  ctx.restore();
+}
+function 身體寬(i, n) {
+  if (i === n - 1 && n > 2) return 5;      // 尾巴尖尖
+  if (i >= n - 3 && n > 5) return 3;
+  return 2;
+}
+function 畫龍(d, 灰) {
+  const segs = d.segs, n = segs.length;
+  if (n < 2) return;
+  if (n >= 3) 畫翅膀(d);
+  // 兩次:先畫外框,再畫身體
+  for (let 次 = 0; 次 < 2; 次++) {
+    for (let i = n - 1; i >= 1; i--) {
+      const s = segs[i], p = segs[i - 1];
+      const k = 身體寬(i, n) - (次 === 0 ? 2 : 0);
+      const ax = s.x * CS, ay = TOP + s.y * CS, bx = p.x * CS, by = TOP + p.y * CS;
+      ctx.fillStyle = 次 === 0 ? C.框 : (灰 ? '#9a90b8' : (i % 2 ? C.身 : C.身2));
+      if (i >= n - 3 && n > 5 && 次 === 1 && !灰) ctx.fillStyle = C.尾;
+      ctx.fillRect(ax + k, ay + k, CS - 2 * k, CS - 2 * k);
+      // 連到前一節
+      const x1 = Math.min(ax, bx) + k, y1 = Math.min(ay, by) + k;
+      ctx.fillRect(x1, y1, Math.abs(ax - bx) + CS - 2 * k, Math.abs(ay - by) + CS - 2 * k);
+      if (次 === 1 && i % 2 === 0) { ctx.fillStyle = 灰 ? '#c8c0dd' : C.亮; ctx.fillRect(ax + 8, ay + 8, 4, 4); }  // 鱗片
+      if (次 === 1 && i % 3 === 1 && i < n - 2) { ctx.fillStyle = '#5cd8ff'; ctx.globalAlpha = 0.5 + 0.5 * Math.sin(時間 * 3 + i); ctx.fillRect(ax + 9, ay + 9, 2, 2); ctx.globalAlpha = 1; }  // 星光鱗
+    }
+  }
+  // 頭
+  const h = segs[0], nk = segs[1];
+  const fx = h.x - nk.x, fy = h.y - nk.y;
+  const c = 格中心(h);
+  ctx.save(); ctx.translate(c.x, c.y);
+  if (fx === -1) ctx.scale(-1, 1);
+  else if (fy === -1) ctx.rotate(-Math.PI / 2);
+  else if (fy === 1) ctx.rotate(Math.PI / 2);
+  畫像素(龍頭圖, 灰 ? { o: '#3a3550', p: '#9a90b8', l: '#c8c0dd', h: '#bbb', e: '#888', w: '#fff', n: '#3a3550' } : 龍頭色, -10, -9, 2);
+  if (!灰) {
+    ctx.shadowColor = C.眼; ctx.shadowBlur = 10 + 5 * Math.sin(時間 * 5);
+    ctx.fillStyle = C.眼; ctx.fillRect(0, -3, 4, 4);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(2, -3, 2, 2);
+    ctx.shadowBlur = 0;
+  }
+  ctx.restore();
+}
+
+function 畫星(p, 金) {
+  const c = 格中心(p);
+  if (金) {
+    const r = 1 + 0.12 * Math.sin(時間 * 6);
+    ctx.save(); ctx.translate(c.x, c.y);
+    ctx.shadowColor = '#ffb627'; ctx.shadowBlur = 18;
+    ctx.scale(r, r);
+    畫像素(星星圖, 金色, -14, -14, 3);
+    ctx.restore();
+    // 繞圈的小亮點
+    for (let i = 0; i < 4; i++) {
+      const a = 時間 * 2 + i * Math.PI / 2;
+      ctx.fillStyle = i % 2 ? '#fff6c8' : '#ffe96b';
+      ctx.fillRect(Math.round(c.x + Math.cos(a) * 20) - 2, Math.round(c.y + Math.sin(a) * 20) - 2, 4, 4);
+    }
+  } else {
+    const bob = Math.round(Math.sin(時間 * 4 + p.x) * 1);
+    ctx.save(); ctx.shadowColor = '#ffe96b'; ctx.shadowBlur = 6 + 4 * Math.abs(Math.sin(時間 * 3));
+    畫像素(星星圖, 星色, c.x - 9, c.y - 9 + bob, 2);
+    ctx.restore();
+  }
+}
+
+// ================= HUD 和提示 =================
+function 畫HUD() {
+  ctx.fillStyle = 'rgba(10,6,30,0.92)'; ctx.fillRect(0, 0, W, TOP);
+  ctx.fillStyle = '#3b2a6e'; ctx.fillRect(0, TOP - 2, W, 2);
+  畫像素(星星圖, 星色, 12, 11, 2);
+  const 彈 = 1 + 分數彈 * 0.8;
+  ctx.save(); ctx.translate(40, 21); ctx.scale(彈, 彈);
+  字('分數 ' + 分數, 0, 0, 18, 分數彈 > 0 ? '#fff6c8' : '#ffe96b', 'left'); ctx.restore();
+  字('最高 ' + Math.max(最高分, 分數), 210, 21, 15, '#bcd4ff', 'left');
+  for (let i = 0; i < SETTINGS.生命; i++) {
+    const 有 = i < 生命;
+    const 閃 = !有 && i === 生命 && 心閃 > 0 && Math.floor(心閃 * 10) % 2 === 0;
+    畫像素(愛心圖, 有 || 閃 ? 心色 : 空心色, 345 + i * 26, 11, 3);
+  }
+  字('長度 ' + (龍 ? 龍.segs.length + 待長 : 0) + ' 節', 520, 21, 15, '#d6b4ff', 'left');
+  // 金星進度
+  畫像素(星星圖, 金色, 655, 12, 2);
+  if (金星) 字('出現了!', 680, 21, 14, '#ffb627', 'left');
+  else for (let i = 0; i < SETTINGS.幾顆出金星; i++) {
+    ctx.fillStyle = i < 吃到數 % SETTINGS.幾顆出金星 ? '#ffb627' : '#3a2d5c';
+    ctx.fillRect(682 + i * 20, 16, 12, 10);
+  }
+}
+function 畫提示() {
+  ctx.fillStyle = 'rgba(10,6,30,0.92)'; ctx.fillRect(0, TOP + ROWS * CS, W, H - TOP - ROWS * CS);
+  let t;
+  if (狀態 === 'title') t = '👆 點一下畫面就開始!(或按空白鍵)';
+  else if (狀態 === 'over') t = '👆 點一下畫面,再玩一次!';
+  else if (!用過鍵盤) t = '👆 鍵盤沒反應?先點一下畫面,或直接點 / 滑畫面讓龍轉彎';
+  else t = '⬆⬇⬅➡ 或 WASD 轉彎 · P 暫停 · M 聲音';
+  字(t, W / 2, TOP + ROWS * CS + 20, 15, '#c8b8f0');
+}
+
+// ================= 各種畫面 =================
+function 畫標題() {
+  畫龍(示範.龍);
+  ctx.fillStyle = 'rgba(7,4,24,0.35)'; ctx.fillRect(0, 0, W, H);
+  // 大標題(一層一層的影子)
+  const y = 108 + Math.sin(真時間 * 2) * 4;
+  字('宇宙長龍', W / 2 + 6, y + 6, 76, '#2a0f55', 'center', '#2a0f55');
+  字('宇宙長龍', W / 2 + 3, y + 3, 76, '#5b3fd0', 'center', '#5b3fd0');
+  ctx.save(); ctx.shadowColor = '#5cd8ff'; ctx.shadowBlur = 16;
+  字('宇宙長龍', W / 2, y, 76, '#efe2ff', 'center', '#140830'); ctx.restore();
+  字('吃星星,變長長,別撞到自己喔!', W / 2, 172, 20, '#bcd4ff');
+  面板(160, 200, 480, 225);
+  字('⬆⬇⬅➡ / WASD / 點、滑畫面 → 轉彎', W / 2, 236, 17, '#ffffff');
+  畫像素(星星圖, 星色, 200, 263, 2);
+  字('星星:+10 分,龍長 1 節', 232, 272, 17, '#ffe96b', 'left');
+  畫像素(星星圖, 金色, 196, 300, 3);
+  字('吃 5 顆出現金星:+50 分,長 3 節', 232, 313, 17, '#ffb627', 'left');
+  字('💥 別撞到邊邊和自己的身體', 200, 354, 17, '#ff9cd6', 'left');
+  字('❤️ 你有 5 條命,撞到會變短一半', 200, 392, 17, '#ff9cd6', 'left');
+  if (Math.floor(真時間 * 2) % 2 === 0) 字('👆 點一下畫面開始!', W / 2, 462, 26, '#5cd8ff');
+  if (最高分 > 0) 字('🏆 最高分 ' + 最高分, W / 2, 496, 16, '#ffe96b');
+}
+function 畫準備() {
+  const h = 格中心(龍.segs[0]);
+  if (Math.floor(真時間 * 3) % 2 === 0) {
+    ctx.fillStyle = '#5cd8ff';
+    const ax = h.x + 方向.x * 22, ay = h.y + 方向.y * 22;
+    ctx.fillRect(ax - 3, ay - 3, 6, 6);
+    ctx.fillRect(ax + 方向.x * 8 - 2, ay + 方向.y * 8 - 2, 4, 4);
+  }
+  面板(220, 78, 360, 90);
+  字('還有 ' + 生命 + ' 條命,繼續加油!', W / 2, 108, 20, '#ffffff');
+  字('按方向鍵 或 點畫面 出發 🚀', W / 2, 140, 18, '#5cd8ff');
+}
+function 畫撞到() {
+  面板(230, 200, 340, 110);
+  字('糟糕!撞到了!', W / 2, 236, 30, '#ff9cd6');
+  字('龍變短一半,馬上回來!', W / 2, 276, 18, '#ffffff');
+}
+function 畫暫停() {
+  ctx.fillStyle = 'rgba(7,4,24,0.55)'; ctx.fillRect(0, TOP, W, ROWS * CS);
+  面板(250, 200, 300, 120);
+  字('暫停中 ⏸', W / 2, 240, 32, '#ffffff');
+  字('按 P 或點畫面繼續', W / 2, 284, 18, '#bcd4ff');
+}
+function 畫結束() {
+  ctx.fillStyle = 'rgba(7,4,24,0.6)'; ctx.fillRect(0, 0, W, H);
+  面板(170, 110, 460, 320);
+  字(新紀錄 ? '🎉 新紀錄!🎉' : '遊戲結束!', W / 2, 156, 38, 新紀錄 ? '#ffe96b' : '#ffffff');
+  字('你的龍長到了 ' + 龍.segs.length + ' 節!', W / 2, 212, 22, '#d6b4ff');
+  畫像素(星星圖, 星色, 270, 245, 3);
+  字('分數 ' + 分數, 310, 259, 30, '#ffe96b', 'left');
+  字('🏆 最高分 ' + 最高分, W / 2, 308, 20, '#bcd4ff');
+  const 話 = 新紀錄 ? '太厲害了!你打破自己的紀錄!' : 分數 >= 最高分 * 0.7 ? '差一點點就破紀錄了!' : '越玩越厲害,再試一次吧!';
+  字(話, W / 2, 344, 18, '#ffffff');
+  if (結束計時 > 0.8) {
+    const s = 1 + 0.05 * Math.sin(真時間 * 6);
+    ctx.save(); ctx.translate(W / 2, 392); ctx.scale(s, s);
+    ctx.fillStyle = '#7a5cff'; ctx.fillRect(-100, -22, 200, 44);
+    ctx.fillStyle = '#2a0f55'; ctx.fillRect(-100, 16, 200, 6);
+    字('再玩一次 🔁', 0, -2, 22, '#ffffff');
+    ctx.restore();
+  }
+}
+
+// ================= 主迴圈 =================
+function 更新(dt) {
+  真時間 += dt;
+  音樂更新();
+  if (暫停) return;
+  時間 += dt;
+  背景更新(dt);
+  if (狀態 === 'title') 示範更新(dt);
+  if (狀態 === 'playing') {
+    走計時 += dt;
+    while (走計時 >= SETTINGS.移動間隔 && 狀態 === 'playing') { 走計時 -= SETTINGS.移動間隔; 走一步(); }
+  } else if (狀態 === 'oops') {
+    撞計時 -= dt; if (撞計時 <= 0) 復活();
+  } else if (狀態 === 'over') {
+    結束計時 += dt;
+    if (新紀錄 && Math.random() < dt * 8) 噴粒子(Math.random() * W, 100 + Math.random() * 60, 6, ['#ffe96b', '#ff9cd6', '#5cd8ff', '#c79bff'], 140);
+  }
+  if (龍) 龍.拍翅 = Math.max(0, 龍.拍翅 - dt);
+  for (let i = 粒子.length - 1; i >= 0; i--) {
+    const p = 粒子[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 120 * dt; p.命 -= dt;
+    if (p.命 <= 0) 粒子.splice(i, 1);
+  }
+  for (let i = 跳字.length - 1; i >= 0; i--) { const p = 跳字[i]; p.y -= 40 * dt; p.命 -= dt; if (p.命 <= 0) 跳字.splice(i, 1); }
+  晃動 = Math.max(0, 晃動 - dt); 分數彈 = Math.max(0, 分數彈 - dt); 心閃 = Math.max(0, 心閃 - dt);
+}
+
+function 畫() {
+  ctx.save();
+  if (晃動 > 0) ctx.translate(Math.round((Math.random() - 0.5) * 晃動 * 18), Math.round((Math.random() - 0.5) * 晃動 * 18));
+  畫背景();
+  if (狀態 !== 'title') {
+    畫場地框();
+    if (星) 畫星(星, false);
+    if (金星) 畫星(金星, true);
+    if (龍) {
+      const 閃 = 狀態 === 'oops' && Math.floor(撞計時 * 10) % 2 === 0;
+      if (!閃) 畫龍(龍, 狀態 === 'over');
+    }
+  }
+  for (const p of 粒子) { ctx.globalAlpha = Math.min(1, p.命 * 2); ctx.fillStyle = p.色; ctx.fillRect(Math.round(p.x), Math.round(p.y), p.大, p.大); }
+  ctx.globalAlpha = 1;
+  for (const p of 跳字) { ctx.globalAlpha = Math.min(1, p.命 * 2); 字(p.字, p.x, p.y, p.大, p.色); }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+  if (狀態 === 'title') 畫標題();
+  else {
+    畫HUD();
+    if (狀態 === 'ready' && !暫停) 畫準備();
+    if (狀態 === 'oops' && !暫停) 畫撞到();
+    if (狀態 === 'over') 畫結束();
+    if (暫停) 畫暫停();
+  }
+  畫提示();
+}
+
+let 上次 = null;
+function 迴圈(now) {
+  requestAnimationFrame(迴圈);
+  if (上次 === null) 上次 = now;
+  let dt = (now - 上次) / 1000; 上次 = now;
+  if (!(dt > 0)) dt = 0;
+  dt = Math.min(dt, 0.05);
+  更新(dt); 畫();
+}
+requestAnimationFrame(迴圈);
+
+// 給測試用的小窗口(不影響遊戲)
+window.__宇宙長龍 = {
+  get 狀態() { return 狀態; }, get 分數() { return 分數; }, get 生命() { return 生命; }, get 龍() { return 龍; },
+  get 星() { return 星; }, get 金星() { return 金星; }, get 方向() { return 方向; }, get 暫停() { return 暫停; },
+  get 最高分() { return 最高分; }, get 吃到數() { return 吃到數; }, get 靜音() { return 靜音; }, get 粒子數() { return 粒子.length; },
+  更新, 畫, 想轉
+};
+}
+</script>
+</body>
+</html>

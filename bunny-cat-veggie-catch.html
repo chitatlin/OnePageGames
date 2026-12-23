@@ -1,0 +1,1210 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>雪白兔與貓咪接菜大作戰</title>
+<style>
+/* VOICE:可愛、溫暖、給小朋友玩的廚房冒險
+   IDEA:一台放在廚房桌上的像素小遊戲機
+   PICTURE:從天花板往下看的蠟筆像素廚房
+   COLOUR and TYPE:奶油色、紅蘿蔔橘、深可可色字;圓圓粗粗的字
+   LAYOUT:畫面在上 → 按鈕 → 提示,由上往下排 */
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;padding:8px 0;background:#fdf1dc;color:#4a3426;
+  font-family:ui-rounded,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;
+  display:flex;flex-direction:column;align-items:center;gap:8px}
+#cv{width:min(100%,800px);height:auto;display:block;border-radius:14px;
+  box-shadow:0 5px 0 #c99a68,0 10px 22px rgba(90,50,20,.18);touch-action:none;outline:none;cursor:crosshair}
+.bar{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+button{font:inherit;font-size:16px;font-weight:800;min-height:44px;padding:8px 18px;border-radius:999px;
+  border:3px solid #4a3426;background:#fff;color:#4a3426;cursor:pointer;box-shadow:0 3px 0 #4a3426}
+button:active{transform:translateY(2px);box-shadow:0 1px 0 #4a3426}
+button:focus-visible{outline:3px solid #ff9a3c;outline-offset:2px}
+.tip{font-size:14px;opacity:.85;text-align:center;padding:0 12px;max-width:800px}
+</style>
+</head>
+<body>
+<canvas id="cv" width="800" height="520" tabindex="0"></canvas>
+<div class="bar">
+  <button id="btnPause">⏸ 暫停 (P)</button>
+  <button id="btnMute">🔊 聲音開 (M)</button>
+</div>
+<div class="tip">👆 先點一下遊戲畫面就能開始!移動滑鼠帶小兔子跑,點一下衝刺;最後一關手上有菜時,點一下往滑鼠方向丟菜。</div>
+<script>
+{
+// ============================================================
+// 1. 設定(想改難度就改這裡!)
+// ============================================================
+const SETTINGS = {
+  W: 800, H: 520,
+  floorTop: 128, floorBottom: 494, floorLeft: 28, floorRight: 772,
+  lives: 4,                 // 每關都補滿 4 條命
+  bunnySpeed: 270,          // 小兔子跑步速度
+  dashSpeed: 760,           // 衝刺速度
+  dashTime: 0.22,           // 衝刺多久(秒)
+  dashCooldown: 0.55,       // 衝刺後要等多久才能再衝
+  invincibleTime: 1.5,      // 受傷後閃爍保護時間
+  vegPoints: { cabbage: 1, carrot: 2, golden: 5 },
+  vegLife: 5,               // 菜掉在地上幾秒後消失
+  itemLife: 7,              // 道具掉在地上幾秒後消失
+  itemEvery: [8, 11],       // 幾秒丟一個道具
+  powerTime: 5,             // 磁鐵 / 快腿 / 泡泡 持續 5 秒
+  magnetRange: 210,
+  shoeBoost: 1.7,
+  throwSpeed: 650,          // 丟菜打魔王的速度
+  boss: { hp: 30, r: 50, speed: 55, angrySpeed: 78, chargeSpeed: 330, chargeTime: 0.85,
+          warnTime: 1.45, chargeEvery: [5.5, 7.5], angryChargeEvery: [4.2, 5.6], angryAt: 15 },
+  levels: [
+    { name: '早晨的奶油廚房', target: 10, mice: 1, mouseSpeed: 78, throwEvery: 1.2, rotten: 0.12, golden: 0.06,
+      items: ['magnet', 'heart'], theme: 0,
+      news: ['🐱 貓咪廚師會丟菜出來,快去接!', '🥬 高麗菜 1 分 · 🥕 紅蘿蔔 2 分 · ✨ 金蘿蔔 5 分',
+             '🤢 爛菜和 🐭 小老鼠碰到會扣一條命', '🆕 新道具:🧲 吸菜磁鐵'] },
+    { name: '薄荷綠的午餐時間', target: 15, mice: 2, mouseSpeed: 88, throwEvery: 1.1, rotten: 0.17, golden: 0.07,
+      items: ['magnet', 'shoe', 'heart'], theme: 1,
+      news: ['🐭 小老鼠變成 2 隻了!', '🤢 爛菜變多了,要看清楚喔', '🆕 新道具:👟 超級快腿'] },
+    { name: '粉紅點心廚房', target: 20, mice: 3, mouseSpeed: 78, throwEvery: 1.0, rotten: 0.15, golden: 0.08, heartEvery: 6,
+      items: ['magnet', 'shoe', 'bubble', 'heart'], theme: 2,
+      news: ['🐭 小老鼠 3 隻!(不過牠們跑比較慢)', '🤢 爛菜一點點而已,看清楚就好', '🆕 新道具:🫧 無敵泡泡(老鼠碰到不扣命)', '❤️ 少命的時候,貓咪會常常丟愛心給你!'] },
+    { name: '星星夜晚的廚房', target: 25, mice: 3, invincible: 3, mouseSpeed: 82, throwEvery: 0.95, rotten: 0.18, golden: 0.09, heartEvery: 6,
+      items: ['magnet', 'shoe', 'bubble', 'heart'], theme: 3,
+      news: ['🌙 天黑了,廚房開小燈', '🐭 小老鼠 3 隻(跑得慢慢的)', '✨ 被撞到會閃爍保護 3 秒', '❤️ 少命的時候,貓咪會常常丟愛心給你!', '👑 撐過這關,大魔王就要來了…'] },
+    { name: '胖胖鼠大魔王!', boss: true, mice: 1, mouseSpeed: 90, throwEvery: 0.7, rotten: 0.15, golden: 0.07,
+      items: ['magnet', 'shoe', 'bubble', 'heart'], theme: 4,
+      news: ['👑 偷吃大王「胖胖鼠」出現了!', '🥕 接到的菜會拿在手上,點一下往滑鼠方向丟', '🎯 打中 30 次就勝利!', '💨 被胖胖鼠撞到只會彈開,不會扣愛心!'] },
+  ],
+};
+const W = SETTINGS.W, H = SETTINGS.H;
+const FONT = 'ui-rounded,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif';
+const INK = '#4a3426';
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+
+// ============================================================
+// 2. 美術:像素圖(自動加外框,有手繪感)
+// ============================================================
+function makeSprite(rows, pal, px, outline) {
+  outline = outline || '#3b2a2a';
+  const h = rows.length, w = Math.max.apply(null, rows.map(r => r.length));
+  const c = document.createElement('canvas');
+  c.width = (w + 2) * px; c.height = (h + 2) * px;
+  const g = c.getContext('2d');
+  const filled = (x, y) => y >= 0 && y < h && x >= 0 && x < rows[y].length && rows[y][x] !== '.';
+  g.fillStyle = outline;
+  for (let y = -1; y <= h; y++) for (let x = -1; x <= w; x++) {
+    if (filled(x, y)) continue;
+    if (filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1)) g.fillRect((x + 1) * px, (y + 1) * px, px, px);
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < rows[y].length; x++) {
+    const ch = rows[y][x]; if (ch === '.') continue;
+    g.fillStyle = pal[ch] || '#f0f'; g.fillRect((x + 1) * px, (y + 1) * px, px, px);
+  }
+  return c;
+}
+const ART = {
+  bunny: [
+    '...ww....ww...',
+    '..wppw..wppw..',
+    '..wppw..wppw..',
+    '..wppw..wppw..',
+    '..wwww..wwww..',
+    '..wwwwwwwwww..',
+    '.wwwwwwwwwwww.',
+    'wwwkhwwwwkhwww',
+    'wwwkkwwwwkkwww',
+    'wcwwwwnnwwwwcw',
+    'wwwwwwwwwwwwww',
+    '.wwwwwwwwwwww.',
+    '.gwwwwwwwwwwg.',
+    '..wwwwwwwwww..',
+    '..ggg....ggg..'],
+  mouse: [
+    '.ee......ee.',
+    'eppe....eppe',
+    'eppemmmmeppe',
+    '.emmmmmmmme.',
+    'mmmkmmmmkmmm',
+    'mmmmmmmmmmmm',
+    'mlmmmnnmmmlm',
+    '.mllllllllm.',
+    '..mmmmmmmm..',
+    '...mmmmmm...',
+    '....mmmm....',
+    '.....tt.....',
+    '......t.....',
+    '.....t......'],
+  cat: [
+    '...hhhhhhh...',
+    '..hhhhhhhhh..',
+    '..hhhhhhhhh..',
+    '...HHHHHHH...',
+    '.ff.......ff.',
+    '.fFf.....fFf.',
+    'fffffffffffff',
+    'ffkkfffffkkff',
+    'ffkjfffffkjff',
+    'fcfffwwwfffcf',
+    'fffffwnwfffff',
+    '.ffffwwwffff.',
+    '..fffffffff..',
+    '.hhhhhhhhhhh.',
+    'hhhhhrhhhhhhh',
+    'hhhhhhhhhhhhh'],
+  cabbage: [
+    '..gGGg..',
+    '.gGggGg.',
+    'gGgLLgGg',
+    'GgLLLLgG',
+    'GgLLLLgG',
+    'gGgLLgGg',
+    '.gGggGg.',
+    '..gGGg..'],
+  rotten: [
+    '..gGGg..',
+    '.gGsgGg.',
+    'gGgLLgsg',
+    'GgLsLLgG',
+    'GsLLLLgG',
+    'gGgLsgGg',
+    '.gsggGg.',
+    '..gGGg..'],
+  carrot: [
+    '....l.l.',
+    '.....ll.',
+    '....aal.',
+    '...aAa..',
+    '..aAaa..',
+    '.aAaa...',
+    '.aaa....',
+    'aa......'],
+  heart: [
+    '.rr.rr.',
+    'rhrrrrr',
+    'rrrrrrr',
+    '.rrrrr.',
+    '..rrr..',
+    '...r...'],
+  magnet: [
+    'ss....ss',
+    'ss....ss',
+    'rr....rr',
+    'rr....rr',
+    'rr....rr',
+    'rrr..rrr',
+    '.rrrrrr.',
+    '..rrrr..'],
+  shoe: [
+    '..bb....',
+    '..byb...',
+    '..bbbb..',
+    '.bbbbbbb',
+    'bbbbbbbb',
+    'wwwwwwww'],
+  crown: [
+    'y..y..y',
+    'yy.y.yy',
+    'yyyyyyy',
+    'yrybyry',
+    'yyyyyyy'],
+};
+const PAL = {
+  bunny: { w: '#fffdf8', g: '#e4dbe6', p: '#ffb3c8', k: '#2b2230', h: '#ffffff', n: '#ff7fa6', c: '#ffc6d6' },
+  mouse: { m: '#a39cb4', l: '#d6d0e2', e: '#8d86a3', p: '#ffb3c8', k: '#2b2230', n: '#ff7fa6', t: '#e8a0b8' },
+  boss:  { m: '#b07a52', l: '#f0d0a8', e: '#8f5c3a', p: '#ffb3c8', k: '#2b2230', n: '#ff7fa6', t: '#d98a6a' },
+  angry: { m: '#d6604e', l: '#ffc0aa', e: '#a83a30', p: '#ffb3c8', k: '#2b2230', n: '#ff7fa6', t: '#e88a70' },
+  cat:   { h: '#ffffff', H: '#e3e3ee', f: '#ffb25b', F: '#e8862e', k: '#2b2230', j: '#ffffff', w: '#fff3e0', n: '#ff7fa6', c: '#ffc6a0', r: '#ff6b6b' },
+  cabbage: { g: '#86d66e', G: '#4f9e45', L: '#d4f7b4' },
+  rotten: { g: '#9a9a52', G: '#6a6a30', L: '#b8a86a', s: '#5a3e22' },
+  carrot: { l: '#5cbf4a', a: '#ff9a3c', A: '#e06a18' },
+  golden: { l: '#9be05a', a: '#ffe14d', A: '#f2a900' },
+  heart: { r: '#ff5a7a', h: '#ffd0dc' },
+  heartEmpty: { r: '#d8cfd4', h: '#ece6ea' },
+  magnet: { r: '#ff5a5a', s: '#d8dce6' },
+  shoe: { b: '#5aa8ff', w: '#ffffff', y: '#ffd84a' },
+  crown: { y: '#ffd84a', r: '#ff5a5a', b: '#5aa8ff' },
+};
+const whitePal = p => { const o = {}; for (const k in p) o[k] = '#ffffff'; return o; };
+const SPR = {
+  bunny: makeSprite(ART.bunny, PAL.bunny, 4),
+  bunnyBig: makeSprite(ART.bunny, PAL.bunny, 7),
+  mouse: makeSprite(ART.mouse, PAL.mouse, 3),
+  boss: makeSprite(ART.mouse, PAL.boss, 8),
+  bossAngry: makeSprite(ART.mouse, PAL.angry, 8),
+  bossWhite: makeSprite(ART.mouse, whitePal(PAL.boss), 8, '#ffffff'),
+  bossTitle: makeSprite(ART.mouse, PAL.boss, 4),
+  cat: makeSprite(ART.cat, PAL.cat, 4),
+  cabbage: makeSprite(ART.cabbage, PAL.cabbage, 3),
+  rotten: makeSprite(ART.rotten, PAL.rotten, 3),
+  carrot: makeSprite(ART.carrot, PAL.carrot, 3),
+  golden: makeSprite(ART.carrot, PAL.golden, 3),
+  heart: makeSprite(ART.heart, PAL.heart, 3),
+  heartEmpty: makeSprite(ART.heart, PAL.heartEmpty, 3, '#a89aa2'),
+  heartItem: makeSprite(ART.heart, PAL.heart, 3),
+  magnet: makeSprite(ART.magnet, PAL.magnet, 3),
+  shoe: makeSprite(ART.shoe, PAL.shoe, 3),
+  crown: makeSprite(ART.crown, PAL.crown, 5),
+};
+
+// 廚房主題配色(每一關換一間廚房)
+const THEMES = [
+  { floorA: '#fff4dc', floorB: '#f3ddb4', wall: '#ffd39e', tile: '#ffe7c4', counter: '#c98b5a', counterTop: '#e8b07a', rug: '#ff9fb2', rug2: '#ffd0da', ink: '#7a5236', sky: '#9fdcff' },
+  { floorA: '#eafbf2', floorB: '#c9ecd9', wall: '#a2e2c2', tile: '#d2f4e2', counter: '#6fae8f', counterTop: '#9bd3b5', rug: '#ffc36b', rug2: '#ffe3b0', ink: '#3d6b55', sky: '#bfe8ff' },
+  { floorA: '#fff0f5', floorB: '#ffd6e4', wall: '#ffb5cc', tile: '#ffd6e4', counter: '#d9809f', counterTop: '#f3a9c2', rug: '#a8d8ff', rug2: '#d8eeff', ink: '#8a4560', sky: '#ffd6a8' },
+  { floorA: '#625f94', floorB: '#535081', wall: '#3d3a6b', tile: '#4b4879', counter: '#6c5a8e', counterTop: '#8a78ad', rug: '#ffd36b', rug2: '#ffe9a8', ink: '#211f3d', sky: '#1d1b45', night: true },
+  { floorA: '#ffe1d6', floorB: '#ffc0ac', wall: '#e2645c', tile: '#f08a80', counter: '#9c3f3a', counterTop: '#c85a50', rug: '#ffd84a', rug2: '#fff1a8', ink: '#6b2420', sky: '#ff9a8a', boss: true },
+];
+
+// 會固定的亂數(讓蠟筆紋路每次都一樣)
+function seeded(s) { return function () { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function crayonLine(g, x1, y1, x2, y2, color, w, rng) {
+  g.strokeStyle = color; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath();
+  const n = Math.max(2, Math.floor(Math.hypot(x2 - x1, y2 - y1) / 12));
+  g.moveTo(x1 + (rng() - .5) * 1.5, y1 + (rng() - .5) * 1.5);
+  for (let i = 1; i <= n; i++) { const t = i / n; g.lineTo(x1 + (x2 - x1) * t + (rng() - .5) * 2.2, y1 + (y2 - y1) * t + (rng() - .5) * 2.2); }
+  g.stroke();
+}
+function crayonRect(g, x, y, w, h, color, lw, rng) {
+  crayonLine(g, x, y, x + w, y, color, lw, rng); crayonLine(g, x + w, y, x + w, y + h, color, lw, rng);
+  crayonLine(g, x + w, y + h, x, y + h, color, lw, rng); crayonLine(g, x, y + h, x, y, color, lw, rng);
+}
+function crayonTexture(g, x, y, w, h, color, rng, n) {
+  g.save(); g.globalAlpha = 0.16; g.strokeStyle = color; g.lineWidth = 1.4;
+  for (let i = 0; i < n; i++) { const sx = x + rng() * w, sy = y + rng() * h, l = 4 + rng() * 8; g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + l, sy - l * .6); g.stroke(); }
+  g.restore();
+}
+function newCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+// 畫一整間廚房(背景)+ 櫃台前面(擋住貓咪下半身)
+function buildKitchen(th, idx) {
+  const rng = seeded(1234 + idx * 77);
+  const back = newCanvas(W, H), g = back.getContext('2d');
+  const F = SETTINGS;
+  // 牆壁 + 小磁磚
+  g.fillStyle = th.wall; g.fillRect(0, 0, W, 130);
+  for (let y = 38; y < 104; y += 18) for (let x = (y / 18 % 2) * 11; x < W; x += 22) {
+    g.fillStyle = th.tile; g.fillRect(x + 1, y + 1, 20, 16);
+  }
+  crayonTexture(g, 0, 36, W, 70, th.ink, rng, 160);
+  // 窗戶
+  g.fillStyle = th.sky; g.fillRect(56, 44, 116, 54);
+  if (th.night) {
+    g.fillStyle = '#fff6c8'; g.beginPath(); g.arc(146, 60, 10, 0, 7); g.fill();
+    g.fillStyle = th.sky; g.beginPath(); g.arc(152, 56, 9, 0, 7); g.fill();
+    g.fillStyle = '#fff'; for (let i = 0; i < 9; i++) g.fillRect(64 + rng() * 70, 50 + rng() * 40, 2, 2);
+  } else if (th.boss) {
+    g.fillStyle = '#ffd84a'; g.beginPath(); g.arc(114, 72, 14, 0, 7); g.fill();
+  } else {
+    g.fillStyle = '#fff6b0'; g.beginPath(); g.arc(80, 62, 9, 0, 7); g.fill();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(132, 74, 20, 7, 0, 0, 7); g.ellipse(120, 70, 12, 7, 0, 0, 7); g.fill();
+  }
+  crayonRect(g, 56, 44, 116, 54, th.ink, 3, rng); crayonLine(g, 114, 44, 114, 98, th.ink, 2.5, rng); crayonLine(g, 56, 71, 172, 71, th.ink, 2.5, rng);
+  // 右邊的層架和罐子
+  g.fillStyle = th.counter; g.fillRect(612, 74, 140, 7); crayonRect(g, 612, 74, 140, 7, th.ink, 2, rng);
+  const jarCols = ['#ffd84a', '#ff9a3c', '#8fd16e', '#ff7fa6'];
+  for (let i = 0; i < 4; i++) {
+    const jx = 622 + i * 34; g.fillStyle = jarCols[i]; g.fillRect(jx, 52, 22, 22);
+    g.fillStyle = '#ffffff88'; g.fillRect(jx + 3, 55, 5, 12);
+    g.fillStyle = th.ink; g.fillRect(jx - 1, 48, 24, 5);
+    crayonRect(g, jx, 52, 22, 22, th.ink, 2, rng);
+  }
+  // 地板格子
+  const ts = 38;
+  for (let y = 0; y * ts + 124 < 500; y++) for (let x = 0; x * ts < W; x++) {
+    g.fillStyle = (x + y) % 2 ? th.floorA : th.floorB; g.fillRect(x * ts, 124 + y * ts, ts, ts);
+  }
+  crayonTexture(g, 0, 124, W, 376, th.ink, rng, 900);
+  // 中間的小地毯
+  g.save(); g.translate(400, 330);
+  g.fillStyle = th.rug; g.beginPath(); g.ellipse(0, 0, 165, 78, 0, 0, 7); g.fill();
+  g.fillStyle = th.rug2; g.beginPath(); g.ellipse(0, 0, 130, 56, 0, 0, 7); g.fill();
+  g.fillStyle = th.rug; g.beginPath(); g.ellipse(0, 0, 90, 34, 0, 0, 7); g.fill();
+  g.restore();
+  g.save(); g.strokeStyle = th.ink; g.lineWidth = 3; g.globalAlpha = .55;
+  for (let k = 0; k < 2; k++) { g.beginPath(); for (let a = 0; a <= 64; a++) { const t = a / 64 * Math.PI * 2; const px = 400 + Math.cos(t) * (165 + (rng() - .5) * 3); const py = 330 + Math.sin(t) * (78 + (rng() - .5) * 3); a ? g.lineTo(px, py) : g.moveTo(px, py); } g.stroke(); }
+  g.restore();
+  crayonTexture(g, 240, 255, 320, 150, '#ffffff', rng, 180);
+  // 左右牆和老鼠洞
+  g.fillStyle = th.wall; g.fillRect(0, 124, F.floorLeft - 4, 376); g.fillRect(F.floorRight + 4, 124, W, 376);
+  crayonLine(g, F.floorLeft - 4, 124, F.floorLeft - 4, 500, th.ink, 3, rng); crayonLine(g, F.floorRight + 4, 124, F.floorRight + 4, 500, th.ink, 3, rng);
+  for (const hx of [F.floorLeft - 4, F.floorRight + 4]) {
+    g.fillStyle = '#2a1c16'; g.beginPath(); g.ellipse(hx, 310, 10, 22, 0, 0, 7); g.fill();
+  }
+  // 夜晚和魔王關的燈光
+  if (th.night) {
+    g.fillStyle = 'rgba(15,10,45,0.22)'; g.fillRect(0, 0, W, H);
+    const rg = g.createRadialGradient(400, 200, 20, 400, 260, 360);
+    rg.addColorStop(0, 'rgba(255,230,150,0.35)'); rg.addColorStop(1, 'rgba(255,230,150,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, W, H);
+  }
+  if (th.boss) {
+    for (const sx of [180, 620]) {
+      const rg = g.createRadialGradient(sx, 360, 10, sx, 360, 170);
+      rg.addColorStop(0, 'rgba(255,255,200,0.35)'); rg.addColorStop(1, 'rgba(255,255,200,0)');
+      g.fillStyle = rg; g.fillRect(0, 124, W, 376);
+    }
+  }
+  // 櫃台前面(另外一張,畫在貓咪前面)
+  const front = newCanvas(W, 140), f = front.getContext('2d');
+  f.fillStyle = th.counter; f.fillRect(0, 100, W, 26);
+  f.fillStyle = th.counterTop; f.fillRect(0, 96, W, 9);
+  crayonTexture(f, 0, 100, W, 26, th.ink, rng, 120);
+  crayonLine(f, 0, 96, W, 96, th.ink, 3, rng); crayonLine(f, 0, 105, W, 105, th.ink, 2, rng); crayonLine(f, 0, 126, W, 126, th.ink, 3, rng);
+  for (let x = 60; x < W; x += 140) crayonLine(f, x, 106, x, 125, th.ink, 2, rng);
+  // 兩個鍋子
+  for (const px of [100, 700]) {
+    f.fillStyle = '#9aa3b5'; f.fillRect(px - 30, 70, 60, 28);
+    f.fillStyle = '#c3cad8'; f.fillRect(px - 26, 73, 12, 20);
+    f.fillStyle = '#6a7285'; f.fillRect(px - 34, 66, 68, 7); f.fillRect(px - 42, 76, 10, 6); f.fillRect(px + 32, 76, 10, 6);
+    crayonRect(f, px - 30, 70, 60, 28, th.ink, 2.5, rng);
+  }
+  return { back, front };
+}
+const KITCHENS = THEMES.map((t, i) => buildKitchen(t, i));
+
+// ============================================================
+// 3. 聲音:全部用 Web Audio 程式產生
+// ============================================================
+const A = { ctx: null, master: null, music: null, sfx: null, muted: false, song: null, step: 0, nextT: 0 };
+function audioInit() {
+  if (A.ctx) { try { if (A.ctx.state === 'suspended') A.ctx.resume(); } catch (e) {} return; }
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    A.ctx = new AC();
+    A.master = A.ctx.createGain(); A.master.gain.value = A.muted ? 0 : 0.9; A.master.connect(A.ctx.destination);
+    A.music = A.ctx.createGain(); A.music.gain.value = 0.45; A.music.connect(A.master);
+    A.sfx = A.ctx.createGain(); A.sfx.gain.value = 0.8; A.sfx.connect(A.master);
+  } catch (e) { A.ctx = null; }
+}
+function beep(f, d, type, v, f2, delay, out) {
+  if (!A.ctx || A.muted) return;
+  try {
+    const t = A.ctx.currentTime + (delay || 0);
+    const o = A.ctx.createOscillator(), g = A.ctx.createGain();
+    o.type = type || 'square'; o.frequency.setValueAtTime(f, t);
+    if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v || 0.12, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g); g.connect(out || A.sfx); o.start(t); o.stop(t + d + 0.02);
+  } catch (e) {}
+}
+function noise(d, v, freq) {
+  if (!A.ctx || A.muted) return;
+  try {
+    const t = A.ctx.currentTime, len = Math.floor(A.ctx.sampleRate * d);
+    const buf = A.ctx.createBuffer(1, len, A.ctx.sampleRate), data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const s = A.ctx.createBufferSource(); s.buffer = buf;
+    const fl = A.ctx.createBiquadFilter(); fl.type = 'bandpass'; fl.frequency.value = freq || 1200;
+    const g = A.ctx.createGain(); g.gain.value = v || 0.2;
+    s.connect(fl); fl.connect(g); g.connect(A.sfx); s.start(t);
+  } catch (e) {}
+}
+const SFX = {
+  click() { beep(880, .06, 'square', .08); },
+  catch() { beep(620, .09, 'square', .1, 990); },
+  golden() { [784, 988, 1175, 1568].forEach((f, i) => beep(f, .1, 'square', .09, null, i * .06)); },
+  hurt() { beep(420, .28, 'triangle', .22, 140); noise(.15, .12, 500); },
+  dash() { noise(.16, .18, 2200); },
+  throw() { noise(.12, .14, 1600); beep(500, .1, 'triangle', .08, 900); },
+  hit() { beep(260, .12, 'square', .12, 120); noise(.08, .15, 900); },
+  item() { [523, 659, 784, 1047].forEach((f, i) => beep(f, .12, 'triangle', .14, null, i * .05)); },
+  eat() { beep(300, .05, 'square', .06); beep(260, .05, 'square', .06, null, .09); },
+  warn() { beep(700, .1, 'square', .08); beep(700, .1, 'square', .08, null, .16); },
+  clear() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => beep(f, .16, 'square', .1, null, i * .11)); },
+  win() { [523, 523, 784, 784, 880, 880, 784, 0, 698, 698, 659, 659, 587, 587, 523].forEach((f, i) => f && beep(f, .16, 'square', .1, null, i * .13)); },
+  lose() { [523, 466, 415, 392].forEach((f, i) => beep(f, .28, 'triangle', .14, null, i * .22)); },
+  pop() { beep(900, .08, 'sine', .14, 300); },
+};
+// 背景音樂(輕快可愛)
+const SONGS = {
+  normal: { bpm: 138,
+    mel: [72, 0, 76, 0, 79, 0, 76, 0, 74, 0, 77, 0, 81, 0, 77, 0, 72, 0, 76, 0, 79, 0, 84, 0, 83, 0, 79, 0, 74, 0, 0, 0],
+    bass: [48, 48, 53, 53, 48, 48, 55, 55] },
+  boss: { bpm: 164,
+    mel: [69, 0, 72, 69, 76, 0, 74, 72, 69, 0, 72, 69, 77, 76, 74, 0, 67, 0, 71, 67, 74, 0, 72, 71, 69, 72, 76, 81, 80, 0, 76, 0],
+    bass: [45, 45, 41, 41, 43, 43, 40, 44] },
+};
+const midi = n => 440 * Math.pow(2, (n - 69) / 12);
+function musicTick() {
+  if (!A.ctx || A.muted || !A.song || G.paused) { if (A.ctx) A.nextT = A.ctx.currentTime + 0.05; return; }
+  const s = SONGS[A.song], spb = 60 / s.bpm / 2;
+  if (A.nextT < A.ctx.currentTime - 0.3) A.nextT = A.ctx.currentTime + 0.05;
+  while (A.nextT < A.ctx.currentTime + 0.15) {
+    const i = A.step % 32, delay = A.nextT - A.ctx.currentTime;
+    if (s.mel[i]) beep(midi(s.mel[i]), spb * 0.9, 'square', 0.05, null, delay, A.music);
+    if (i % 4 === 0) beep(midi(s.bass[(i / 4) | 0]), spb * 1.8, 'triangle', 0.12, null, delay, A.music);
+    if (i % 2 === 1) beep(midi(s.mel[i - 1] ? s.mel[i - 1] + 12 : 84), 0.03, 'sine', 0.02, null, delay, A.music);
+    A.nextT += spb; A.step++;
+  }
+}
+function setSong(name) { if (A.song !== name) { A.song = name; A.step = 0; if (A.ctx) A.nextT = A.ctx.currentTime + 0.05; } }
+
+// ============================================================
+// 4. 遊戲狀態
+// ============================================================
+let best = 0;
+try { best = parseInt(localStorage.getItem('bunnyKitchenBest') || '0', 10) || 0; } catch (e) { best = 0; }
+function saveBest() {
+  if (G.score > best) { best = G.score; G.newBest = true; try { localStorage.setItem('bunnyKitchenBest', String(best)); } catch (e) {} }
+}
+
+const G = {
+  state: 'title', stateT: 0, paused: false,
+  level: 1, score: 0, levelScore: 0, scoreAtStart: 0, lives: SETTINGS.lives,
+  bunny: null, cat: null, boss: null,
+  drops: [], mice: [], shots: [], parts: [], pops: [],
+  shake: 0, hudBounce: 0, lifeFlash: 0, time: 0, newBest: false, holdHint: 0,
+};
+const ptr = { x: 400, y: 380, active: false };
+const keys = {};
+let 用過鍵盤 = false;
+
+function L() { return SETTINGS.levels[G.level - 1]; }
+function newBunny() {
+  return { x: 400, y: 420, face: 1, dashT: 0, dashCD: 0, dx: 0, dy: -1, kx: 0, ky: 0, inv: 0, hold: null,
+           power: { magnet: 0, shoe: 0, bubble: 0 }, anim: 0, moving: false, blink: 2 };
+}
+function newCat() { return { x: 400, tx: 400, throwAnim: 0, nextThrow: 1, nextItem: rand(5, 8), nextHeart: 6, cheer: 0, cheerText: '', itemIdx: 0 }; }
+
+function startGame() { G.score = 0; startLevel(1); }
+function startLevel(n) {
+  G.level = n; G.scoreAtStart = G.score; G.levelScore = 0; G.lives = SETTINGS.lives;
+  G.bunny = newBunny(); G.cat = newCat();
+  G.drops = []; G.mice = []; G.shots = []; G.parts = []; G.pops = [];
+  G.shake = 0; G.paused = false; G.newBest = false; G.holdHint = 0;
+  const lv = L();
+  for (let i = 0; i < lv.mice; i++) G.mice.push(newMouse(i));
+  G.boss = lv.boss ? { x: 400, y: 300, r: SETTINGS.boss.r, hp: SETTINGS.boss.hp, max: SETTINGS.boss.hp, state: 'enter', t: 1.6,
+                       next: 4, vx: 0, vy: 0, tx: 400, ty: 300, hurt: 0, angry: false, face: 1, wob: 0 } : null;
+  G.state = 'intro'; G.stateT = 0;
+  setSong(lv.boss ? 'boss' : 'normal');
+}
+function retryLevel() { G.score = G.scoreAtStart; startLevel(G.level); }
+function beginPlay() { G.state = 'playing'; G.stateT = 0; G.cat.nextThrow = 0.5; }
+function newMouse(i) {
+  const left = i % 2 === 0;
+  return { x: left ? SETTINGS.floorLeft + 14 : SETTINGS.floorRight - 14, y: 310, speed: L().mouseSpeed * rand(.9, 1.1),
+           state: 'wander', tx: rand(150, 650), ty: rand(200, 460), stun: 0, eatT: 0, target: null, wait: i * 1.2,
+           kx: 0, ky: 0, anim: rand(0, 6), face: left ? 1 : -1 };
+}
+
+// ============================================================
+// 5. 物件動作
+// ============================================================
+function addPop(x, y, text, color, size) { G.pops.push({ x, y, text, color: color || '#fff', size: size || 22, life: 1, vy: -50 }); }
+function burst(x, y, color, n, speed, type) {
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, Math.PI * 2), s = rand(speed * .3, speed);
+    G.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 30, life: rand(.4, .8), max: .8, color, size: rand(3, 6), type: type || 'dot', g: 260 });
+  }
+}
+function addScore(p, x, y) {
+  G.score += p; G.levelScore += p; G.hudBounce = 1;
+  addPop(x, y - 30, '+' + p, p >= 5 ? '#ffe14d' : '#ffffff', p >= 5 ? 30 : 24);
+}
+function hurt() {
+  const b = G.bunny;
+  if (b.inv > 0 || G.state !== 'playing') return;
+  G.lives--; b.inv = L().invincible || SETTINGS.invincibleTime; G.shake = 0.35; G.lifeFlash = 1;
+  SFX.hurt(); burst(b.x, b.y - 30, '#ffb3c8', 14, 220, 'heart');
+  addPop(b.x, b.y - 70, '哎唷!', '#ff7f9f', 24);
+  if (G.lives <= 0) { G.lives = 0; lose(); }
+}
+function lose() { G.state = 'lose'; G.stateT = 0; saveBest(); setSong(null); SFX.lose(); }
+function levelClear() {
+  G.state = 'clear'; G.stateT = 0; SFX.clear();
+  for (let i = 0; i < 70; i++) G.parts.push({ x: rand(100, 700), y: rand(-40, 0), vx: rand(-40, 40), vy: rand(40, 160), life: rand(1.5, 2.8), max: 2.8, color: pick(['#ff9a3c', '#86d66e', '#ffe14d', '#ff7fa6', '#5aa8ff']), size: rand(4, 8), type: 'confetti', g: 40, rot: rand(0, 6) });
+}
+function win() {
+  G.state = 'win'; G.stateT = 0; saveBest(); setSong(null); SFX.win();
+}
+
+function throwDrop(isItem, forceKind) {
+  const lv = L(), c = G.cat;
+  let kind;
+  if (forceKind) kind = forceKind;
+  else if (isItem) {
+    let pool = lv.items.slice();
+    if (G.lives >= SETTINGS.lives) pool = pool.filter(k => k !== 'heart');
+    if (!pool.length) return;
+    kind = pool[c.itemIdx % pool.length]; c.itemIdx++;
+  } else {
+    const r = Math.random();
+    if (r < lv.rotten) kind = 'rotten';
+    else if (r < lv.rotten + lv.golden) kind = 'golden';
+    else kind = Math.random() < 0.6 ? 'cabbage' : 'carrot';
+  }
+  const F = SETTINGS;
+  let x1 = rand(F.floorLeft + 40, F.floorRight - 40), y1 = rand(F.floorTop + 40, F.floorBottom - 20);
+  if (G.boss && G.boss.state !== 'dead' && Math.hypot(x1 - G.boss.x, y1 - G.boss.y) < 90) { x1 = 800 - x1; }
+  const x0 = c.x + 10, y0 = 84, d = Math.hypot(x1 - x0, y1 - y0);
+  G.drops.push({ kind, item: !!isItem, x0, y0, x1, y1, x: x0, y: y0, z: 0, t: 0, T: 0.75 + d / 650, arc: 70 + d * 0.25,
+                 landed: false, life: isItem ? F.itemLife : F.vegLife, rot: 0, spin: rand(-8, 8), eater: null });
+  c.throwAnim = 0.3; c.tx = rand(200, 600);
+}
+
+function applyItem(kind, x, y) {
+  const b = G.bunny;
+  SFX.item(); burst(x, y - 20, '#fff6a8', 16, 200, 'star');
+  if (kind === 'heart') { G.lives = Math.min(SETTINGS.lives, G.lives + 1); G.lifeFlash = 1; addPop(x, y - 40, '+1 ❤', '#ff7f9f', 26); }
+  if (kind === 'magnet') { b.power.magnet = SETTINGS.powerTime; addPop(x, y - 40, '吸菜磁鐵!', '#ff8a8a', 24); }
+  if (kind === 'shoe') { b.power.shoe = SETTINGS.powerTime; addPop(x, y - 40, '超級快腿!', '#8ac4ff', 24); }
+  if (kind === 'bubble') { b.power.bubble = SETTINGS.powerTime; addPop(x, y - 40, '無敵泡泡!', '#b8f0ff', 24); }
+}
+
+// 點一下 / 空白鍵:有菜就丟,沒菜就衝刺
+function action(px, py) {
+  const b = G.bunny;
+  let ax, ay;
+  const sx = b.x, sy = b.y - 34;
+  if (px !== undefined && Math.hypot(px - sx, py - sy) > 24) { ax = px - sx; ay = py - sy; }
+  else { ax = b.dx; ay = b.dy; }
+  let d = Math.hypot(ax, ay) || 1; ax /= d; ay /= d;
+  if (G.boss && b.hold) {
+    // 一點點自動修正(差不多對準就會飛向胖胖鼠)
+    const bo = G.boss;
+    if (bo.state !== 'dead' && bo.state !== 'enter') {
+      const bx = bo.x - sx, by = bo.y - 50 - sy, bd = Math.hypot(bx, by) || 1;
+      const dot = (ax * bx + ay * by) / bd;
+      if (dot > Math.cos(14 * Math.PI / 180)) { ax = bx / bd; ay = by / bd; }
+    }
+    G.shots.push({ x: sx, y: sy, vx: ax * SETTINGS.throwSpeed, vy: ay * SETTINGS.throwSpeed, kind: b.hold, rot: 0 });
+    b.hold = null; SFX.throw(); G.holdHint++;
+    return;
+  }
+  if (b.dashCD > 0) return;
+  b.dashT = SETTINGS.dashTime; b.dashCD = SETTINGS.dashCooldown; b.dashX = ax; b.dashY = ay;
+  SFX.dash(); burst(b.x, b.y - 10, '#ffffff', 8, 120);
+}
+
+// ============================================================
+// 6. 每一格的更新
+// ============================================================
+function updateBunny(dt) {
+  const b = G.bunny, F = SETTINGS;
+  let mx = 0, my = 0, factor = 1;
+  const kx = (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0);
+  const ky = (keys.ArrowDown || keys.s ? 1 : 0) - (keys.ArrowUp || keys.w ? 1 : 0);
+  if (kx || ky) { const d = Math.hypot(kx, ky); mx = kx / d; my = ky / d; ptr.active = false; }
+  else if (ptr.active) {
+    const dx = ptr.x - b.x, dy = (ptr.y + 30) - b.y, d = Math.hypot(dx, dy);
+    if (d > 5) { mx = dx / d; my = dy / d; factor = Math.min(1, d / 40); }
+  }
+  const sp = F.bunnySpeed * (b.power.shoe > 0 ? F.shoeBoost : 1);
+  let vx, vy;
+  if (b.dashT > 0) {
+    b.dashT -= dt; const ds = F.dashSpeed * (b.power.shoe > 0 ? 1.2 : 1);
+    vx = b.dashX * ds; vy = b.dashY * ds;
+    if (Math.random() < .6) G.parts.push({ x: b.x + rand(-10, 10), y: b.y - rand(5, 40), vx: 0, vy: 0, life: .3, max: .3, color: '#ffffff', size: 5, type: 'dot', g: 0 });
+  } else { vx = mx * sp * factor; vy = my * sp * factor; }
+  vx += b.kx; vy += b.ky; b.kx *= Math.pow(0.02, dt); b.ky *= Math.pow(0.02, dt);
+  b.x = clamp(b.x + vx * dt, F.floorLeft + 18, F.floorRight - 18);
+  b.y = clamp(b.y + vy * dt, F.floorTop + 20, F.floorBottom);
+  b.moving = Math.hypot(vx, vy) > 20;
+  if (b.moving) { b.anim += dt * 12; if (Math.abs(vx) > 5) b.face = vx > 0 ? 1 : -1; const vd = Math.hypot(vx, vy); b.dx = vx / vd; b.dy = vy / vd; }
+  else b.anim = 0;
+  b.dashCD = Math.max(0, b.dashCD - dt); b.bumpCD = Math.max(0, (b.bumpCD || 0) - dt); b.inv = Math.max(0, b.inv - dt);
+  for (const k in b.power) b.power[k] = Math.max(0, b.power[k] - dt);
+  b.blink -= dt; if (b.blink < -0.12) b.blink = rand(2, 4);
+}
+
+function updateDrops(dt) {
+  const b = G.bunny, F = SETTINGS;
+  for (let i = G.drops.length - 1; i >= 0; i--) {
+    const d = G.drops[i];
+    if (!d.landed) {
+      d.t += dt; const p = Math.min(1, d.t / d.T);
+      d.x = d.x0 + (d.x1 - d.x0) * p; d.y = d.y0 + (d.y1 - d.y0) * p;
+      d.z = Math.sin(Math.PI * p) * d.arc + (1 - p) * 30; d.rot += d.spin * dt;
+      if (p >= 1) { d.landed = true; d.z = 0; d.rot = 0; burst(d.x, d.y, '#ffffffaa', 5, 60); }
+    } else {
+      d.life -= dt;
+      if (d.life <= 0) { burst(d.x, d.y - 6, '#ffffff', 6, 80); G.drops.splice(i, 1); continue; }
+    }
+    const catchable = d.landed || d.t / d.T > 0.72;
+    // 磁鐵:好的菜和道具自己飛過來
+    if (b.power.magnet > 0 && d.landed && d.kind !== 'rotten' && !d.eater) {
+      const dx = b.x - d.x, dy = b.y - d.y, dd = Math.hypot(dx, dy);
+      if (dd < F.magnetRange && dd > 1) { d.x += dx / dd * 340 * dt; d.y += dy / dd * 340 * dt; }
+    }
+    if (!catchable) continue;
+    const ex = (d.x - b.x) / 40, ey = (d.y - b.y) / 30;
+    if (ex * ex + ey * ey > 1) continue;
+    if (d.item) { applyItem(d.kind, d.x, d.y); G.drops.splice(i, 1); continue; }
+    if (d.kind === 'rotten') {
+      if (b.inv > 0) continue;
+      burst(d.x, d.y - 10, '#9a9a52', 12, 160); addPop(d.x, d.y - 40, '臭臭!', '#c8d88a', 22);
+      G.drops.splice(i, 1); hurt(); continue;
+    }
+    if (G.boss) {
+      if (b.hold) continue;          // 手上已經有菜,先丟出去
+      b.hold = d.kind; SFX.catch(); burst(d.x, d.y - 10, '#ffffff', 8, 120);
+      if (G.holdHint < 3) addPop(b.x, b.y - 80, '點一下丟出去!', '#ffe14d', 20);
+    } else {
+      const pts = F.vegPoints[d.kind];
+      d.kind === 'golden' ? SFX.golden() : SFX.catch();
+      burst(d.x, d.y - 10, d.kind === 'cabbage' ? '#86d66e' : d.kind === 'golden' ? '#ffe14d' : '#ff9a3c', 12, 180, d.kind === 'golden' ? 'star' : 'dot');
+      addScore(pts, d.x, d.y);
+    }
+    if (d.eater) { d.eater.state = 'wander'; d.eater.target = null; }
+    G.drops.splice(i, 1);
+  }
+}
+
+function updateMice(dt) {
+  const b = G.bunny, F = SETTINGS;
+  for (const m of G.mice) {
+    m.anim += dt * 10;
+    if (m.wait > 0) { m.wait -= dt; continue; }
+    m.x += m.kx * dt; m.y += m.ky * dt; m.kx *= Math.pow(0.03, dt); m.ky *= Math.pow(0.03, dt);
+    if (m.stun > 0) { m.stun -= dt; }
+    else if (m.state === 'eat') {
+      if (!m.target || G.drops.indexOf(m.target) < 0) { m.state = 'wander'; m.target = null; }
+      else {
+        m.eatT -= dt;
+        if (m.eatT <= 0) {
+          const i = G.drops.indexOf(m.target); if (i >= 0) G.drops.splice(i, 1);
+          addPop(m.x, m.y - 40, '嚼嚼~', '#d6d0e2', 18); SFX.eat(); m.state = 'wander'; m.target = null; m.tx = rand(100, 700); m.ty = rand(200, 470);
+        }
+      }
+    } else {
+      // 找地上最近的好菜
+      let tgt = null, bd = 1e9;
+      for (const d of G.drops) {
+        if (!d.landed || d.item || d.kind === 'rotten' || (d.eater && d.eater !== m)) continue;
+        const dd = Math.hypot(d.x - m.x, d.y - m.y); if (dd < bd && dd < 420) { bd = dd; tgt = d; }
+      }
+      let gx, gy;
+      if (tgt) { gx = tgt.x; gy = tgt.y; } else { gx = m.tx; gy = m.ty; }
+      const dx = gx - m.x, dy = gy - m.y, dd = Math.hypot(dx, dy);
+      if (tgt && dd < 14) { m.state = 'eat'; m.eatT = 0.8; m.target = tgt; tgt.eater = m; }
+      else if (!tgt && dd < 10) { m.tx = rand(F.floorLeft + 40, F.floorRight - 40); m.ty = rand(F.floorTop + 30, F.floorBottom - 10); }
+      else if (dd > 0) { m.x += dx / dd * m.speed * dt; m.y += dy / dd * m.speed * dt; if (Math.abs(dx) > 2) m.face = dx > 0 ? 1 : -1; }
+    }
+    m.x = clamp(m.x, F.floorLeft + 12, F.floorRight - 12); m.y = clamp(m.y, F.floorTop + 16, F.floorBottom);
+    // 碰到小兔子
+    const dx = m.x - b.x, dy = m.y - b.y, dd = Math.hypot(dx, dy);
+    if (dd < 32 && m.stun <= 0) {
+      const nx = dx / (dd || 1), ny = dy / (dd || 1);
+      if (b.power.bubble > 0) { m.stun = 0.7; m.kx = nx * 360; m.ky = ny * 360; SFX.pop(); burst(m.x, m.y - 10, '#b8f0ff', 8, 140, 'star'); if (m.target) { m.target.eater = null; m.target = null; } m.state = 'wander'; }
+      else if (b.inv <= 0) { m.stun = 0.9; m.kx = nx * 300; m.ky = ny * 300; if (m.target) { m.target.eater = null; m.target = null; } m.state = 'wander'; hurt(); }
+    }
+  }
+}
+
+function updateBoss(dt) {
+  const bo = G.boss; if (!bo) return;
+  const b = G.bunny, F = SETTINGS, S = SETTINGS.boss;
+  bo.hurt = Math.max(0, bo.hurt - dt); bo.wob += dt * 6; bo.t -= dt;
+  const minX = F.floorLeft + bo.r, maxX = F.floorRight - bo.r, minY = F.floorTop + 70, maxY = F.floorBottom;
+  if (bo.state === 'enter') { if (bo.t <= 0) { bo.state = 'walk'; bo.next = rand(S.chargeEvery[0], S.chargeEvery[1]); } return; }
+  if (bo.state === 'dead') { if (bo.t <= 0 && G.state === 'playing') win(); return; }
+  if (bo.state === 'walk') {
+    const sp = bo.angry ? S.angrySpeed : S.speed;
+    const dx = bo.tx - bo.x, dy = bo.ty - bo.y, dd = Math.hypot(dx, dy);
+    if (dd < 10) { bo.tx = rand(minX, maxX); bo.ty = rand(minY, maxY); }
+    else { bo.x += dx / dd * sp * dt; bo.y += dy / dd * sp * dt; bo.face = dx > 0 ? 1 : -1; }
+    bo.next -= dt;
+    if (bo.next <= 0) { bo.state = 'warn'; bo.t = S.warnTime; bo.cx = b.x; bo.cy = b.y; SFX.warn(); }
+  } else if (bo.state === 'warn') {
+    if (bo.t <= 0) {
+      const dx = bo.cx - bo.x, dy = bo.cy - bo.y, dd = Math.hypot(dx, dy) || 1;
+      bo.vx = dx / dd * S.chargeSpeed; bo.vy = dy / dd * S.chargeSpeed; bo.state = 'charge'; bo.t = S.chargeTime;
+    }
+  } else if (bo.state === 'charge') {
+    bo.x += bo.vx * dt; bo.y += bo.vy * dt;
+    if (Math.random() < .5) burst(bo.x, bo.y, '#ffffffaa', 1, 40);
+    if (bo.t <= 0 || bo.x <= minX || bo.x >= maxX || bo.y <= minY || bo.y >= maxY) { bo.state = 'rest'; bo.t = 0.9; G.shake = Math.max(G.shake, .15); }
+  } else if (bo.state === 'rest') {
+    if (bo.t <= 0) { bo.state = 'walk'; const e = bo.angry ? S.angryChargeEvery : S.chargeEvery; bo.next = rand(e[0], e[1]); bo.tx = rand(minX, maxX); bo.ty = rand(minY, maxY); }
+  }
+  bo.x = clamp(bo.x, minX, maxX); bo.y = clamp(bo.y, minY, maxY);
+  // 碰到小兔子
+  const dx = b.x - bo.x, dy = b.y - bo.y, dd = Math.hypot(dx, dy);
+  if (dd < bo.r + 14) {
+    const nx = dx / (dd || 1), ny = dy / (dd || 1);
+    // 被胖胖鼠撞到:只會被彈開,不扣愛心
+    if (b.bumpCD <= 0) {
+      b.kx = nx * 480; b.ky = ny * 480; b.bumpCD = 0.4;
+      SFX.pop(); burst(b.x, b.y - 30, '#ffffff', 8, 140, 'star'); addPop(b.x, b.y - 80, '彈開~', '#ffffff', 20);
+    }
+  }
+}
+
+function updateShots(dt) {
+  const bo = G.boss, F = SETTINGS;
+  for (let i = G.shots.length - 1; i >= 0; i--) {
+    const s = G.shots[i];
+    s.x += s.vx * dt; s.y += s.vy * dt; s.rot += dt * 14;
+    if (s.x < 0 || s.x > W || s.y < 30 || s.y > F.floorBottom + 10) { G.shots.splice(i, 1); continue; }
+    if (bo && bo.state !== 'dead' && bo.state !== 'enter') {
+      const dx = s.x - bo.x, dy = s.y - (bo.y - 50);
+      if (Math.hypot(dx, dy) < bo.r + 12) {
+        G.shots.splice(i, 1);
+        bo.hp--; bo.hurt = 0.15; SFX.hit(); G.shake = Math.max(G.shake, .08);
+        burst(s.x, s.y, '#ffe14d', 10, 200, 'star');
+        addScore(F.vegPoints[s.kind] || 1, s.x, s.y);
+        if (bo.hp === S_angryAt() && !bo.angry) { bo.angry = true; addPop(bo.x, bo.y - 130, '胖胖鼠生氣了!', '#ff6b6b', 28); }
+        if (bo.hp <= 0) {
+          bo.hp = 0; bo.state = 'dead'; bo.t = 1.8; SFX.golden(); G.shake = .5;
+          for (let k = 0; k < 40; k++) burst(bo.x, bo.y - 50, pick(['#ffe14d', '#ffffff', '#ff9a3c']), 1, 320, 'star');
+          addPop(bo.x, bo.y - 120, '噗~ 胖胖鼠吃太飽跑掉了!', '#ffe14d', 26);
+          G.mice.forEach(m => { burst(m.x, m.y - 10, '#ffffff', 8, 120, 'star'); }); G.mice = [];
+        }
+      }
+    }
+  }
+}
+function S_angryAt() { return SETTINGS.boss.angryAt; }
+
+function updateCat(dt) {
+  const c = G.cat;
+  c.throwAnim = Math.max(0, c.throwAnim - dt);
+  const dx = c.tx - c.x; c.x += clamp(dx, -160 * dt, 160 * dt);
+  if (Math.abs(dx) < 2 && Math.random() < dt * 0.6) c.tx = rand(200, 600);
+  c.cheer = Math.max(0, c.cheer - dt);
+  if (G.state !== 'playing') return;
+  if (G.boss && G.boss.state === 'dead') return;
+  c.nextThrow -= dt;
+  if (c.nextThrow <= 0) {
+    const live = G.drops.filter(d => !d.item).length;
+    if (live < 9) throwDrop(false);
+    c.nextThrow = L().throwEvery * rand(0.8, 1.2);
+  }
+  c.nextItem -= dt;
+  if (c.nextItem <= 0) { throwDrop(true); c.nextItem = rand(SETTINGS.itemEvery[0], SETTINGS.itemEvery[1]); }
+  // 有些關卡:少命時貓咪會多丟愛心
+  const hv = L().heartEvery;
+  if (hv && G.lives < SETTINGS.lives) {
+    c.nextHeart -= dt;
+    if (c.nextHeart <= 0 && !G.drops.some(d => d.kind === 'heart')) { throwDrop(true, 'heart'); c.nextHeart = hv; c.cheer = 2; c.cheerText = '給你愛心!❤️'; }
+  } else if (hv) c.nextHeart = Math.min(c.nextHeart, hv);
+  if (G.boss && c.cheer <= 0 && Math.random() < dt * 0.15) { c.cheer = 2; c.cheerText = pick(['兔兔加油!', '瞄準胖胖鼠!', '喵~ 再一下!']); }
+}
+
+function updateFx(dt) {
+  for (let i = G.parts.length - 1; i >= 0; i--) {
+    const p = G.parts[i]; p.life -= dt;
+    if (p.life <= 0) { G.parts.splice(i, 1); continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt; if (p.rot !== undefined) p.rot += dt * 5;
+  }
+  for (let i = G.pops.length - 1; i >= 0; i--) {
+    const p = G.pops[i]; p.life -= dt * 0.9; p.y += p.vy * dt; p.vy *= Math.pow(0.2, dt);
+    if (p.life <= 0) G.pops.splice(i, 1);
+  }
+  G.shake = Math.max(0, G.shake - dt); G.hudBounce = Math.max(0, G.hudBounce - dt * 3); G.lifeFlash = Math.max(0, G.lifeFlash - dt * 2);
+}
+
+function update(dt) {
+  G.time += dt; G.stateT += dt;
+  musicTick();
+  if (G.paused) return;
+  if (G.state === 'title') { updateFx(dt); return; }
+  if (G.cat) updateCat(dt);
+  if (G.state === 'intro') { if (G.stateT > 4.5) beginPlay(); updateFx(dt); return; }
+  if (G.state === 'playing') {
+    updateBunny(dt); updateDrops(dt);
+    if (G.state === 'playing') updateMice(dt);
+    if (G.state === 'playing') updateBoss(dt);
+    if (G.state === 'playing') updateShots(dt);
+    if (G.state === 'playing' && !G.boss && G.levelScore >= L().target) levelClear();
+  }
+  updateFx(dt);
+}
+
+// ============================================================
+// 7. 畫畫面
+// ============================================================
+function txt(s, x, y, size, color, align, outline, ow) {
+  ctx.font = '900 ' + size + 'px ' + FONT; ctx.textAlign = align || 'center'; ctx.textBaseline = 'middle';
+  if (ow !== 0) { ctx.lineJoin = 'round'; ctx.lineWidth = ow || 5; ctx.strokeStyle = outline || INK; ctx.strokeText(s, x, y); }
+  ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function rr(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+}
+function panel(x, y, w, h, fill) {
+  ctx.fillStyle = 'rgba(74,52,38,0.35)'; rr(x + 4, y + 6, w, h, 18); ctx.fill();
+  ctx.fillStyle = fill || '#fffaf0'; rr(x, y, w, h, 18); ctx.fill();
+  ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.stroke();
+}
+function spr(img, x, y, sx, sy, rot, alpha) {
+  ctx.save(); ctx.translate(x, y); if (rot) ctx.rotate(rot); ctx.scale(sx || 1, sy || sx || 1);
+  if (alpha !== undefined) ctx.globalAlpha = alpha;
+  ctx.drawImage(img, -img.width / 2, -img.height / 2); ctx.restore();
+}
+function shadow(x, y, rx, ry, a) { ctx.fillStyle = 'rgba(60,35,20,' + (a || .22) + ')'; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7); ctx.fill(); }
+
+function drawKitchenBack() { ctx.drawImage(KITCHENS[L().theme].back, 0, 0); }
+function drawCat() {
+  const c = G.cat, bob = Math.sin(G.time * 4) * 2, arm = c.throwAnim > 0;
+  ctx.save(); ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(SPR.cat, Math.round(c.x - SPR.cat.width / 2), Math.round(36 + bob));
+  // 小爪子(丟菜時舉起來)
+  ctx.fillStyle = '#ffb25b'; ctx.strokeStyle = '#3b2a2a'; ctx.lineWidth = 3;
+  const ay = arm ? 52 : 96;
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(c.x + s * 30, ay + bob, 7, 0, 7); ctx.fill(); ctx.stroke(); }
+  ctx.restore();
+  // 鍋子冒蒸氣
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  for (const px of [100, 700]) for (let i = 0; i < 3; i++) {
+    const t = (G.time * 0.6 + i / 3) % 1;
+    ctx.beginPath(); ctx.arc(px - 10 + i * 10 + Math.sin(t * 6 + i) * 6, 66 - t * 30, 4 + t * 6, 0, 7); ctx.globalAlpha = 1 - t; ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawCounterFront() { ctx.drawImage(KITCHENS[L().theme].front, 0, 0); }
+
+function vegImg(kind) { return SPR[kind]; }
+function drawDrop(d) {
+  const blinkOut = d.landed && d.life < 1.3 && Math.floor(d.life * 8) % 2 === 0;
+  if (blinkOut) return;
+  const sz = d.landed ? 1 : 1 + d.z / 260;
+  if (d.item) {
+    const y = d.y - d.z - 18 + (d.landed ? Math.sin(G.time * 5) * 3 : 0);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.beginPath(); ctx.arc(d.x, y, 19 * sz, 0, 7); ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = d.kind === 'heart' ? '#ff7f9f' : d.kind === 'magnet' ? '#ff5a5a' : d.kind === 'shoe' ? '#5aa8ff' : '#6fd3ef'; ctx.stroke();
+    ctx.imageSmoothingEnabled = false;
+    if (d.kind === 'bubble') drawBubble(d.x, y, 12 * sz);
+    else spr(d.kind === 'heart' ? SPR.heartItem : SPR[d.kind], d.x, y, sz);
+    if (Math.random() < .08) G.parts.push({ x: d.x + rand(-18, 18), y: y + rand(-18, 18), vx: 0, vy: -20, life: .5, max: .5, color: '#fff6a8', size: 4, type: 'star', g: 0 });
+    return;
+  }
+  ctx.imageSmoothingEnabled = false;
+  spr(vegImg(d.kind), d.x, d.y - d.z - 12 + (d.landed ? Math.sin(G.time * 4 + d.x) * 1.5 : 0), sz, sz, d.rot);
+  if (d.kind === 'rotten') {
+    ctx.strokeStyle = 'rgba(140,150,70,0.8)'; ctx.lineWidth = 2;
+    for (let i = 0; i < 2; i++) {
+      const t = (G.time * 0.8 + i * .5) % 1, sx = d.x - 6 + i * 12, sy = d.y - d.z - 30 - t * 16;
+      ctx.globalAlpha = 1 - t; ctx.beginPath(); ctx.moveTo(sx, sy + 8); ctx.quadraticCurveTo(sx + 5, sy + 4, sx, sy); ctx.quadraticCurveTo(sx - 5, sy - 4, sx, sy - 8); ctx.stroke();
+    }
+    ctx.globalAlpha = 1; const fa = G.time * 7 + d.x;
+    ctx.fillStyle = '#2b2230'; ctx.beginPath(); ctx.arc(d.x + Math.cos(fa) * 16, d.y - d.z - 18 + Math.sin(fa * 1.3) * 8, 2.2, 0, 7); ctx.fill();
+  }
+  if (d.kind === 'golden' && Math.random() < .12) G.parts.push({ x: d.x + rand(-12, 12), y: d.y - d.z - 12 + rand(-12, 12), vx: 0, vy: -15, life: .5, max: .5, color: '#fff3a0', size: 4, type: 'star', g: 0 });
+}
+function drawBubble(x, y, r) {
+  const g = ctx.createRadialGradient(x - r * .35, y - r * .35, r * .1, x, y, r);
+  g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.5, 'rgba(184,240,255,0.35)'); g.addColorStop(1, 'rgba(120,200,255,0.55)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(90,170,230,0.9)'; ctx.lineWidth = 2; ctx.stroke();
+}
+function drawBunny() {
+  const b = G.bunny;
+  const hop = b.moving ? Math.abs(Math.sin(b.anim)) * 7 : Math.sin(G.time * 3) * 1.2;
+  const dash = b.dashT > 0;
+  shadow(b.x, b.y, 24 - hop * .5, 8);
+  if (b.inv > 0 && Math.floor(b.inv * 14) % 2 === 0) return;
+  const sx = dash ? 1.12 : 1, sy = dash ? 0.9 : 1 + (b.moving ? Math.sin(b.anim * 2) * .03 : 0);
+  ctx.save(); ctx.imageSmoothingEnabled = false;
+  ctx.translate(b.x, b.y - hop); ctx.scale(sx * b.face, sy);
+  ctx.drawImage(SPR.bunny, -SPR.bunny.width / 2, -SPR.bunny.height + 4);
+  // 眨眼
+  if (b.blink < 0) { ctx.fillStyle = '#fffdf8'; ctx.fillRect(-SPR.bunny.width / 2 + 16, -SPR.bunny.height + 4 + 32, 8, 8); ctx.fillRect(-SPR.bunny.width / 2 + 40, -SPR.bunny.height + 4 + 32, 8, 8); ctx.fillStyle = '#2b2230'; ctx.fillRect(-SPR.bunny.width / 2 + 16, -SPR.bunny.height + 4 + 37, 8, 3); ctx.fillRect(-SPR.bunny.width / 2 + 40, -SPR.bunny.height + 4 + 37, 8, 3); }
+  ctx.restore();
+  // 道具效果
+  if (b.power.bubble > 0 && (b.power.bubble > 1.2 || Math.floor(b.power.bubble * 8) % 2)) { ctx.globalAlpha = .7; drawBubble(b.x, b.y - 30 - hop, 44); ctx.globalAlpha = 1; }
+  if (b.power.magnet > 0) {
+    ctx.save(); ctx.strokeStyle = 'rgba(255,90,90,0.55)'; ctx.lineWidth = 3; ctx.setLineDash([8, 10]); ctx.lineDashOffset = -G.time * 40;
+    ctx.beginPath(); ctx.ellipse(b.x, b.y, 70, 28, 0, 0, 7); ctx.stroke(); ctx.restore();
+  }
+  if (b.power.shoe > 0 && b.moving && Math.random() < .5) G.parts.push({ x: b.x - b.dx * 20 + rand(-8, 8), y: b.y - rand(0, 20), vx: -b.dx * 60, vy: -b.dy * 60, life: .3, max: .3, color: '#8ac4ff', size: 5, type: 'dot', g: 0 });
+  // 手上拿的菜
+  if (b.hold) {
+    ctx.imageSmoothingEnabled = false;
+    spr(vegImg(b.hold), b.x, b.y - 74 - hop + Math.sin(G.time * 8) * 2, 1.1);
+  }
+}
+function drawMouse(m) {
+  if (m.wait > 0) return;
+  const wob = m.state === 'eat' ? Math.sin(G.time * 30) * .05 : Math.sin(m.anim) * .12;
+  shadow(m.x, m.y, 18, 6);
+  ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(m.x, m.y); ctx.rotate(wob); ctx.scale(m.face, 1);
+  ctx.drawImage(SPR.mouse, -SPR.mouse.width / 2, -SPR.mouse.height + 6); ctx.restore();
+  if (m.stun > 0) for (let i = 0; i < 3; i++) { const a = G.time * 6 + i * 2.1; drawStar(m.x + Math.cos(a) * 16, m.y - 50 + Math.sin(a) * 5, 4, '#ffe14d'); }
+}
+function drawBoss() {
+  const bo = G.boss; if (!bo) return;
+  let sc = 1, alpha = 1;
+  if (bo.state === 'enter') { const p = 1 - bo.t / 1.6; sc = p < .7 ? p / .7 * 1.15 : 1.15 - (p - .7) / .3 * .15; }
+  if (bo.state === 'dead') { const p = 1 - bo.t / 1.8; sc = 1 + p * .3; alpha = Math.max(0, 1 - p * 1.2); }
+  shadow(bo.x, bo.y, bo.r * sc, 14 * sc, .28);
+  const shakeX = bo.state === 'warn' ? Math.sin(G.time * 60) * 4 : 0;
+  const breathe = 1 + Math.sin(bo.wob) * .03;
+  const img = bo.hurt > 0 ? SPR.bossWhite : bo.angry ? SPR.bossAngry : SPR.boss;
+  ctx.save(); ctx.imageSmoothingEnabled = false; ctx.globalAlpha = alpha;
+  ctx.translate(bo.x + shakeX, bo.y); ctx.scale(sc * bo.face * breathe, sc / breathe);
+  ctx.drawImage(img, -img.width / 2, -img.height + 14);
+  ctx.drawImage(SPR.crown, -SPR.crown.width / 2, -img.height - 10 + Math.sin(bo.wob * 2) * 2);
+  ctx.restore(); ctx.globalAlpha = 1;
+  if (bo.state === 'warn') { const s = 1 + Math.sin(G.time * 20) * .1; txt('!', bo.x, bo.y - 150, 54 * s, '#ff5a5a', 'center', '#ffffff', 7);
+    ctx.save(); ctx.strokeStyle = 'rgba(255,90,90,0.5)'; ctx.lineWidth = 4; ctx.setLineDash([10, 8]); ctx.beginPath(); ctx.moveTo(bo.x, bo.y); ctx.lineTo(bo.cx, bo.cy); ctx.stroke(); ctx.restore(); }
+  if (bo.state === 'rest') for (let i = 0; i < 4; i++) { const a = G.time * 5 + i * 1.6; drawStar(bo.x + Math.cos(a) * 40, bo.y - 130 + Math.sin(a) * 8, 6, '#ffe14d'); }
+}
+function drawStar(x, y, r, color) {
+  ctx.fillStyle = color; ctx.beginPath();
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, rr2 = i % 2 ? r * .45 : r; ctx.lineTo(x + Math.cos(a) * rr2, y + Math.sin(a) * rr2); }
+  ctx.closePath(); ctx.fill();
+}
+function drawFx() {
+  for (const p of G.parts) {
+    const a = Math.min(1, p.life / p.max * 1.5); ctx.globalAlpha = a;
+    if (p.type === 'star') drawStar(p.x, p.y, p.size, p.color);
+    else if (p.type === 'heart') { ctx.fillStyle = p.color; ctx.font = (p.size * 3) + 'px ' + FONT; ctx.textAlign = 'center'; ctx.fillText('♥', p.x, p.y); }
+    else if (p.type === 'confetti') { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.color; ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); ctx.restore(); }
+    else { ctx.fillStyle = p.color; ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size); }
+  }
+  ctx.globalAlpha = 1;
+  for (const p of G.pops) { ctx.globalAlpha = Math.min(1, p.life * 2); const s = p.size * (1 + Math.max(0, p.life - .8) * 2); txt(p.text, p.x, p.y, s, p.color, 'center', INK, 5); }
+  ctx.globalAlpha = 1;
+}
+function drawHUD() {
+  ctx.fillStyle = 'rgba(255,250,240,0.95)'; rr(6, 4, 788, 30, 12); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+  ctx.imageSmoothingEnabled = false;
+  for (let i = 0; i < SETTINGS.lives; i++) {
+    const full = i < G.lives, s = full && G.lifeFlash > 0 ? 1 + G.lifeFlash * .3 : 1;
+    spr(full ? SPR.heart : SPR.heartEmpty, 26 + i * 26, 19, s);
+  }
+  txt('第 ' + G.level + ' 關', 158, 19, 17, INK, 'center', '#fff', 0);
+  const lv = L();
+  if (G.boss) {
+    const p = G.boss.hp / G.boss.max;
+    txt('👑 胖胖鼠', 248, 19, 15, INK, 'center', '#fff', 0);
+    ctx.fillStyle = '#f0e0d0'; rr(300, 11, 260, 16, 8); ctx.fill();
+    ctx.fillStyle = G.boss.angry ? '#ff5a5a' : '#ff9a3c'; if (p > 0) { rr(300, 11, Math.max(16, 260 * p), 16, 8); ctx.fill(); }
+    ctx.lineWidth = 2.5; ctx.strokeStyle = INK; rr(300, 11, 260, 16, 8); ctx.stroke();
+    txt(G.boss.hp + ' / ' + G.boss.max, 430, 19, 13, '#fff', 'center', INK, 3);
+  } else {
+    const p = Math.min(1, G.levelScore / lv.target);
+    txt('🥕 過關', 248, 19, 15, INK, 'center', '#fff', 0);
+    ctx.fillStyle = '#f0e0d0'; rr(300, 11, 260, 16, 8); ctx.fill();
+    ctx.fillStyle = '#86d66e'; if (p > 0) { rr(300, 11, Math.max(16, 260 * p), 16, 8); ctx.fill(); }
+    ctx.lineWidth = 2.5; ctx.strokeStyle = INK; rr(300, 11, 260, 16, 8); ctx.stroke();
+    txt(Math.min(G.levelScore, lv.target) + ' / ' + lv.target, 430, 19, 13, '#fff', 'center', INK, 3);
+  }
+  const bs = 1 + G.hudBounce * .35;
+  ctx.save(); ctx.translate(712, 19); ctx.scale(bs, bs); txt('⭐ ' + G.score + ' 分', 0, 0, 17, INK, 'center', '#fff', 0); ctx.restore();
+  // 道具剩下的時間
+  let px = 40; const b = G.bunny;
+  for (const k of ['magnet', 'shoe', 'bubble']) {
+    if (!b || b.power[k] <= 0) continue;
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'; rr(px - 18, 136, 36, 44, 9); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+    if (k === 'bubble') drawBubble(px, 153, 10); else spr(SPR[k], px, 153, .8);
+    ctx.fillStyle = '#ff9a3c'; ctx.fillRect(px - 13, 170, 26 * b.power[k] / SETTINGS.powerTime, 5);
+    px += 44;
+  }
+}
+function drawHint() {
+  ctx.fillStyle = 'rgba(74,52,38,0.88)'; ctx.fillRect(0, 498, W, 22);
+  let s;
+  if (用過鍵盤) s = '⌨️ 方向鍵 / WASD 移動 · 空白鍵 ' + (G.boss ? '衝刺/丟菜' : '衝刺') + ' · P 暫停 · M 聲音';
+  else s = G.boss ? '🖱️ 移動滑鼠帶小兔子跑 · 手上有菜時點一下 = 往滑鼠方向丟!沒菜時點一下 = 衝刺'
+                  : '🖱️ 移動滑鼠帶小兔子跑 · 點一下 = 衝刺 💨 · 也可以用方向鍵(鍵盤沒反應就先點畫面)';
+  txt(s, W / 2, 509, 13, '#fff6e6', 'center', INK, 0);
+}
+function drawWorld() {
+  drawKitchenBack(); drawCat(); drawCounterFront();
+  // 地上的影子和東西按照上下排好
+  for (const d of G.drops) if (!d.landed) shadow(d.x, d.y, 14 * (1 - d.z / 400), 5 * (1 - d.z / 400), .2 * (1 - d.z / 300));
+  const list = [];
+  for (const d of G.drops) if (d.landed) list.push({ y: d.y, f: () => { shadow(d.x, d.y, 13, 5); drawDrop(d); } });
+  for (const m of G.mice) list.push({ y: m.y, f: () => drawMouse(m) });
+  if (G.boss) list.push({ y: G.boss.y, f: drawBoss });
+  if (G.bunny) list.push({ y: G.bunny.y, f: drawBunny });
+  list.sort((a, b) => a.y - b.y).forEach(o => o.f());
+  for (const d of G.drops) if (!d.landed) drawDrop(d);
+  ctx.imageSmoothingEnabled = false;
+  for (const s of G.shots) spr(vegImg(s.kind), s.x, s.y, 1.1, 1.1, s.rot);
+  if (G.cat && G.cat.cheer > 0 && G.state === 'playing') {
+    ctx.fillStyle = '#fff'; rr(G.cat.x + 34, 40, 120, 28, 12); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+    txt(G.cat.cheerText, G.cat.x + 94, 54, 14, INK, 'center', '#fff', 0);
+  }
+}
+function drawButton(x, y, w, h, label, fill) {
+  ctx.fillStyle = INK; rr(x, y + 4, w, h, 16); ctx.fill();
+  ctx.fillStyle = fill; rr(x, y, w, h, 16); ctx.fill(); ctx.lineWidth = 3.5; ctx.strokeStyle = INK; ctx.stroke();
+  txt(label, x + w / 2, y + h / 2 + 1, 19, INK, 'center', '#fff', 0);
+}
+const BTN_RETRY = { x: 214, y: 352, w: 180, h: 54 }, BTN_RESTART = { x: 406, y: 352, w: 180, h: 54 };
+const inBtn = (b, x, y) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+
+function drawTitle() {
+  ctx.drawImage(KITCHENS[0].back, 0, 0);
+  if (!G.cat) G.cat = newCat();
+  updateCat(0); drawCat(); ctx.drawImage(KITCHENS[0].front, 0, 0);
+  // 飄來飄去的菜
+  ctx.imageSmoothingEnabled = false;
+  const kinds = ['cabbage', 'carrot', 'golden', 'carrot', 'cabbage', 'golden'];
+  kinds.forEach((k, i) => { const x = 90 + i * 124, y = 160 + Math.sin(G.time * 2 + i) * 10; spr(SPR[k], x, y, 1.3, 1.3, Math.sin(G.time + i) * .3); });
+  panel(150, 186, 500, 124, '#fffaf0');
+  txt('雪白兔與貓咪', W / 2, 222, 40, '#ffffff', 'center', INK, 8);
+  txt('接菜大作戰!', W / 2, 270, 46, '#ff9a3c', 'center', INK, 9);
+  // 小兔子和胖胖鼠
+  const hop = Math.abs(Math.sin(G.time * 5)) * 14;
+  shadow(260, 470, 46, 12);
+  spr(SPR.bunnyBig, 260, 470 - SPR.bunnyBig.height / 2 - hop + 4);
+  shadow(560, 470, 34, 10);
+  spr(SPR.bossTitle, 560, 470 - SPR.bossTitle.height / 2 + 6, 1, 1, Math.sin(G.time * 3) * .08);
+  spr(SPR.crown, 560, 470 - SPR.bossTitle.height - 8 + Math.sin(G.time * 6) * 2, .6);
+  txt('vs', 410, 420, 30, '#ffe14d', 'center', INK, 6);
+  if (Math.floor(G.time * 2) % 2 === 0) txt('👆 點一下開始!', W / 2, 340, 28, '#ffffff', 'center', INK, 7);
+  txt('🥬1分 🥕2分 ✨5分 · 躲開 🤢爛菜 和 🐭老鼠', W / 2, 376, 17, '#fff', 'center', INK, 5);
+  if (best > 0) txt('🏆 最高分 ' + best, 690, 476, 18, '#ffe14d', 'center', INK, 5);
+  drawFx();
+  ctx.fillStyle = 'rgba(74,52,38,0.88)'; ctx.fillRect(0, 498, W, 22);
+  txt('🖱️ 用滑鼠玩!鍵盤沒反應的話,先點一下畫面', W / 2, 509, 13, '#fff6e6', 'center', INK, 0);
+}
+function drawIntro() {
+  const lv = L(), n = lv.news.length;
+  const h = 150 + n * 30, y = 260 - h / 2;
+  ctx.fillStyle = 'rgba(40,25,15,0.35)'; ctx.fillRect(0, 0, W, H);
+  const pop = Math.min(1, G.stateT * 4); ctx.save(); ctx.translate(W / 2, 260); ctx.scale(.7 + pop * .3, .7 + pop * .3); ctx.translate(-W / 2, -260);
+  panel(130, y, 540, h, lv.boss ? '#fff0e8' : '#fffaf0');
+  txt(lv.boss ? '最後一關!' : '第 ' + G.level + ' 關', W / 2, y + 40, 40, lv.boss ? '#ff6b6b' : '#ff9a3c', 'center', INK, 8);
+  txt(lv.name, W / 2, y + 82, 22, INK, 'center', '#fff', 0);
+  lv.news.forEach((s, i) => txt(s, W / 2, y + 118 + i * 30, 17, '#5a4030', 'center', '#fff', 0));
+  if (!lv.boss) txt('🎯 拿到 ' + lv.target + ' 分過關', W / 2, y + h - 18, 18, '#4f9e45', 'center', '#fff', 0);
+  else txt('👆 點一下開始戰鬥!', W / 2, y + h - 18, 18, '#ff6b6b', 'center', '#fff', 0);
+  ctx.restore();
+  if (!lv.boss && Math.floor(G.time * 2) % 2 === 0) txt('👆 點一下開始!', W / 2, y + h + 34, 24, '#fff', 'center', INK, 6);
+}
+function drawClear() {
+  ctx.fillStyle = 'rgba(40,25,15,0.3)'; ctx.fillRect(0, 0, W, H);
+  const s = Math.min(1, G.stateT * 3);
+  ctx.save(); ctx.translate(W / 2, 250); ctx.scale(s, s); ctx.translate(-W / 2, -250);
+  panel(200, 160, 400, 180);
+  txt('過關啦!🎉', W / 2, 210, 46, '#86d66e', 'center', INK, 8);
+  txt('這關拿了 ' + G.levelScore + ' 分 · 總共 ' + G.score + ' 分', W / 2, 262, 19, INK, 'center', '#fff', 0);
+  txt(G.level === 4 ? '下一關:胖胖鼠大魔王!👑' : '下一關:第 ' + (G.level + 1) + ' 關', W / 2, 298, 18, '#ff6b6b', 'center', '#fff', 0);
+  ctx.restore();
+  if (G.stateT > .8 && Math.floor(G.time * 2) % 2 === 0) txt('👆 點一下繼續', W / 2, 382, 24, '#fff', 'center', INK, 6);
+}
+function drawWin() {
+  ctx.fillStyle = 'rgba(255,240,200,0.45)'; ctx.fillRect(0, 0, W, H);
+  if (Math.random() < .5) G.parts.push({ x: rand(0, W), y: -10, vx: rand(-30, 30), vy: rand(60, 140), life: 4, max: 4, color: pick(['#ff9a3c', '#86d66e', '#ffe14d', '#ff7fa6', '#5aa8ff']), size: rand(5, 9), type: 'confetti', g: 20, rot: 0 });
+  panel(170, 110, 460, 280, '#fffaf0');
+  txt('🏆 勝利!🏆', W / 2, 158, 48, '#ffe14d', 'center', INK, 9);
+  txt('胖胖鼠吃太飽跑掉了,廚房得救啦!', W / 2, 206, 20, INK, 'center', '#fff', 0);
+  const hop = Math.abs(Math.sin(G.time * 6)) * 12;
+  ctx.imageSmoothingEnabled = false;
+  spr(SPR.bunny, 330, 280 - hop); spr(SPR.cat, 470, 278 + hop * .5);
+  txt('總分 ' + G.score + ' 分', W / 2, 336, 26, '#ff9a3c', 'center', INK, 6);
+  txt(G.newBest ? '✨ 新的最高分!✨' : '🏆 最高分 ' + best, W / 2, 368, 18, INK, 'center', '#fff', 0);
+  if (G.stateT > 1.2 && Math.floor(G.time * 2) % 2 === 0) txt('👆 點一下再玩一次', W / 2, 430, 26, '#fff', 'center', INK, 7);
+}
+function drawLose() {
+  ctx.fillStyle = 'rgba(40,25,15,0.45)'; ctx.fillRect(0, 0, W, H);
+  panel(170, 120, 460, 310, '#fffaf0');
+  txt('小兔子累了…💤', W / 2, 168, 38, '#ff9fb2', 'center', INK, 7);
+  txt('沒關係!休息一下再試一次,你一定可以的 💪', W / 2, 214, 18, INK, 'center', '#fff', 0);
+  ctx.imageSmoothingEnabled = false; spr(SPR.bunny, W / 2, 268, 1, 1, Math.sin(G.time * 2) * .1);
+  txt('總分 ' + G.score + ' 分 · 🏆 最高分 ' + best, W / 2, 322, 18, '#ff9a3c', 'center', INK, 4);
+  drawButton(BTN_RETRY.x, BTN_RETRY.y, BTN_RETRY.w, BTN_RETRY.h, '🔁 再挑戰這關', '#ffe14d');
+  drawButton(BTN_RESTART.x, BTN_RESTART.y, BTN_RESTART.w, BTN_RESTART.h, '🏠 從第 1 關', '#c8f0d0');
+}
+function drawPause() {
+  ctx.fillStyle = 'rgba(40,25,15,0.5)'; ctx.fillRect(0, 0, W, H);
+  panel(240, 190, 320, 130);
+  txt('⏸ 暫停中', W / 2, 232, 36, '#fff', 'center', INK, 7);
+  txt('點一下畫面或按 P 繼續', W / 2, 282, 18, INK, 'center', '#fff', 0);
+}
+
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (G.state === 'title') { drawTitle(); return; }
+  ctx.save();
+  if (G.shake > 0 && !G.paused) ctx.translate(rand(-1, 1) * G.shake * 18, rand(-1, 1) * G.shake * 18);
+  drawWorld();
+  ctx.restore();
+  drawFx(); drawHUD(); drawHint();
+  if (G.state === 'intro') drawIntro();
+  if (G.state === 'clear') drawClear();
+  if (G.state === 'win') { drawWin(); drawFx(); }
+  if (G.state === 'lose') drawLose();
+  if (G.paused) drawPause();
+}
+
+// ============================================================
+// 8. 操作(滑鼠 / 觸控 / 鍵盤)
+// ============================================================
+function 取得焦點() { try { window.focus(); cv.focus(); } catch (e) {} }
+function 鍵名(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c === 'Space') return ' ';
+  if (c === 'Enter' || c === 'NumpadEnter') return 'Enter';
+  if (c.indexOf('Arrow') === 0) return c;
+  const k = e.key || '';
+  return k.length === 1 ? k.toLowerCase() : k;
+}
+const 遊戲鍵 = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's', ' ', 'p', 'm', 'Escape', 'Enter'];
+
+function onPress(x, y) {
+  audioInit();
+  switch (G.state) {
+    case 'title': SFX.click(); startGame(); break;
+    case 'intro': if (G.stateT > 0.3) { SFX.click(); beginPlay(); } break;
+    case 'playing': if (G.paused) togglePause(); else action(x, y); break;
+    case 'clear': if (G.stateT > 0.8) { SFX.click(); startLevel(G.level + 1); } break;
+    case 'win': if (G.stateT > 1.2) { SFX.click(); startGame(); } break;
+    case 'lose': if (G.stateT > 0.8) { SFX.click(); if (x !== undefined && inBtn(BTN_RESTART, x, y)) startGame(); else retryLevel(); } break;
+  }
+}
+function togglePause() {
+  if (G.state !== 'playing') return;
+  G.paused = !G.paused; SFX.click();
+  document.getElementById('btnPause').textContent = G.paused ? '▶ 繼續 (P)' : '⏸ 暫停 (P)';
+}
+function toggleMute() {
+  A.muted = !A.muted;
+  try { if (A.master) A.master.gain.value = A.muted ? 0 : 0.9; } catch (e) {}
+  document.getElementById('btnMute').textContent = A.muted ? '🔇 聲音關 (M)' : '🔊 聲音開 (M)';
+}
+function toGame(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e);
+  if (遊戲鍵.indexOf(k) < 0) return;
+  e.preventDefault(); 用過鍵盤 = true; audioInit();
+  if (k === 'p' || k === 'Escape') { if (!e.repeat) togglePause(); return; }
+  if (k === 'm') { if (!e.repeat) toggleMute(); return; }
+  if (k === ' ' || k === 'Enter') { if (!e.repeat) onPress(); return; }
+  keys[k] = true;
+});
+window.addEventListener('keyup', e => { keys[鍵名(e)] = false; });
+cv.addEventListener('pointermove', e => { const p = toGame(e); ptr.x = p.x; ptr.y = p.y; ptr.active = true; });
+cv.addEventListener('pointerdown', e => {
+  取得焦點();
+  const p = toGame(e); ptr.x = p.x; ptr.y = p.y; ptr.active = true;
+  onPress(p.x, p.y);
+});
+window.addEventListener('pointerdown', 取得焦點);
+document.getElementById('btnPause').addEventListener('click', () => { audioInit(); togglePause(); 取得焦點(); });
+document.getElementById('btnMute').addEventListener('click', () => { audioInit(); toggleMute(); 取得焦點(); });
+取得焦點();
+
+// ============================================================
+// 9. 主迴圈
+// ============================================================
+let last = 0;
+function loop(t) {
+  const now = t || 0;
+  const dt = last ? Math.min((now - last) / 1000, 0.05) : 0.016; last = now;
+  update(dt); draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

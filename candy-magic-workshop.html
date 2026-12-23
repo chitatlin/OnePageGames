@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>糖果魔法工坊</title>
+<style>
+/* VOICE 溫暖療癒 / IDEA 森林樹屋糖果店 / PICTURE 第一人稱倉鼠手手做糖 / COLOUR 木頭暖棕+森林綠+糖果色 / LAYOUT 畫布→按鈕→提示 */
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;padding:8px 0;background:#2f4a33;color:#fff6e3;font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;display:flex;flex-direction:column;align-items:center;gap:8px}
+#cv{width:min(100%,800px);height:auto;display:block;border-radius:16px;touch-action:none;cursor:none;box-shadow:0 6px 24px rgba(0,0,0,.35);background:#a96d3e;outline:none}
+.bar{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.bar button{font:inherit;font-size:16px;font-weight:700;min-height:44px;padding:8px 18px;border:0;border-radius:14px;background:#ffd36b;color:#5a3410;box-shadow:0 4px 0 #c9902c;cursor:pointer}
+.bar button:active{transform:translateY(3px);box-shadow:0 1px 0 #c9902c}
+.bar button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.tip{font-size:14px;opacity:.85;text-align:center;padding:0 12px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="cv" width="800" height="520" tabindex="0" aria-label="糖果魔法工坊遊戲畫面"></canvas>
+<div class="bar">
+  <button id="btnPause" type="button">⏸ 暫停</button>
+  <button id="btnSound" type="button">🔊 聲音開</button>
+</div>
+<div class="tip">👆 先點一下畫面開始,按住滑鼠拖拉來做糖果!(P 暫停 · M 聲音 · 空白鍵 = 好了)</div>
+<script>
+{
+'use strict';
+// ======================= 設定 =======================
+const SETTINGS = {
+  金幣: { 完美: 10, 小錯: 6, 錯很多: 3 },
+  愛心: { 完美: 3, 小錯: 2, 錯很多: 1 },
+  葵花子: { 完美: 2, 小錯: 1, 錯很多: 1 },
+  開大店金幣: 100,
+  每幾位吃飯: 3,
+  白天客人: 6, 晚上客人: 6,
+  手乾門檻: 30,          // 水分低於這個,糖就不漂亮
+  拉糖扣水分: 2.5, 捲糖每圈扣水分: 4, 切糖扣水分: 1,
+  拉糖次數: 8,           // 左右拉幾下
+  捲糖圈數: 2.5,         // 畫幾圈
+  吃葵花子口數: 5, 喝奶茶口數: 3,
+  商品金幣: 15, 商品葵花子: 5,
+};
+const 顏色表 = [
+  { id: 'red', 名: '紅', c: '#ff5f6d' },
+  { id: 'orange', 名: '橘', c: '#ff9f43' },
+  { id: 'yellow', 名: '黃', c: '#ffd93d' },
+  { id: 'green', 名: '綠', c: '#6bcb77' },
+  { id: 'blue', 名: '藍', c: '#4d96ff' },
+  { id: 'purple', 名: '紫', c: '#a37cf0' },
+  { id: 'pink', 名: '粉紅', c: '#ff8fc7' },
+  { id: 'white', 名: '白', c: '#fffdf8' },
+];
+const 色 = id => 顏色表.find(c => c.id === id) || 顏色表[7];
+const 形狀表 = { drop: '圓糖', lollipop: '棒棒糖', cane: '拐杖糖', flower: '花朵糖' };
+const 客人表 = {
+  fox: { 名: '小狐狸', 愛: ['red', 'orange', 'yellow', 'white'] },
+  rabbit: { 名: '小兔子', 愛: ['pink', 'white', 'red', 'purple'] },
+  hedgehog: { 名: '小刺蝟', 愛: ['green', 'yellow', 'orange', 'red'], 多色: true },
+  bear: { 名: '大熊', 愛: ['yellow', 'orange', 'white', 'green'], 大份: true },
+  owl: { 名: '貓頭鷹', 愛: ['blue', 'purple', 'white', 'pink'] },
+};
+const 商品表 = [
+  { id: 'lights', 名: '小燈串', 圖: '🏮', 說: '晚上樹屋更亮晶晶' },
+  { id: 'plant', 名: '小花盆', 圖: '🪴', 說: '窗台上開小花' },
+  { id: 'painting', 名: '森林畫', 圖: '🖼️', 說: '牆上掛一幅畫' },
+  { id: 'chime', 名: '風鈴', 圖: '🎐', 說: '客人來會叮叮響' },
+  { id: 'honey', 名: '蜂蜜口味', 圖: '🍯', 說: '每顆糖多 1 金幣' },
+  { id: 'glitter', 名: '魔法亮粉', 圖: '✨', 說: '每顆糖多 1 金幣' },
+];
+// 難度:服務越多位,糖果越難
+function 難度(n) {
+  if (n < 3) return { 色: 1, 塊: [2, 3], 形: ['drop'] };
+  if (n < 6) return { 色: 2, 塊: [2, 4], 形: ['drop'] };
+  if (n < 10) return { 色: 2, 塊: [3, 5], 形: ['drop', 'lollipop', 'cane'] };
+  return { 色: 3, 塊: [3, 6], 形: ['drop', 'lollipop', 'cane', 'flower'] };
+}
+
+// ======================= 基本工具 =======================
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const W = 800, H = 520;
+const FONT = '"PingFang TC","Microsoft JhengHei","Noto Sans TC","Heiti TC",sans-serif';
+const 糰X = 400, 糰Y = 398;            // 糖團中心
+const 繩左 = 230, 繩右 = 570;           // 切糖時糖條範圍
+const 左手 = { x: 174, y: 498 };
+const rnd = (a, b) => a + Math.random() * (b - a);
+const rint = (a, b) => Math.floor(rnd(a, b + 1));
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const 在框內 = (px, py, x, y, w, h) => px >= x && px <= x + w && py >= y && py <= y + h;
+function hex2rgb(h) { h = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)); }
+function mix(a, b, t) { const A = hex2rgb(a), B = hex2rgb(b); return 'rgb(' + A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(',') + ')'; }
+function 圓角(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function 字(t, x, y, size, color, align, stroke) {
+  ctx.font = 'bold ' + size + 'px ' + FONT; ctx.textAlign = align || 'center'; ctx.textBaseline = 'middle';
+  if (stroke) { ctx.lineWidth = Math.max(3, size / 5); ctx.strokeStyle = stroke; ctx.lineJoin = 'round'; ctx.strokeText(t, x, y); }
+  ctx.fillStyle = color; ctx.fillText(t, x, y);
+}
+function 橢圓(x, y, rx, ry, c, rot) { ctx.beginPath(); ctx.ellipse(x, y, Math.max(0.1, rx), Math.max(0.1, ry), rot || 0, 0, Math.PI * 2); if (c) { ctx.fillStyle = c; ctx.fill(); } }
+function 星形(x, y, r, rot) { ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = (rot || 0) + i * Math.PI / 5 - Math.PI / 2, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } ctx.closePath(); }
+function 心形(x, y, s) { ctx.beginPath(); ctx.moveTo(x, y + s * 0.9); ctx.bezierCurveTo(x - s * 1.25, y + s * 0.05, x - s * 0.6, y - s * 0.95, x, y - s * 0.3); ctx.bezierCurveTo(x + s * 0.6, y - s * 0.95, x + s * 1.25, y + s * 0.05, x, y + s * 0.9); ctx.closePath(); }
+
+// ======================= 聲音(Web Audio 程式產生) =======================
+let AC = null, 主音量 = null, 靜音 = false, 下個音符 = 0, 音符序 = 0;
+function 初始化音效() {
+  if (AC) return;
+  try {
+    const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+    AC = new A(); 主音量 = AC.createGain(); 主音量.gain.value = 靜音 ? 0 : 0.6; 主音量.connect(AC.destination);
+  } catch (e) { AC = null; }
+}
+function 音(f, dur, type, vol, when, slide) {
+  if (!AC || 靜音) return;
+  try {
+    const t = AC.currentTime + (when || 0), o = AC.createOscillator(), gn = AC.createGain();
+    o.type = type || 'sine'; o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, f + slide), t + dur);
+    gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(vol || 0.15, t + 0.015);
+    gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(gn); gn.connect(主音量); o.start(t); o.stop(t + dur + 0.05);
+  } catch (e) { }
+}
+function 噪音(dur, vol, freq, when) {
+  if (!AC || 靜音) return;
+  try {
+    const t = AC.currentTime + (when || 0), n = Math.floor(AC.sampleRate * dur), b = AC.createBuffer(1, n, AC.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    const s = AC.createBufferSource(), f = AC.createBiquadFilter(), gn = AC.createGain();
+    s.buffer = b; f.type = 'bandpass'; f.frequency.value = freq || 1500; gn.gain.value = vol || 0.2;
+    s.connect(f); f.connect(gn); gn.connect(主音量); s.start(t);
+  } catch (e) { }
+}
+const 音效 = {
+  點: () => 音(700, 0.08, 'triangle', 0.12),
+  加色: () => 音(480, 0.14, 'sine', 0.25, 0, 380),
+  拉: p => 音(200 + p * 30, 0.18, 'triangle', 0.12, 0, 140),
+  捲: () => 噪音(0.18, 0.12, 900),
+  切: () => { 噪音(0.07, 0.3, 3200); 音(180, 0.06, 'square', 0.05); },
+  完成步驟: () => { 音(660, 0.1, 'triangle', 0.14); 音(990, 0.16, 'triangle', 0.14, 0.09); },
+  金幣: () => { 音(988, 0.1, 'square', 0.06); 音(1319, 0.22, 'square', 0.06, 0.08); },
+  開心: () => [523, 659, 784, 1047].forEach((f, i) => 音(f, 0.22, 'triangle', 0.13, i * 0.09)),
+  普通: () => [523, 659].forEach((f, i) => 音(f, 0.2, 'triangle', 0.12, i * 0.1)),
+  吃: () => { 噪音(0.05, 0.3, 2500); 噪音(0.05, 0.25, 2000, 0.08); },
+  喝: () => 音(280, 0.25, 'sine', 0.14, 0, 260),
+  乳液: () => { 音(160, 0.22, 'sine', 0.22, 0, -60); 噪音(0.15, 0.1, 600); },
+  叮咚: () => { 音(784, 0.3, 'sine', 0.12); 音(659, 0.4, 'sine', 0.12, 0.18); },
+  風鈴: () => [1568, 1976, 2349, 1760].forEach((f, i) => 音(f, 0.5, 'sine', 0.05, i * 0.07)),
+  勝利: () => [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => 音(f, 0.3, 'triangle', 0.14, i * 0.12)),
+  錯: () => 音(300, 0.15, 'sine', 0.1, 0, -100),
+};
+// 溫暖的森林音樂(五聲音階循環)
+const 旋律 = [523, 0, 440, 0, 392, 0, 440, 523, 587, 0, 523, 0, 440, 0, 0, 0, 392, 0, 440, 0, 523, 0, 440, 392, 330, 0, 392, 0, 294, 0, 0, 0];
+const 低音 = [131, 110, 98, 110, 131, 147, 98, 131];
+function 排音樂() {
+  if (!AC || 靜音 || paused) return;
+  try {
+    if (下個音符 < AC.currentTime) 下個音符 = AC.currentTime + 0.05;
+    const 夜 = g && g.夜 > 0.5 ? 0.89 : 1;
+    while (下個音符 < AC.currentTime + 0.25) {
+      const i = 音符序 % 32, w = 下個音符 - AC.currentTime;
+      if (旋律[i]) 音(旋律[i] * 夜, 0.7, 'triangle', 0.045, w);
+      if (i % 4 === 0) 音(低音[(i / 4 | 0) % 8] * 夜, 1.4, 'sine', 0.06, w);
+      if (i === 12 && Math.random() < 0.6) { 音(2100, 0.07, 'sine', 0.03, w, 700); 音(2300, 0.07, 'sine', 0.03, w + 0.1, 600); }
+      下個音符 += 0.36; 音符序++;
+    }
+  } catch (e) { }
+}
+function 切換聲音() {
+  靜音 = !靜音;
+  try { if (主音量) 主音量.gain.value = 靜音 ? 0 : 0.6; } catch (e) { }
+  更新按鈕字();
+}
+
+// ======================= 最高紀錄(存不了就只記在記憶體) =======================
+let 最高紀錄 = 0;
+try { 最高紀錄 = parseInt(localStorage.getItem('candyWorkshopBest') || '0', 10) || 0; } catch (e) { }
+function 存紀錄() { try { localStorage.setItem('candyWorkshopBest', String(最高紀錄)); } catch (e) { } }
+
+// ======================= 遊戲狀態 =======================
+let state = 'title';      // title / playing / lunch / shop / win
+let paused = false;
+let g = null;             // 這一局的資料
+let 做 = null;            // 正在做的糖果
+let 午餐 = null;
+let T = 0;                // 動畫時間
+let 粒子 = [], 飄字 = [], 按鈕們 = [], 震動 = 0;
+let 拖 = null;            // 正在拖的東西
+const ptr = { x: 400, y: 300, down: false, in: false };
+
+function 新遊戲() {
+  g = { 金幣: 0, 愛心: 0, 葵花子: 0, 服務: 0, 今天: 0, 天數: 1, 吃飯計數: 0, 水分: 100, 已開大店: false, 待開大店: false,
+        擁有: {}, 夜: 0, 上一位: null, 客人: null, 跳: { 金幣: 0, 愛心: 0, 葵花子: 0, 水分: 0 } };
+  粒子 = []; 飄字 = []; 拖 = null; 午餐 = null; paused = false;
+  state = 'playing';
+  新客人();
+  更新按鈕字();
+}
+function 新做() { return { step: 0, colors: [], 拉: 0, 方向: 0, 錨: 0, 拉偏移: 0, 捲: 0, 上個角: null, 半圈: 0, cuts: [], 形: 'drop', st: 0, 結算: false, 飛: [], 這刀: false, 結果: null, 搖: 0 }; }
+function 新訂單(type) {
+  const d = 難度(g.服務), info = 客人表[type];
+  const n = Math.min(3, d.色 + (info.多色 ? 1 : 0));
+  const colors = shuffle(info.愛.slice()).slice(0, n);
+  const 塊 = Math.min(8, rint(d.塊[0], d.塊[1]) + (info.大份 ? 2 : 0));
+  return { colors, 塊, 形: pick(d.形) };
+}
+function 新客人() {
+  const 夜 = g.今天 >= SETTINGS.白天客人;
+  const pool = 夜 ? ['owl', 'owl', 'fox', 'rabbit', 'hedgehog', 'bear'] : ['fox', 'rabbit', 'hedgehog', 'bear'];
+  let type = pick(pool); if (type === g.上一位) type = pick(pool);
+  g.上一位 = type;
+  g.客人 = { type, x: 930, phase: 'enter', t: 0, bubble: 0, mood: 'wait', order: 新訂單(type), 說: null, 禮盒: false };
+  做 = 新做();
+}
+function 可用形狀() {
+  const s = 難度(g.服務).形.slice();
+  if (g.客人 && s.indexOf(g.客人.order.形) < 0) s.push(g.客人.order.形);
+  return s;
+}
+
+// ======================= 做糖果的步驟 =======================
+function 加顏色(id) {
+  if (做.colors.indexOf(id) >= 0) { 飄(糰X, 糰Y - 70, '已經加過囉', '#fff'); return; }
+  if (做.colors.length >= 3) { 飄(糰X, 糰Y - 70, '最多 3 種顏色', '#fff'); 音效.錯(); return; }
+  做.colors.push(id); 做.搖 = 1; 音效.加色();
+  for (let i = 0; i < 12; i++) 噴(糰X, 糰Y, 色(id).c, 'dot');
+}
+function 下一步() {
+  做.step++; 音效.完成步驟();
+  const 話 = ['', '顏色加好了!', '拉得亮晶晶!', '捲得圓滾滾!'][做.step] || '';
+  if (話) 飄(糰X, 糰Y - 60, 話, '#fff6a8');
+  for (let i = 0; i < 16; i++) 噴(糰X + rnd(-60, 60), 糰Y + rnd(-30, 30), '#fff6a8', 'star');
+  if (做.step === 1) { 做.拉 = 0; 做.方向 = 0; }
+  if (做.step === 2) { 做.捲 = 0; 做.上個角 = null; }
+  if (做.step === 3) { 做.cuts = []; 做.形 = 'drop'; }
+}
+function 扣水分(v) { g.水分 = Math.max(0, g.水分 - v); }
+function 擦乳液() {
+  g.水分 = 100; g.跳.水分 = 1; 音效.乳液();
+  飄(左手.x, 左手.y - 70, '滑嫩嫩~', '#bff3ff');
+  for (let i = 0; i < 18; i++) 噴(左手.x + rnd(-40, 40), 左手.y - rnd(0, 50), '#ffffff', 'star');
+}
+function 交給客人() {
+  if (!做 || 做.step !== 3 || g.客人.phase !== 'order') return;
+  const xs = [繩左].concat(做.cuts.slice().sort((a, b) => a - b), [繩右]);
+  做.飛 = [];
+  for (let i = 0; i < xs.length - 1; i++) 做.飛.push({ sx: (xs[i] + xs[i + 1]) / 2, sy: 糰Y, d: i * 0.06 });
+  做.step = 4; 做.st = 0; 音效.點();
+}
+function 結算() {
+  const c = g.客人, o = c.order, m = 做;
+  const 排 = a => a.slice().sort().join(',');
+  const 色對 = 排(m.colors) === 排(o.colors), 塊對 = m.cuts.length + 1 === o.塊, 形對 = m.形 === o.形, 手對 = g.水分 >= SETTINGS.手乾門檻;
+  const 錯 = [色對, 塊對, 形對, 手對].filter(v => !v).length;
+  const lv = 錯 === 0 ? '完美' : 錯 === 1 ? '小錯' : '錯很多';
+  const coin = SETTINGS.金幣[lv] + (g.擁有.honey ? 1 : 0) + (g.擁有.glitter ? 1 : 0);
+  g.金幣 += coin; g.愛心 += SETTINGS.愛心[lv]; g.葵花子 += SETTINGS.葵花子[lv];
+  g.跳.金幣 = g.跳.愛心 = g.跳.葵花子 = 1;
+  m.結果 = { lv, 色對, 塊對, 形對, 手對, coin };
+  c.mood = lv === '完美' ? 'happy' : lv === '小錯' ? 'ok' : 'meh';
+  c.說 = lv === '完美' ? '哇!太完美了!' : lv === '小錯' ? '謝謝師傅,好好吃!' : '有點不一樣,還是謝謝你!';
+  c.禮盒 = true;
+  if (lv === '完美') { 音效.開心(); for (let i = 0; i < 30; i++) 噴(c.x + rnd(-80, 80), 200 + rnd(-60, 40), pick(['#ff8fc7', '#ffd93d', '#fff']), pick(['heart', 'star'])); }
+  else 音效.普通();
+  setTimeout(音效.金幣, 250);
+  for (let i = 0; i < Math.min(12, coin); i++) 噴(c.x, 240, '#ffcc33', 'coin');
+  飄(c.x, 140, '+' + coin + ' 金幣', '#ffe066');
+  g.服務++; g.今天++; g.吃飯計數++;
+  if (g.服務 > 最高紀錄) { 最高紀錄 = g.服務; 存紀錄(); }
+  if (g.今天 === SETTINGS.白天客人) 飄(400, 120, '天黑了,點小燈囉 🌙', '#ffe9a8');
+  if (g.今天 >= SETTINGS.白天客人 + SETTINGS.晚上客人) { g.今天 = 0; g.天數++; 飄(400, 120, '第 ' + g.天數 + ' 天,早安!☀️', '#fff6a8'); }
+  if (g.金幣 >= SETTINGS.開大店金幣 && !g.已開大店) { g.已開大店 = true; g.待開大店 = true; }
+}
+function 下一位() {
+  if (g.待開大店) { g.待開大店 = false; state = 'win'; 音效.勝利(); return; }
+  if (g.吃飯計數 >= SETTINGS.每幾位吃飯) { state = 'lunch'; 午餐 = { 吃: 0, 喝: 0, 鼓: 0 }; 做 = 新做(); g.客人.phase = 'gone'; return; }
+  state = 'playing'; 新客人();
+}
+function 吃完飯() {
+  if (!午餐 || 午餐.吃 < SETTINGS.吃葵花子口數 || 午餐.喝 < SETTINGS.喝奶茶口數) return;
+  g.吃飯計數 = 0; 午餐 = null; state = 'playing'; 音效.完成步驟(); 新客人();
+}
+function 買(item, 用) {
+  if (g.擁有[item.id]) return;
+  if (用 === '金幣' && g.金幣 >= SETTINGS.商品金幣) g.金幣 -= SETTINGS.商品金幣;
+  else if (用 === '葵花子' && g.葵花子 >= SETTINGS.商品葵花子) g.葵花子 -= SETTINGS.商品葵花子;
+  else { 音效.錯(); return; }
+  g.擁有[item.id] = true; 音效.開心();
+  for (let i = 0; i < 20; i++) 噴(400, 260, pick(['#ffd93d', '#ff8fc7', '#fff']), 'star');
+}
+
+// ======================= 特效 =======================
+function 噴(x, y, c, kind) {
+  粒子.push({ x, y, vx: rnd(-160, 160), vy: rnd(-240, -40), life: 0, max: rnd(0.6, 1.2), c, kind, s: rnd(3, 7), r: rnd(0, 6) });
+}
+function 飄(x, y, t, c) { 飄字.push({ x, y, t, c, life: 0 }); }
+
+// ======================= 輸入:鍵盤 =======================
+let 用過鍵盤 = false;
+function 取得焦點() { try { window.focus(); cv.focus({ preventScroll: true }); } catch (e) { } }
+function 鍵名(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c === 'Space') return ' ';
+  if (c === 'Enter' || c === 'NumpadEnter') return 'Enter';
+  if (c === 'Escape') return 'Escape';
+  if (c.indexOf('Arrow') === 0) return c;
+  const k = e.key || '';
+  return k.length === 1 ? k.toLowerCase() : k;
+}
+const 遊戲鍵 = [' ', 'Enter', 'p', 'm', 'Escape'];
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e);
+  if (遊戲鍵.indexOf(k) < 0) return;
+  e.preventDefault(); 用過鍵盤 = true; 初始化音效();
+  if (e.repeat) return;
+  if (k === 'm') 切換聲音();
+  else if (k === 'p' || k === 'Escape') 切換暫停();
+  else 主要動作();
+});
+function 主要動作() {
+  if (state === 'title') { 新遊戲(); return; }
+  const b = 按鈕們.find(b => b.primary && b.enabled);
+  if (b) { 音效.點(); b.action(); }
+}
+function 切換暫停() {
+  if (state === 'title') return;
+  paused = !paused; 更新按鈕字();
+}
+
+// ======================= 輸入:滑鼠/觸控 =======================
+function 轉座標(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * W / (r.width || W), y: (e.clientY - r.top) * H / (r.height || H) };
+}
+cv.addEventListener('pointerdown', e => {
+  取得焦點(); 初始化音效();
+  const p = 轉座標(e); ptr.x = p.x; ptr.y = p.y; ptr.in = true; ptr.down = true;
+  try { cv.setPointerCapture(e.pointerId); } catch (_) { }
+  e.preventDefault && e.preventDefault();
+  按下(p.x, p.y);
+});
+cv.addEventListener('pointermove', e => {
+  const p = 轉座標(e), px = ptr.x, py = ptr.y;
+  ptr.x = p.x; ptr.y = p.y; ptr.in = true;
+  if (ptr.down) 拖曳(px, py, p.x, p.y);
+});
+window.addEventListener('pointerup', () => { if (!ptr.down) return; ptr.down = false; 放開(ptr.x, ptr.y); });
+window.addEventListener('pointercancel', () => { ptr.down = false; 拖 = null; });
+cv.addEventListener('pointerleave', () => { if (!ptr.down) ptr.in = false; });
+window.addEventListener('pointerdown', 取得焦點);
+
+function 色條位置(i) { const col = i % 4, row = i / 4 | 0; return { x: 28 + col * 32, y: 354 + row * 80, w: 24, h: 56 }; }
+function 形狀鈕位置(i) { const col = i % 2, row = i / 2 | 0; return { x: 22 + col * 68, y: 352 + row * 76, w: 62, h: 70 }; }
+const 乳液框 = { x: 672, y: 380, w: 56, h: 80 };
+
+function 按下(x, y) {
+  // 先看有沒有按到按鈕(上一格畫出來的)
+  for (let i = 按鈕們.length - 1; i >= 0; i--) {
+    const b = 按鈕們[i];
+    if (在框內(x, y, b.x, b.y, b.w, b.h)) { if (b.enabled) { 音效.點(); b.action(); } return; }
+  }
+  if (paused) return;
+  if (state === 'title') { 新遊戲(); return; }
+  if (state !== 'playing' || !做 || 做.step > 3) return;
+  if (在框內(x, y, 乳液框.x - 8, 乳液框.y - 8, 乳液框.w + 16, 乳液框.h + 16)) { 拖 = { kind: 'lotion', sx: x, sy: y, moved: false }; return; }
+  if (做.step === 0) {
+    for (let i = 0; i < 顏色表.length; i++) { const r = 色條位置(i); if (在框內(x, y, r.x - 4, r.y - 4, r.w + 8, r.h + 8)) { 拖 = { kind: 'color', id: 顏色表[i].id }; 音效.點(); return; } }
+  } else if (做.step === 1) { 做.錨 = x; }
+  else if (做.step === 2) { 做.上個角 = null; }
+  else if (做.step === 3) { 做.這刀 = false; }
+}
+function 拖曳(px, py, x, y) {
+  if (paused || state !== 'playing' || !做) return;
+  if (拖) { if (拖.kind === 'lotion' && Math.hypot(x - 拖.sx, y - 拖.sy) > 10) 拖.moved = true; return; }
+  if (做.step === 1) {          // 拉糖:左右來回拉
+    const d = x - 做.錨;
+    if (做.方向 !== 1 && d > 60) { 做.方向 = 1; 做.錨 = x; 拉一下(); }
+    else if (做.方向 !== -1 && d < -60) { 做.方向 = -1; 做.錨 = x; 拉一下(); }
+    else if ((做.方向 === 1 && x > 做.錨) || (做.方向 === -1 && x < 做.錨)) 做.錨 = x;
+  } else if (做.step === 2) {   // 捲糖:繞著糖團畫圈
+    const dist = Math.hypot(x - 糰X, y - 糰Y);
+    if (dist < 12 || dist > 230) { 做.上個角 = null; return; }
+    const a = Math.atan2(y - 糰Y, x - 糰X);
+    if (做.上個角 !== null) {
+      let da = a - 做.上個角; while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
+      da = Math.abs(da); 做.捲 += da; 扣水分(da / (Math.PI * 2) * SETTINGS.捲糖每圈扣水分);
+      const 半 = Math.floor(做.捲 / Math.PI); if (半 > 做.半圈) { 做.半圈 = 半; 音效.捲(); 噴(x, y, '#fff6a8', 'dot'); }
+      if (做.捲 >= SETTINGS.捲糖圈數 * Math.PI * 2) 下一步();
+    }
+    做.上個角 = a;
+  } else if (做.step === 3) {   // 切糖:上下劃過糖條
+    if (做.這刀) return;
+    if ((py - 糰Y) * (y - 糰Y) <= 0 && py !== y) {
+      const t = (糰Y - py) / (y - py), cx = px + (x - px) * t;
+      if (cx > 繩左 + 14 && cx < 繩右 - 14 && 做.cuts.every(c => Math.abs(c - cx) > 18) && 做.cuts.length < 9) {
+        做.cuts.push(cx); 做.這刀 = true; 扣水分(SETTINGS.切糖扣水分); 音效.切(); 震動 = 3;
+        for (let i = 0; i < 6; i++) 噴(cx, 糰Y, '#fff', 'dot');
+      }
+    }
+  }
+}
+function 拉一下() {
+  做.拉++; 扣水分(SETTINGS.拉糖扣水分); 音效.拉(做.拉); 做.搖 = 1;
+  for (let i = 0; i < 5; i++) 噴(ptr.x, 糰Y + rnd(-20, 20), '#fffbe8', 'star');
+  if (做.拉 >= SETTINGS.拉糖次數) 下一步();
+}
+function 放開(x, y) {
+  if (拖) {
+    const d = 拖; 拖 = null;
+    if (paused || state !== 'playing') return;
+    if (d.kind === 'color' && Math.hypot(x - 糰X, y - 糰Y) < 95 && 做.step === 0) 加顏色(d.id);
+    if (d.kind === 'lotion') {
+      if (!d.moved || Math.hypot(x - 左手.x, y - 左手.y) < 130) 擦乳液();
+      else 飄(x, y - 30, '拖到左手手喔', '#fff');
+    }
+  }
+  if (做) 做.上個角 = null;
+}
+
+// ======================= 更新 =======================
+function update(dt) {
+  T += dt;
+  for (let i = 粒子.length - 1; i >= 0; i--) {
+    const p = 粒子[i]; p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 420 * dt; p.r += dt * 4;
+    if (p.life > p.max || p.y > H + 20) 粒子.splice(i, 1);
+  }
+  for (let i = 飄字.length - 1; i >= 0; i--) { const f = 飄字[i]; f.life += dt; f.y -= 34 * dt; if (f.life > 1.6) 飄字.splice(i, 1); }
+  震動 = Math.max(0, 震動 - dt * 20);
+  if (!g) return;
+  for (const k in g.跳) g.跳[k] = Math.max(0, g.跳[k] - dt * 3);
+  const 目標夜 = g.今天 >= SETTINGS.白天客人 ? 1 : 0;
+  g.夜 += (目標夜 - g.夜) * Math.min(1, dt * 1.2);
+  if (state === 'win' && Math.random() < 0.6) 粒子.push({ x: rnd(0, W), y: -10, vx: rnd(-30, 30), vy: rnd(40, 120), life: 0, max: 4, c: pick(['#ff5f6d', '#ffd93d', '#6bcb77', '#4d96ff', '#ff8fc7']), kind: 'confetti', s: rnd(4, 8), r: rnd(0, 6) });
+  if (state === 'lunch' && 午餐) 午餐.鼓 = Math.max(0, 午餐.鼓 - dt * 1.5);
+  if (state !== 'playing') return;
+  const c = g.客人;
+  if (!c) return;
+  c.t += dt;
+  if (c.phase === 'enter') {
+    c.x += (400 - c.x) * Math.min(1, dt * 5);
+    if (Math.abs(c.x - 400) < 2) { c.x = 400; c.phase = 'order'; c.bubble = 0; if (g.擁有.chime) 音效.風鈴(); else 音效.叮咚(); }
+  } else if (c.phase === 'order') c.bubble = Math.min(1, c.bubble + dt * 4);
+  else if (c.phase === 'leave') { c.x -= 520 * dt; c.bubble = Math.max(0, c.bubble - dt * 4); if (c.x < -160) { c.phase = 'gone'; 下一位(); return; } }
+  if (做) {
+    做.搖 = Math.max(0, 做.搖 - dt * 3);
+    if (做.step === 1) { const 目標 = ptr.down && !拖 ? clamp(ptr.x - 糰X, -170, 170) : 0; 做.拉偏移 += (目標 - 做.拉偏移) * Math.min(1, dt * 12); }
+    if (做.step === 4) {
+      做.st += dt;
+      if (做.st >= 0.85 && !做.結算) { 做.結算 = true; 結算(); }
+      if (做.st >= 2.7 && c.phase === 'order') c.phase = 'leave';
+    }
+  }
+}
+
+// ======================= 美術:糖果 =======================
+function 條紋(colors, x, y, s) {
+  const n = colors.length;
+  ctx.fillStyle = 色(colors[0]).c; ctx.fillRect(x - s * 3, y - s * 3, s * 6, s * 6);
+  ctx.save(); ctx.translate(x, y); ctx.rotate(-0.7);
+  const w = s * 0.42;
+  for (let k = -10; k <= 10; k++) {
+    if (n === 1) { if (k % 2) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillRect(k * w, -s * 4, w * 0.45, s * 8); } }
+    else { ctx.fillStyle = 色(colors[((k % n) + n) % n]).c; ctx.fillRect(k * w, -s * 4, w + 0.5, s * 8); }
+  }
+  ctx.restore();
+}
+function 畫螺旋(cx, cy, R, colors, rot, lw) {
+  const n = colors.length, turns = 3, segs = turns * 4;
+  ctx.lineCap = 'round'; ctx.lineWidth = lw;
+  for (let s = 0; s < segs; s++) {
+    ctx.strokeStyle = n === 1 ? (s % 2 ? '#ffffff' : 色(colors[0]).c) : 色(colors[s % n]).c;
+    ctx.beginPath();
+    for (let i = 0; i <= 8; i++) { const a = (s + i / 8) * Math.PI / 2, r = R * 0.06 + R * 0.88 * (a / (turns * Math.PI * 2)); ctx.lineTo(cx + Math.cos(a + rot) * r, cy + Math.sin(a + rot) * r); }
+    ctx.stroke();
+  }
+}
+function 畫糖(形, x, y, s, colors, rot) {
+  if (!colors || !colors.length) colors = ['white'];
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot || 0);
+  if (形 === 'lollipop') {
+    圓角(-s * 0.1, s * 0.4, s * 0.2, s * 1.3, s * 0.1); ctx.fillStyle = '#fff8ee'; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.15)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -s * 0.25, s * 0.85, 0, Math.PI * 2); ctx.fillStyle = colors.length === 1 ? '#fff' : 色(colors[0]).c; ctx.fill();
+    ctx.save(); ctx.clip(); 畫螺旋(0, -s * 0.25, s * 0.95, colors, T * 0.3, s * 0.26); ctx.restore();
+    ctx.beginPath(); ctx.arc(0, -s * 0.25, s * 0.85, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(0,0,0,.15)'; ctx.lineWidth = 1.5; ctx.stroke();
+    橢圓(-s * 0.3, -s * 0.55, s * 0.18, s * 0.1, 'rgba(255,255,255,.7)', -0.6);
+  } else if (形 === 'cane') {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const path = () => { ctx.beginPath(); ctx.moveTo(-s * 0.3, s * 1.1); ctx.lineTo(-s * 0.3, -s * 0.3); ctx.arc(s * 0.15, -s * 0.3, s * 0.45, Math.PI, 0); ctx.lineTo(s * 0.6, s * 0.05); };
+    path(); ctx.lineWidth = s * 0.48; ctx.strokeStyle = 'rgba(0,0,0,.15)'; ctx.stroke();
+    path(); ctx.lineWidth = s * 0.4; ctx.strokeStyle = 色(colors[0]).c; ctx.stroke();
+    const 其他 = colors.length === 1 ? ['#ffffff'] : colors.slice(1).map(id => 色(id).c);
+    ctx.lineCap = 'butt';
+    其他.forEach((c, i) => { ctx.setLineDash([s * 0.22, s * 0.22 * (其他.length * 2 - 1)]); ctx.lineDashOffset = -i * s * 0.44; path(); ctx.strokeStyle = c; ctx.stroke(); });
+    ctx.setLineDash([]);
+  } else if (形 === 'flower') {
+    for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5 - Math.PI / 2; ctx.beginPath(); ctx.arc(Math.cos(a) * s * 0.55, Math.sin(a) * s * 0.55, s * 0.45, 0, Math.PI * 2); ctx.fillStyle = 色(colors[i % colors.length]).c; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.12)'; ctx.lineWidth = 1; ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(0, 0, s * 0.33, 0, Math.PI * 2); ctx.fillStyle = colors.indexOf('yellow') >= 0 ? '#fff' : '#ffe066'; ctx.fill();
+  } else {
+    ctx.beginPath(); ctx.arc(0, 0, s, 0, Math.PI * 2); ctx.save(); ctx.clip(); 條紋(colors, 0, 0, s); ctx.restore();
+    ctx.beginPath(); ctx.arc(0, 0, s, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(0,0,0,.15)'; ctx.lineWidth = 1.5; ctx.stroke();
+    橢圓(-s * 0.35, -s * 0.4, s * 0.25, s * 0.13, 'rgba(255,255,255,.75)', -0.6);
+  }
+  ctx.restore();
+}
+function 畫金幣(x, y, r) {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = '#ffcc33'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#d18f00'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, r * 0.6, 0, Math.PI * 2); ctx.strokeStyle = '#e9a800'; ctx.lineWidth = 1.5; ctx.stroke();
+  橢圓(x - r * 0.35, y - r * 0.35, r * 0.25, r * 0.15, 'rgba(255,255,255,.7)', -0.7);
+}
+function 畫葵花子(x, y, s, rot) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot || 0);
+  ctx.beginPath(); ctx.moveTo(0, -s); ctx.quadraticCurveTo(s * 0.7, 0, 0, s); ctx.quadraticCurveTo(-s * 0.7, 0, 0, -s); ctx.fillStyle = '#3a3633'; ctx.fill();
+  ctx.strokeStyle = '#f2efe6'; ctx.lineWidth = Math.max(1, s * 0.12);
+  ctx.beginPath(); ctx.moveTo(-s * 0.18, -s * 0.6); ctx.lineTo(-s * 0.18, s * 0.6); ctx.moveTo(s * 0.18, -s * 0.6); ctx.lineTo(s * 0.18, s * 0.6); ctx.stroke();
+  ctx.restore();
+}
+
+// ======================= 美術:角色 =======================
+function 眼睛(x, y, r, mood, blink, 色彩) {
+  if (mood === 'happy') { ctx.beginPath(); ctx.arc(x, y + r * 0.3, r, Math.PI * 1.1, Math.PI * 1.9); ctx.lineWidth = 3; ctx.strokeStyle = '#2b1d14'; ctx.lineCap = 'round'; ctx.stroke(); return; }
+  if (blink) { ctx.beginPath(); ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); ctx.lineWidth = 3; ctx.strokeStyle = '#2b1d14'; ctx.lineCap = 'round'; ctx.stroke(); return; }
+  if (色彩) { ctx.beginPath(); ctx.arc(x, y, r * 1.6, 0, Math.PI * 2); ctx.fillStyle = 色彩; ctx.fill(); }
+  橢圓(x, y, r, r * 1.1, '#2b1d14');
+  ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.4, r * 0.38, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
+}
+function 嘴巴(x, y, mood, s) {
+  s = s || 1; ctx.lineCap = 'round'; ctx.strokeStyle = '#2b1d14'; ctx.lineWidth = 2.5;
+  if (mood === 'happy') { ctx.beginPath(); ctx.arc(x, y - 2 * s, 9 * s, 0.1, Math.PI - 0.1); ctx.closePath(); ctx.fillStyle = '#8b2c3a'; ctx.fill(); 橢圓(x, y + 4 * s, 5 * s, 3 * s, '#ff8fa3'); }
+  else if (mood === 'meh') { ctx.beginPath(); ctx.moveTo(x - 6 * s, y + 2); ctx.quadraticCurveTo(x, y - 1, x + 6 * s, y + 2); ctx.stroke(); }
+  else { ctx.beginPath(); ctx.arc(x - 4 * s, y, 4 * s, 0.2, Math.PI - 0.2); ctx.stroke(); ctx.beginPath(); ctx.arc(x + 4 * s, y, 4 * s, 0.2, Math.PI - 0.2); ctx.stroke(); }
+}
+function 腮紅(x, y, r) { ctx.globalAlpha = 0.45; 橢圓(x, y, r, r * 0.65, '#ff7f9a'); ctx.globalAlpha = 1; }
+function 畫客人(c) {
+  const mood = c.mood, t = c.t, blink = (t % 3.3) > 3.15;
+  let x = c.x, y = 200 + Math.sin(t * 2) * 3;
+  let rot = 0;
+  if (c.phase === 'enter' || c.phase === 'leave') y -= Math.abs(Math.sin(t * 12)) * 8;
+  if (mood === 'happy') { y -= Math.abs(Math.sin(t * 9)) * 12; rot = Math.sin(t * 9) * 0.08; }
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  const tp = c.type;
+  if (tp === 'fox') {
+    橢圓(0, 95, 62, 55, '#ee8636'); 橢圓(0, 105, 30, 40, '#fff8ef');
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * 44, -18); ctx.lineTo(s * 34, -76); ctx.lineTo(s * 8, -38); ctx.closePath(); ctx.fillStyle = '#ee8636'; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(s * 36, -26); ctx.lineTo(s * 32, -62); ctx.lineTo(s * 16, -38); ctx.closePath(); ctx.fillStyle = '#5a3020'; ctx.fill(); }
+    橢圓(0, 0, 52, 44, '#f29340'); 橢圓(-22, 18, 26, 20, '#fff8ef'); 橢圓(22, 18, 26, 20, '#fff8ef');
+    眼睛(-18, -6, 6, mood, blink); 眼睛(18, -6, 6, mood, blink); 橢圓(0, 9, 7, 5, '#2b1d14'); 嘴巴(0, 21, mood); 腮紅(-34, 12, 8); 腮紅(34, 12, 8);
+  } else if (tp === 'rabbit') {
+    橢圓(0, 95, 60, 55, '#fffaf5');
+    for (const s of [-1, 1]) { 橢圓(s * 18, -66, 13, 46, '#fffaf5', s * 0.15); 橢圓(s * 18, -62, 6, 32, '#ffc2d1', s * 0.15); }
+    ctx.beginPath(); ctx.arc(0, 0, 46, 0, Math.PI * 2); ctx.fillStyle = '#fffaf5'; ctx.fill(); ctx.strokeStyle = '#eadcd2'; ctx.lineWidth = 2; ctx.stroke();
+    眼睛(-17, -4, 6, mood, blink); 眼睛(17, -4, 6, mood, blink);
+    ctx.beginPath(); ctx.moveTo(-5, 8); ctx.lineTo(5, 8); ctx.lineTo(0, 13); ctx.closePath(); ctx.fillStyle = '#ff8fa3'; ctx.fill();
+    嘴巴(0, 20, mood); if (mood !== 'happy') { ctx.fillStyle = '#fff'; ctx.fillRect(-4, 22, 8, 6); ctx.strokeStyle = '#d8c8c0'; ctx.lineWidth = 1; ctx.strokeRect(-4, 22, 8, 6); }
+    腮紅(-30, 12, 8); 腮紅(30, 12, 8);
+  } else if (tp === 'hedgehog') {
+    ctx.fillStyle = '#7a5236';
+    ctx.beginPath(); for (let i = 0; i <= 16; i++) { const a = Math.PI + i * Math.PI / 16 - 0.25 * Math.sin(i), r = i % 2 ? 56 : 76; ctx.lineTo(Math.cos(a) * r * 1.05, Math.sin(a) * r * 0.95 + 4); } ctx.closePath(); ctx.fill();
+    橢圓(0, 95, 62, 55, '#7a5236'); 橢圓(0, 105, 34, 42, '#f5dcb4');
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * 32, -30, 11, 0, Math.PI * 2); ctx.fillStyle = '#f5dcb4'; ctx.fill(); }
+    橢圓(0, 6, 46, 40, '#f5dcb4');
+    眼睛(-16, -2, 6, mood, blink); 眼睛(16, -2, 6, mood, blink); ctx.beginPath(); ctx.arc(0, 12, 6, 0, Math.PI * 2); ctx.fillStyle = '#2b1d14'; ctx.fill(); 嘴巴(0, 24, mood); 腮紅(-30, 16, 8); 腮紅(30, 16, 8);
+  } else if (tp === 'bear') {
+    橢圓(0, 105, 80, 62, '#9c6b3e'); 橢圓(0, 115, 40, 44, '#c99868');
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * 42, -40, 19, 0, Math.PI * 2); ctx.fillStyle = '#9c6b3e'; ctx.fill(); ctx.beginPath(); ctx.arc(s * 42, -40, 10, 0, Math.PI * 2); ctx.fillStyle = '#d9a679'; ctx.fill(); }
+    橢圓(0, 0, 58, 50, '#a3723f'); 橢圓(0, 18, 26, 20, '#e3bf8d');
+    眼睛(-21, -8, 6, mood, blink); 眼睛(21, -8, 6, mood, blink); 橢圓(0, 9, 9, 6, '#2b1d14'); 嘴巴(0, 24, mood); 腮紅(-38, 10, 9); 腮紅(38, 10, 9);
+  } else if (tp === 'owl') {
+    橢圓(0, 85, 64, 66, '#8a6a50'); 橢圓(0, 100, 38, 46, '#e9d6b6');
+    ctx.strokeStyle = '#b89a76'; ctx.lineWidth = 2; for (let i = 0; i < 6; i++) { const vx = (i % 3 - 1) * 16, vy = 80 + (i / 3 | 0) * 18; ctx.beginPath(); ctx.moveTo(vx - 5, vy); ctx.lineTo(vx, vy + 5); ctx.lineTo(vx + 5, vy); ctx.stroke(); }
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * 30, -36); ctx.lineTo(s * 52, -72); ctx.lineTo(s * 48, -26); ctx.closePath(); ctx.fillStyle = '#7a5a42'; ctx.fill(); }
+    橢圓(0, 0, 56, 48, '#8a6a50');
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * 21, -2, 22, 0, Math.PI * 2); ctx.fillStyle = '#f1e2c8'; ctx.fill(); }
+    眼睛(-21, -2, 8, mood, blink, '#ffcf3a'); 眼睛(21, -2, 8, mood, blink, '#ffcf3a');
+    ctx.beginPath(); ctx.moveTo(-6, 12); ctx.lineTo(6, 12); ctx.lineTo(0, 24); ctx.closePath(); ctx.fillStyle = '#ff9f43'; ctx.fill();
+    腮紅(-36, 18, 7); 腮紅(36, 18, 7);
+  }
+  // 拿到的禮物盒
+  if (c.禮盒) {
+    const by = 70;
+    圓角(-26, by, 52, 34, 6); ctx.fillStyle = '#ff8fc7'; ctx.fill(); ctx.fillStyle = '#fff6a8'; ctx.fillRect(-4, by, 8, 34);
+    橢圓(-9, by - 4, 10, 6, '#fff6a8', -0.4); 橢圓(9, by - 4, 10, 6, '#fff6a8', 0.4);
+  }
+  ctx.restore();
+}
+// 倉鼠師傅的臉(HUD、標題、吃飯時用)
+function 畫倉鼠臉(x, y, r, 表情, 鼓) {
+  鼓 = 鼓 || 0;
+  ctx.save(); ctx.translate(x, y); const s = r / 50; ctx.scale(s, s);
+  for (const k of [-1, 1]) { ctx.beginPath(); ctx.arc(k * 32, -36, 15, 0, Math.PI * 2); ctx.fillStyle = '#f2b544'; ctx.fill(); ctx.beginPath(); ctx.arc(k * 32, -36, 8, 0, Math.PI * 2); ctx.fillStyle = '#ffb3b8'; ctx.fill(); }
+  橢圓(0, 0, 52, 45, '#f2b544');
+  橢圓(0, -24, 7, 15, '#fffaf0');
+  for (const k of [-1, 1]) 橢圓(k * (30 + 鼓 * 4), 14, 16 + 鼓 * 12, 15 + 鼓 * 9, '#fffaf0');
+  橢圓(0, 18, 26, 22, '#fffaf0');
+  const blink = (T % 3.7) > 3.55;
+  if (表情 === 'eat') { 眼睛(-17, -6, 6, 'happy'); 眼睛(17, -6, 6, 'happy'); }
+  else 眼睛(-17, -6, 6, 表情 === 'happy' ? 'happy' : 'x', blink);
+  橢圓(0, 7, 5, 3.5, '#ff8fa3');
+  ctx.strokeStyle = '#2b1d14'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  if (表情 === 'dry') { ctx.beginPath(); ctx.moveTo(-6, 18); ctx.quadraticCurveTo(0, 14, 6, 18); ctx.stroke(); }
+  else { ctx.beginPath(); ctx.arc(-4, 12, 4, 0.2, Math.PI - 0.2); ctx.stroke(); ctx.beginPath(); ctx.arc(4, 12, 4, 0.2, Math.PI - 0.2); ctx.stroke(); }
+  腮紅(-30, 12, 8 + 鼓 * 4); 腮紅(30, 12, 8 + 鼓 * 4);
+  ctx.strokeStyle = 'rgba(80,50,30,.5)'; ctx.lineWidth = 1.2;
+  for (const k of [-1, 1]) for (const d of [-4, 2]) { ctx.beginPath(); ctx.moveTo(k * 16, 10 + d); ctx.lineTo(k * 40, 6 + d * 2); ctx.stroke(); }
+  if (表情 === 'dry') { 字('💧', 40, -30, 18, '#fff'); }
+  ctx.restore();
+}
+// 第一人稱的倉鼠手手
+function 畫手手(x, y, side, 乾, 亮, sc) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(sc || 0.75, sc || 0.75);
+  const ax = side * 110, ay = 300;
+  ctx.beginPath(); ctx.moveTo(-24, 8); ctx.quadraticCurveTo(-30 + ax * 0.3, ay * 0.45, -44 + ax, ay); ctx.lineTo(44 + ax, ay); ctx.quadraticCurveTo(30 + ax * 0.3, ay * 0.45, 24, 8); ctx.closePath();
+  ctx.fillStyle = '#f2b544'; ctx.fill(); ctx.strokeStyle = '#c98a2a'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-side * 6, 14); ctx.quadraticCurveTo(-side * 10 + ax * 0.3, ay * 0.45, -side * 4 + ax, ay); ctx.lineTo(-side * 30 + ax, ay); ctx.quadraticCurveTo(-side * 22 + ax * 0.3, ay * 0.45, -side * 20, 12); ctx.closePath(); ctx.fillStyle = '#fffaf0'; ctx.fill();
+  for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.arc(i * 10, 16, 9, 0, Math.PI * 2); ctx.fillStyle = i % 2 ? '#fffaf0' : '#f7c869'; ctx.fill(); }
+  if (亮) { ctx.globalAlpha = 0.35 + 0.25 * Math.sin(T * 8); ctx.beginPath(); ctx.arc(0, 0, 42, 0, Math.PI * 2); ctx.fillStyle = '#bff3ff'; ctx.fill(); ctx.globalAlpha = 1; }
+  const 掌 = 乾 ? '#efd5cc' : '#ffb3b8';
+  橢圓(0, 0, 24, 19, 掌);
+  for (let i = 0; i < 4; i++) 橢圓(-15 + i * 10, -19 + Math.abs(i - 1.5) * 2, 6, 8, 掌);
+  橢圓(0, 3, 9, 7, 乾 ? '#e4c1b6' : '#ff98a3');
+  if (乾) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-14, -4); ctx.lineTo(-8, 2); ctx.lineTo(-11, 8); ctx.moveTo(10, -6); ctx.lineTo(14, 0); ctx.stroke(); }
+  ctx.restore();
+}
+
+// ======================= 美術:場景 =======================
+const 星星 = Array.from({ length: 26 }, () => ({ x: rnd(80, 222), y: rnd(55, 200), s: rnd(1, 2.4), p: rnd(0, 6) }));
+const 螢火蟲 = Array.from({ length: 10 }, () => ({ x: rnd(20, 780), y: rnd(60, 280), p: rnd(0, 6), sp: rnd(0.5, 1.2) }));
+function 窗戶路徑() { ctx.beginPath(); ctx.moveTo(75, 262); ctx.lineTo(75, 125); ctx.arc(150, 125, 75, Math.PI, 0); ctx.lineTo(225, 262); ctx.closePath(); }
+function 畫房間(n) {
+  // 牆:樹洞木頭
+  ctx.fillStyle = mix('#8a5530', '#3a2a35', n * 0.6); ctx.fillRect(0, 0, W, 310);
+  圓角(14, 40, W - 28, 290, 70); ctx.fillStyle = mix('#c98b55', '#5e4552', n * 0.65); ctx.fill();
+  ctx.save(); 圓角(14, 40, W - 28, 290, 70); ctx.clip();
+  ctx.strokeStyle = 'rgba(90,50,20,.18)'; ctx.lineWidth = 2;
+  for (let x = 40; x < W; x += 52) { ctx.beginPath(); ctx.moveTo(x, 40); ctx.bezierCurveTo(x + 6, 120, x - 6, 200, x + 3, 310); ctx.stroke(); }
+  ctx.restore();
+  // 窗戶外的天空
+  ctx.save(); 窗戶路徑(); ctx.clip();
+  const sky = ctx.createLinearGradient(0, 50, 0, 262);
+  sky.addColorStop(0, mix('#7fcaf5', '#141a45', n)); sky.addColorStop(1, mix('#d8f1ff', '#3b3a78', n));
+  ctx.fillStyle = sky; ctx.fillRect(70, 45, 160, 220);
+  if (n < 0.99) { ctx.globalAlpha = 1 - n; for (let i = 0; i < 3; i++) { const cx = 70 + ((T * 8 + i * 70) % 220) - 30, cy = 90 + i * 32; 橢圓(cx, cy, 22, 10, '#fff'); 橢圓(cx + 14, cy - 6, 14, 10, '#fff'); }
+    ctx.beginPath(); ctx.arc(195, 90, 16, 0, Math.PI * 2); ctx.fillStyle = '#ffe680'; ctx.fill(); ctx.globalAlpha = 1; }
+  if (n > 0.01) { ctx.globalAlpha = n; for (const s of 星星) { ctx.fillStyle = '#fff'; ctx.globalAlpha = n * (0.5 + 0.5 * Math.sin(T * 2 + s.p)); ctx.fillRect(s.x, s.y, s.s, s.s); }
+    ctx.globalAlpha = n; ctx.beginPath(); ctx.arc(190, 95, 18, 0, Math.PI * 2); ctx.fillStyle = '#fff4c2'; ctx.fill(); ctx.beginPath(); ctx.arc(198, 89, 16, 0, Math.PI * 2); ctx.fillStyle = mix('#7fcaf5', '#141a45', n); ctx.fill(); ctx.globalAlpha = 1; }
+  for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.arc(70 + i * 27, 250 - (i % 2) * 14, 30, 0, Math.PI * 2); ctx.fillStyle = mix(i % 2 ? '#5fae5a' : '#4b9a4f', '#1f3d33', n); ctx.fill(); }
+  ctx.restore();
+  窗戶路徑(); ctx.lineWidth = 10; ctx.strokeStyle = '#7a4a24'; ctx.stroke();
+  ctx.fillStyle = '#7a4a24'; ctx.fillRect(146, 50, 8, 212); ctx.fillRect(75, 168, 150, 7);
+  圓角(60, 258, 180, 14, 5); ctx.fillStyle = '#8f5a2c'; ctx.fill();
+  if (g && g.擁有.plant) { // 小花盆
+    ctx.beginPath(); ctx.moveTo(96, 236); ctx.lineTo(124, 236); ctx.lineTo(120, 258); ctx.lineTo(100, 258); ctx.closePath(); ctx.fillStyle = '#d9734a'; ctx.fill();
+    ctx.strokeStyle = '#4b9a4f'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(110, 236); ctx.lineTo(110, 214); ctx.moveTo(110, 228); ctx.lineTo(100, 220); ctx.moveTo(110, 226); ctx.lineTo(121, 218); ctx.stroke();
+    for (const [fx, fy, c] of [[110, 210, '#ff8fc7'], [99, 218, '#ffd93d'], [122, 216, '#ff5f6d']]) { for (let i = 0; i < 5; i++) { const a = i * 1.256 + T; ctx.beginPath(); ctx.arc(fx + Math.cos(a) * 4, fy + Math.sin(a) * 4, 3.2, 0, 7); ctx.fillStyle = c; ctx.fill(); } ctx.beginPath(); ctx.arc(fx, fy, 2.4, 0, 7); ctx.fillStyle = '#fff6a8'; ctx.fill(); }
+  }
+  if (g && g.擁有.painting) { // 森林畫
+    圓角(252, 172, 66, 52, 4); ctx.fillStyle = '#7a4a24'; ctx.fill(); ctx.fillStyle = '#bfe8ff'; ctx.fillRect(258, 178, 54, 40);
+    ctx.beginPath(); ctx.arc(272, 222, 22, Math.PI, 0); ctx.fillStyle = '#6bcb77'; ctx.fill(); ctx.beginPath(); ctx.arc(300, 224, 20, Math.PI, 0); ctx.fillStyle = '#4b9a4f'; ctx.fill();
+    ctx.beginPath(); ctx.arc(300, 188, 6, 0, 7); ctx.fillStyle = '#ffd93d'; ctx.fill();
+  }
+  // 架子和糖果罐
+  圓角(588, 268, 196, 10, 4); ctx.fillStyle = '#7a4a24'; ctx.fill();
+  ['#ff5f6d', '#ffd93d', '#4d96ff', '#ff8fc7'].forEach((c, i) => {
+    const jx = 604 + i * 46; 圓角(jx, 228, 34, 40, 8); ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.fill();
+    for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.arc(jx + 8 + (k % 3) * 9, 258 - (k / 3 | 0) * 10, 4.5, 0, 7); ctx.fillStyle = k % 2 ? c : '#fff'; ctx.fill(); }
+    圓角(jx + 4, 222, 26, 8, 3); ctx.fillStyle = '#d9734a'; ctx.fill();
+  });
+  // 晚上變暗
+  if (n > 0.01) { ctx.fillStyle = 'rgba(20,15,60,' + (n * 0.32) + ')'; ctx.fillRect(0, 0, W, 310); }
+  // 燈串(商店買的)
+  if (g && g.擁有.lights) {
+    ctx.strokeStyle = '#3b2a1a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(20, 48); ctx.quadraticCurveTo(400, 100, 780, 48); ctx.stroke();
+    for (let i = 1; i < 20; i++) { const t = i / 20, bx = 20 + 760 * t, by = (1 - t) * (1 - t) * 48 + 2 * (1 - t) * t * 100 + t * t * 48 + 6, c = ['#ff5f6d', '#ffd93d', '#6bcb77', '#4d96ff', '#ff8fc7'][i % 5];
+      if (n > 0.05) { ctx.globalAlpha = n * (0.35 + 0.2 * Math.sin(T * 3 + i)); ctx.beginPath(); ctx.arc(bx, by, 16, 0, 7); ctx.fillStyle = c; ctx.fill(); ctx.globalAlpha = 1; }
+      橢圓(bx, by, 4, 6, n > 0.3 ? c : mix(c, '#ffffff', 0.4)); }
+  }
+  // 吊燈
+  for (const lx of [250, 560]) {
+    ctx.strokeStyle = '#3b2a1a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(lx, 40); ctx.lineTo(lx, 54); ctx.stroke();
+    if (n > 0.02) { const gr = ctx.createRadialGradient(lx, 66, 4, lx, 66, 90); gr.addColorStop(0, 'rgba(255,220,130,' + (0.6 * n) + ')'); gr.addColorStop(1, 'rgba(255,220,130,0)'); ctx.fillStyle = gr; ctx.fillRect(lx - 90, 0, 180, 160); }
+    圓角(lx - 11, 54, 22, 26, 8); ctx.fillStyle = mix('#ffe9b0', '#ffd25a', n); ctx.fill(); ctx.fillStyle = '#7a4a24'; ctx.fillRect(lx - 12, 52, 24, 4); ctx.fillRect(lx - 8, 79, 16, 3);
+  }
+  // 風鈴
+  if (g && g.擁有.chime) {
+    const sw = Math.sin(T * 2) * 0.15; ctx.save(); ctx.translate(492, 40); ctx.rotate(sw);
+    ctx.strokeStyle = '#3b2a1a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 16); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 26, 11, Math.PI, 0); ctx.fillStyle = 'rgba(180,230,255,.85)'; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0, 26); ctx.lineTo(0, 44); ctx.stroke(); 圓角(-5, 44, 10, 16, 2); ctx.fillStyle = '#ff8fc7'; ctx.fill(); ctx.restore();
+  }
+  // 大店招牌
+  if (g && g.已開大店) {
+    圓角(318, 48, 164, 28, 10); ctx.fillStyle = '#ffcc33'; ctx.fill(); ctx.strokeStyle = '#d18f00'; ctx.lineWidth = 2; ctx.stroke();
+    字('✨ 魔法大店 ✨', 400, 62, 15, '#7a4300');
+  }
+  // 螢火蟲(晚上)
+  if (n > 0.2) for (const f of 螢火蟲) { const fx = f.x + Math.sin(T * f.sp + f.p) * 20, fy = f.y + Math.cos(T * f.sp * 1.3 + f.p) * 12; ctx.globalAlpha = n * (0.4 + 0.6 * Math.abs(Math.sin(T * 2 + f.p))); ctx.beginPath(); ctx.arc(fx, fy, 6, 0, 7); ctx.fillStyle = 'rgba(255,240,120,.35)'; ctx.fill(); ctx.beginPath(); ctx.arc(fx, fy, 2, 0, 7); ctx.fillStyle = '#fff6a0'; ctx.fill(); ctx.globalAlpha = 1; }
+}
+function 畫櫃台() {
+  const top = ctx.createLinearGradient(0, 300, 0, H);
+  top.addColorStop(0, '#ebbd80'); top.addColorStop(1, '#cf955a');
+  ctx.fillStyle = top; ctx.fillRect(0, 300, W, H - 300);
+  ctx.strokeStyle = 'rgba(140,85,40,.18)'; ctx.lineWidth = 2;
+  for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.moveTo(0, 340 + i * 32); ctx.bezierCurveTo(250, 330 + i * 32, 550, 350 + i * 32, W, 336 + i * 32); ctx.stroke(); }
+  ctx.fillStyle = '#b77a44'; ctx.fillRect(0, 296, W, 10); ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(0, 297, W, 2);
+}
+
+// ======================= 畫面:工作區 =======================
+function 按鈕(x, y, w, h, label, action, o) {
+  o = o || {};
+  const enabled = o.enabled !== false, hover = ptr.in && enabled && 在框內(ptr.x, ptr.y, x, y, w, h);
+  const c = enabled ? (o.color || '#ffd36b') : '#d8cbb8';
+  const dy = hover ? -2 : 0;
+  圓角(x, y + 4, w, h, 12); ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.fill();
+  圓角(x, y + dy, w, h, 12); ctx.fillStyle = c; ctx.fill();
+  if (o.primary && enabled) { ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,' + (0.5 + 0.4 * Math.sin(T * 5)) + ')'; ctx.stroke(); }
+  字(label, x + w / 2, y + h / 2 + dy + 1, o.size || 17, enabled ? (o.text || '#5a3410') : '#9a8c7a');
+  按鈕們.push({ x, y, w, h, action, enabled, primary: !!o.primary });
+}
+function 畫工作區() {
+  const m = 做; if (!m) return;
+  // 大理石檯面
+  圓角(190, 336, 420, 132, 28); ctx.fillStyle = 'rgba(0,0,0,.15)'; ctx.fill();
+  圓角(190, 330, 420, 132, 28); ctx.fillStyle = '#fdf7f0'; ctx.fill();
+  ctx.save(); 圓角(190, 330, 420, 132, 28); ctx.clip(); ctx.strokeStyle = 'rgba(200,170,170,.35)'; ctx.lineWidth = 1.5;
+  for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(190 + i * 120, 330); ctx.bezierCurveTo(240 + i * 120, 380, 200 + i * 120, 420, 270 + i * 120, 470); ctx.stroke(); }
+  ctx.restore();
+  // 步驟小標籤
+  ['① 加顏色', '② 拉糖', '③ 捲糖', '④ 切糖'].forEach((t, i) => {
+    const x = 226 + i * 88, cur = m.step === i, done = m.step > i;
+    圓角(x, 307, 82, 20, 10); ctx.fillStyle = cur ? '#ffd36b' : done ? '#8fd19e' : 'rgba(255,255,255,.35)'; ctx.fill();
+    字(done ? '✓ ' + t.slice(2) : t, x + 41, 317, 12, cur || done ? '#5a3410' : 'rgba(90,52,16,.7)');
+  });
+  const 提示 = ['把客人要的顏色糖條,拖到糖團上 🎨', '按住滑鼠,左右來回拉糖 ↔️', '按住滑鼠,繞著糖團畫圈圈 🌀', '上下劃過糖條切開 🔪,再交給客人'][m.step] || '';
+  if (提示) 字(提示, 400, 346, 14, '#8a5a30');
+  const 搖 = Math.sin(T * 30) * m.搖 * 4;
+  if (m.step === 0) {
+    const r = 52 + 搖;
+    橢圓(糰X, 糰Y + 30, 58, 10, 'rgba(0,0,0,.12)');
+    ctx.save(); ctx.beginPath(); ctx.arc(糰X, 糰Y, r, 0, 7); ctx.clip();
+    ctx.fillStyle = '#fff1dc'; ctx.fillRect(糰X - 60, 糰Y - 60, 120, 120);
+    m.colors.forEach((id, i) => { const n = m.colors.length; ctx.fillStyle = 色(id).c; ctx.fillRect(糰X - r + (i + 0.5) * (2 * r / n) - 9, 糰Y - r, 18, r * 2); });
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(糰X, 糰Y, r, 0, 7); ctx.strokeStyle = 'rgba(160,110,60,.35)'; ctx.lineWidth = 2; ctx.stroke();
+    橢圓(糰X - 18, 糰Y - 22, 14, 7, 'rgba(255,255,255,.8)', -0.5);
+    if (拖 && 拖.kind === 'color') { ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.arc(糰X, 糰Y, 72 + Math.sin(T * 6) * 4, 0, 7); ctx.strokeStyle = '#ff8fc7'; ctx.lineWidth = 3; ctx.stroke(); ctx.setLineDash([]); }
+    // 顏色糖條區
+    圓角(16, 326, 140, 182, 14); ctx.fillStyle = 'rgba(120,70,30,.25)'; ctx.fill();
+    字('顏色糖條', 86, 340, 13, '#fff8e7');
+    顏色表.forEach((c, i) => { const p = 色條位置(i); if (拖 && 拖.kind === 'color' && 拖.id === c.id) ctx.globalAlpha = 0.35;
+      圓角(p.x, p.y, p.w, p.h, 10); ctx.fillStyle = c.c; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.18)'; ctx.lineWidth = 1.5; ctx.stroke();
+      圓角(p.x + 4, p.y + 5, 5, p.h - 14, 3); ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fill(); ctx.globalAlpha = 1;
+      字(c.名, p.x + p.w / 2, p.y + p.h + 9, 11, '#5a3410'); });
+    if (m.colors.length) 按鈕(200, 466, 110, 36, '↩ 重來', () => { m.colors = []; }, { color: '#fff1dc' });
+    按鈕(330, 466, 140, 36, '好了 ➡', () => { if (m.colors.length) 下一步(); }, { primary: true, enabled: m.colors.length > 0 });
+  } else if (m.step === 1) {
+    const off = m.拉偏移, rx = 52 + Math.abs(off) * 0.55 + 搖, ry = 50 - Math.abs(off) * 0.12, cx = 糰X + off * 0.5;
+    橢圓(cx, 糰Y + 30, rx + 4, 10, 'rgba(0,0,0,.12)');
+    ctx.save(); 橢圓(cx, 糰Y, rx, ry); ctx.clip(); 條紋(m.colors, cx, 糰Y, Math.max(rx, ry) * 0.6); ctx.restore();
+    橢圓(cx, 糰Y, rx, ry); ctx.strokeStyle = 'rgba(0,0,0,.15)'; ctx.lineWidth = 2; ctx.stroke();
+    const p = m.拉 / SETTINGS.拉糖次數; ctx.globalAlpha = 0.25 + p * 0.6; 橢圓(cx - rx * 0.3, 糰Y - ry * 0.45, rx * 0.45, ry * 0.15, '#ffffff', -0.15); ctx.globalAlpha = 1;
+    進度條(p, '拉糖 ' + m.拉 + ' / ' + SETTINGS.拉糖次數);
+  } else if (m.step === 2) {
+    橢圓(糰X, 糰Y + 30, 60, 10, 'rgba(0,0,0,.12)');
+    ctx.beginPath(); ctx.arc(糰X, 糰Y, 54 + 搖, 0, 7); ctx.fillStyle = m.colors.length === 1 ? '#fff' : 色(m.colors[0]).c; ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.arc(糰X, 糰Y, 54, 0, 7); ctx.clip(); 畫螺旋(糰X, 糰Y, 62, m.colors, m.捲, 15); ctx.restore();
+    ctx.beginPath(); ctx.arc(糰X, 糰Y, 54, 0, 7); ctx.strokeStyle = 'rgba(0,0,0,.15)'; ctx.lineWidth = 2; ctx.stroke();
+    橢圓(糰X - 20, 糰Y - 26, 14, 6, 'rgba(255,255,255,.7)', -0.5);
+    ctx.setLineDash([5, 7]); ctx.beginPath(); ctx.arc(糰X, 糰Y, 90, 0, 7); ctx.strokeStyle = 'rgba(160,110,60,.35)'; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+    const ga = T * 2.5; 字('🌀', 糰X + Math.cos(ga) * 90, 糰Y + Math.sin(ga) * 90, 16, '#fff');
+    const 總 = SETTINGS.捲糖圈數 * Math.PI * 2; 進度條(m.捲 / 總, '捲糖 ' + (m.捲 / (Math.PI * 2)).toFixed(1) + ' / ' + SETTINGS.捲糖圈數 + ' 圈');
+  } else if (m.step === 3) {
+    畫糖條(m);
+    const 塊 = m.cuts.length + 1;
+    字('現在切成 ' + 塊 + ' 塊', 400, 446, 14, '#8a5a30');
+    // 形狀模具
+    圓角(16, 326, 140, 182, 14); ctx.fillStyle = 'rgba(120,70,30,.25)'; ctx.fill();
+    字('形狀模具', 86, 340, 13, '#fff8e7');
+    可用形狀().forEach((s, i) => { const p = 形狀鈕位置(i), sel = m.形 === s;
+      圓角(p.x, p.y, p.w, p.h, 12); ctx.fillStyle = sel ? '#ffd36b' : 'rgba(255,255,255,.55)'; ctx.fill(); if (sel) { ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke(); }
+      畫糖(s, p.x + p.w / 2, p.y + 28, 14, m.colors);
+      字(形狀表[s], p.x + p.w / 2, p.y + p.h - 10, 11, '#5a3410');
+      按鈕們.push({ x: p.x, y: p.y, w: p.w, h: p.h, enabled: true, action: () => { m.形 = s; } }); });
+    if (m.cuts.length) 按鈕(200, 466, 110, 36, '↩ 重切', () => { m.cuts = []; }, { color: '#fff1dc' });
+    按鈕(330, 466, 140, 36, '交給客人 🎁', 交給客人, { primary: true, enabled: g.客人.phase === 'order', size: 16 });
+  } else if (m.step === 4) {
+    for (const f of m.飛) {
+      const t = clamp((m.st - f.d) / 0.7, 0, 1); if (t >= 1) continue;
+      const ex = g.客人.x, ey = 285, x = f.sx + (ex - f.sx) * t, y = f.sy + (ey - f.sy) * t - Math.sin(t * Math.PI) * 120;
+      畫糖(m.形, x, y, 14 * (1 - t * 0.4), m.colors, t * 6);
+    }
+    if (m.結果) {
+      const r = m.結果, s = 1 + Math.max(0, 0.4 - (m.st - 0.85)) * 1.5;
+      ctx.save(); ctx.translate(400, 378); ctx.scale(s, s);
+      字(r.lv === '完美' ? '完美!🌟' : r.lv === '小錯' ? '做得好!👍' : '下次會更好!🙂', 0, 0, 30, '#ff7b54', 'center', '#fff');
+      ctx.restore();
+      const 項 = [['顏色', r.色對], ['塊數', r.塊對], ['形狀', r.形對], ['手手', r.手對]].map(([a, b]) => a + (b ? '✓' : '✗')).join('   ');
+      字(項, 400, 420, 15, '#8a5a30');
+    }
+  }
+  畫水分();
+}
+function 畫糖條(m) {
+  橢圓(400, 糰Y + 24, 175, 8, 'rgba(0,0,0,.12)');
+  ctx.save(); 圓角(繩左, 糰Y - 17, 繩右 - 繩左, 34, 17); ctx.clip();
+  const n = m.colors.length; ctx.fillStyle = 色(m.colors[0]).c; ctx.fillRect(繩左, 糰Y - 20, 繩右 - 繩左, 40);
+  for (let i = 0, x = 繩左 - 40; x < 繩右 + 40; x += 22, i++) {
+    ctx.fillStyle = n === 1 ? (i % 2 ? 'rgba(255,255,255,.6)' : 'rgba(0,0,0,0)') : 色(m.colors[i % n]).c;
+    ctx.beginPath(); ctx.moveTo(x, 糰Y + 20); ctx.lineTo(x + 22, 糰Y + 20); ctx.lineTo(x + 40, 糰Y - 20); ctx.lineTo(x + 18, 糰Y - 20); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.fillRect(繩左, 糰Y - 13, 繩右 - 繩左, 5);
+  ctx.restore();
+  for (const c of m.cuts) { ctx.fillStyle = '#fdf7f0'; ctx.fillRect(c - 2.5, 糰Y - 20, 5, 40); }
+  const xs = [繩左].concat(m.cuts.slice().sort((a, b) => a - b), [繩右]);
+  for (let i = 0; i < xs.length - 1; i++) 畫糖(m.形, (xs[i] + xs[i + 1]) / 2, 糰Y - 34, 9, m.colors);
+}
+function 進度條(p, 文) {
+  p = clamp(p, 0, 1);
+  圓角(300, 438, 200, 14, 7); ctx.fillStyle = 'rgba(160,110,60,.25)'; ctx.fill();
+  if (p > 0) { 圓角(300, 438, Math.max(14, 200 * p), 14, 7); ctx.fillStyle = '#ff8fc7'; ctx.fill(); }
+  字(文, 400, 462, 13, '#8a5a30');
+}
+function 畫水分() {
+  const w = g.水分, 乾 = w < SETTINGS.手乾門檻, 快乾 = w < 45;
+  圓角(620, 326, 168, 182, 14); ctx.fillStyle = 'rgba(120,70,30,.25)'; ctx.fill();
+  字('手手水分 💧', 704, 340, 13, '#fff8e7');
+  const s = 1 + g.跳.水分 * 0.1;
+  圓角(630, 350, 148, 14, 7); ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fill();
+  圓角(630, 350, Math.max(14, 148 * w / 100), 14, 7); ctx.fillStyle = 乾 ? '#ff6b6b' : 快乾 ? '#ffb347' : '#6bc6ff'; if (乾 && Math.sin(T * 10) > 0) ctx.fillStyle = '#ffd0d0'; ctx.fill();
+  // 乳液瓶
+  const by = 乳液框.y + (快乾 ? Math.abs(Math.sin(T * 6)) * -6 : 0);
+  let bx = 乳液框.x, byy = by;
+  if (拖 && 拖.kind === 'lotion') { bx = ptr.x - 28; byy = ptr.y - 40; }
+  ctx.save(); ctx.translate(bx + 28, byy + 44); ctx.scale(s, s);
+  圓角(-22, -26, 44, 60, 12); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = '#d9c9c0'; ctx.lineWidth = 2; ctx.stroke();
+  圓角(-12, -40, 24, 16, 5); ctx.fillStyle = '#ff8fc7'; ctx.fill(); ctx.fillRect(-3, -46, 14, 6);
+  心形(0, 2, 9); ctx.fillStyle = '#ffb3d1'; ctx.fill();
+  字('乳液', 0, 22, 11, '#b0607e');
+  ctx.restore();
+  if (快乾 && !(拖 && 拖.kind === 'lotion')) 字('手手好乾!', 704, 372, 12, '#fff', 'center', '#ff6b6b');
+  字('點一下或拖到左手手', 704, 474, 11, '#fff8e7');
+}
+function 畫泡泡() {
+  const c = g.客人; if (!c || c.bubble <= 0.01) return;
+  const s = c.bubble < 1 ? 0.6 + 0.4 * c.bubble + Math.sin(c.bubble * Math.PI) * 0.1 : 1;
+  ctx.save(); ctx.translate(645, 150); ctx.scale(s, s); ctx.globalAlpha = Math.min(1, c.bubble * 1.5);
+  圓角(-130, -68, 260, 136, 22); ctx.fillStyle = '#fffdf7'; ctx.fill(); ctx.strokeStyle = '#e8d6c0'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-130, 10); ctx.lineTo(-172, 30); ctx.lineTo(-130, 36); ctx.closePath(); ctx.fillStyle = '#fffdf7'; ctx.fill();
+  const info = 客人表[c.type], o = c.order;
+  if (c.說) {
+    字(info.名 + ':', -110, -40, 14, '#a0703f', 'left');
+    字(c.說, 0, -6, 17, '#5a3410');
+    if (做 && 做.結果) { 畫金幣(-30, 34, 11); 字('+' + 做.結果.coin, -12, 34, 16, '#d18f00', 'left'); 心形(42, 30, 10); ctx.fillStyle = '#ff6b8a'; ctx.fill(); 字('+' + SETTINGS.愛心[做.結果.lv], 58, 34, 16, '#ff6b8a', 'left'); }
+  } else {
+    字(info.名 + ':我想要…', -110, -44, 14, '#a0703f', 'left');
+    畫糖(o.形, -78, 8, 26, o.colors);
+    字('× ' + o.塊, -36, 8, 26, '#5a3410', 'left');
+    o.colors.forEach((id, i) => { const cx = 30 + i * 30; ctx.beginPath(); ctx.arc(cx, -16, 10, 0, 7); ctx.fillStyle = 色(id).c; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.2)'; ctx.lineWidth = 1.5; ctx.stroke(); 字(色(id).名, cx, 4, 12, '#5a3410'); });
+    字(形狀表[o.形] + '・' + o.塊 + ' 塊', 62, 38, 15, '#5a3410');
+  }
+  ctx.restore();
+}
+function 畫HUD() {
+  圓角(6, 4, W - 12, 34, 14); ctx.fillStyle = 'rgba(60,35,15,.72)'; ctx.fill();
+  const 表情 = g.水分 < SETTINGS.手乾門檻 ? 'dry' : (做 && 做.結果 && 做.結果.lv === '完美') ? 'happy' : 'x';
+  畫倉鼠臉(28, 22, 15, 表情);
+  const j = k => 1 + g.跳[k] * 0.35;
+  ctx.save(); ctx.translate(64, 21); ctx.scale(j('金幣'), j('金幣')); 畫金幣(0, 0, 10); ctx.restore();
+  字(String(g.金幣), 80, 22, 17, '#ffe066', 'left');
+  ctx.save(); ctx.translate(136, 21); ctx.scale(j('愛心'), j('愛心')); 心形(0, 0, 9); ctx.fillStyle = '#ff6b8a'; ctx.fill(); ctx.restore();
+  字(String(g.愛心), 150, 22, 17, '#ffb3c6', 'left');
+  ctx.save(); ctx.translate(206, 21); ctx.scale(j('葵花子'), j('葵花子')); 畫葵花子(0, 0, 9, 0.4); ctx.restore();
+  字(String(g.葵花子), 220, 22, 17, '#fff8e7', 'left');
+  const 夜 = g.今天 >= SETTINGS.白天客人;
+  字('第 ' + g.天數 + ' 天 ' + (夜 ? '🌙' : '☀️') + '  今天 ' + g.今天 + '/' + (SETTINGS.白天客人 + SETTINGS.晚上客人), 270, 22, 14, '#fff8e7', 'left');
+  字('🍚 吃飯 ' + g.吃飯計數 + '/' + SETTINGS.每幾位吃飯, 475, 22, 14, '#fff8e7', 'left');
+  if (!g.已開大店) 字('開大店 ' + Math.min(g.金幣, SETTINGS.開大店金幣) + '/' + SETTINGS.開大店金幣, 572, 22, 13, '#ffe066', 'left');
+  else 字('⭐ 大店', 590, 22, 14, '#ffe066', 'left');
+  按鈕(690, 7, 96, 28, '🛍️ 商店', () => { if (state === 'playing') state = 'shop'; }, { size: 14, color: '#8fd19e', text: '#1f4d2a' });
+}
+
+// ======================= 畫面:其他 =======================
+function 遮罩(a) { ctx.fillStyle = 'rgba(30,18,8,' + a + ')'; ctx.fillRect(0, 0, W, H); }
+function 面板(x, y, w, h) { 圓角(x, y + 6, w, h, 24); ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fill(); 圓角(x, y, w, h, 24); ctx.fillStyle = '#fff6e6'; ctx.fill(); ctx.strokeStyle = '#e8b97f'; ctx.lineWidth = 4; ctx.stroke(); }
+function 畫標題() {
+  畫櫃台(); 遮罩(0.25);
+  for (let i = 0; i < 6; i++) { const a = T * 0.5 + i; 畫糖(['drop', 'lollipop', 'cane', 'flower'][i % 4], 400 + Math.cos(a) * 300, 180 + Math.sin(a * 1.3) * 90, 18, [['red', 'white'], ['pink', 'purple'], ['red', 'white'], ['yellow', 'orange'], ['blue', 'white'], ['green', 'yellow']][i], a); }
+  ctx.save(); ctx.translate(400, 78); ctx.rotate(Math.sin(T * 1.5) * 0.02);
+  字('糖果魔法工坊', 0, 0, 58, '#fff3c4', 'center', '#a0522d'); ctx.restore();
+  字('森林樹屋裡的倉鼠師傅,幫客人做彩色糖果!', 400, 128, 17, '#fff8e7', 'center', 'rgba(90,50,20,.8)');
+  畫倉鼠臉(400, 215 + Math.sin(T * 3) * 5, 62, 'happy');
+  圓角(130, 300, 540, 108, 20); ctx.fillStyle = 'rgba(255,246,230,.92)'; ctx.fill();
+  [['🎨', '加顏色', '拖糖條'], ['↔️', '拉糖', '左右拉'], ['🌀', '捲糖', '畫圈圈'], ['🔪', '切糖', '上下劃']].forEach(([e, a, b], i) => {
+    const x = 197 + i * 135; 字(e, x, 330, 26, '#000'); 字(a, x, 362, 16, '#5a3410'); 字(b, x, 386, 13, '#a0703f'); if (i < 3) 字('➜', x + 68, 345, 18, '#e8a060'); });
+  const s = 1 + Math.sin(T * 4) * 0.05; ctx.save(); ctx.translate(400, 444); ctx.scale(s, s); 字('👆 點一下畫面開始!', 0, 0, 24, '#fff', 'center', '#e8743b'); ctx.restore();
+  if (最高紀錄 > 0) 字('🏆 最高紀錄:服務 ' + 最高紀錄 + ' 位客人', 400, 482, 15, '#fff8e7', 'center', 'rgba(90,50,20,.8)');
+}
+function 畫吃飯() {
+  遮罩(0.55); 面板(110, 40, 580, 460);
+  字('🍚 吃飯時間!幫了 3 位客人,休息一下~', 400, 72, 20, '#8a4a1a');
+  const 吃 = 午餐.吃, 喝 = 午餐.喝, 夠 = 吃 >= SETTINGS.吃葵花子口數 && 喝 >= SETTINGS.喝奶茶口數;
+  畫倉鼠臉(400, 165, 58, 午餐.鼓 > 0.05 ? 'eat' : 夠 ? 'happy' : 'x', 午餐.鼓);
+  // 葵花子碗
+  橢圓(270, 378, 90, 22, 'rgba(0,0,0,.12)');
+  ctx.beginPath(); ctx.moveTo(185, 330); ctx.quadraticCurveTo(270, 420, 355, 330); ctx.closePath(); ctx.fillStyle = '#e0884f'; ctx.fill();
+  橢圓(270, 330, 85, 16, '#c96d3a');
+  const 剩 = SETTINGS.吃葵花子口數 - 吃;
+  for (let i = 0; i < 剩 * 4; i++) 畫葵花子(210 + (i * 37) % 120, 318 + (i % 3) * 6 - (i / 6 | 0) * 4, 9, i);
+  字('葵花子 ' + 吃 + '/' + SETTINGS.吃葵花子口數, 270, 416, 16, '#5a3410');
+  if (吃 < SETTINGS.吃葵花子口數) 字('👆 點我吃', 270, 286, 14, '#e8743b');
+  // 奶茶
+  const lv = 1 - 喝 / SETTINGS.喝奶茶口數;
+  ctx.beginPath(); ctx.moveTo(480, 290); ctx.lineTo(560, 290); ctx.lineTo(550, 400); ctx.lineTo(490, 400); ctx.closePath(); ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fill(); ctx.strokeStyle = '#d9c9c0'; ctx.lineWidth = 2; ctx.stroke();
+  if (lv > 0) { const ty = 400 - 100 * lv; ctx.save(); ctx.beginPath(); ctx.moveTo(480, 290); ctx.lineTo(560, 290); ctx.lineTo(550, 400); ctx.lineTo(490, 400); ctx.closePath(); ctx.clip(); ctx.fillStyle = '#d9a77a'; ctx.fillRect(470, ty, 100, 120); ctx.restore(); }
+  for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.arc(496 + (i % 4) * 14, 390 - (i / 4 | 0) * 10, 5, 0, 7); ctx.fillStyle = '#3a2618'; ctx.fill(); }
+  ctx.fillStyle = '#ff8fc7'; ctx.fillRect(528, 258, 8, 80);
+  字('奶茶 ' + 喝 + '/' + SETTINGS.喝奶茶口數, 520, 416, 16, '#5a3410');
+  if (喝 < SETTINGS.喝奶茶口數) 字('👆 點我喝', 520, 270, 14, '#e8743b');
+  按鈕們.push({ x: 180, y: 290, w: 180, h: 120, enabled: true, action: () => { if (午餐.吃 < SETTINGS.吃葵花子口數) { 午餐.吃++; 午餐.鼓 = 1; 音效.吃(); for (let i = 0; i < 5; i++) 噴(270, 320, '#3a3633', 'seed'); 飄(400, 230, '喀滋喀滋~', '#8a4a1a'); } } });
+  按鈕們.push({ x: 470, y: 250, w: 100, h: 160, enabled: true, action: () => { if (午餐.喝 < SETTINGS.喝奶茶口數) { 午餐.喝++; 音效.喝(); 飄(400, 230, '咕嚕~好喝!', '#8a4a1a'); } } });
+  按鈕(310, 440, 180, 44, 夠 ? '吃飽了!繼續開店 ➡' : '還沒吃飽喔…', 吃完飯, { primary: true, enabled: 夠, size: 16 });
+}
+function 畫商店() {
+  遮罩(0.55); 面板(90, 50, 620, 446);
+  字('🛍️ 森林小商店', 400, 80, 24, '#8a4a1a');
+  畫金幣(250, 108, 9); 字(String(g.金幣), 264, 109, 15, '#d18f00', 'left'); 畫葵花子(330, 108, 8, 0.4); 字(String(g.葵花子), 344, 109, 15, '#5a3410', 'left');
+  字('買東西會花金幣喔!', 520, 109, 13, '#a0703f');
+  商品表.forEach((it, i) => {
+    const x = 110 + (i % 3) * 196, y = 128 + (i / 3 | 0) * 160, 有 = g.擁有[it.id];
+    圓角(x, y, 184, 150, 16); ctx.fillStyle = 有 ? '#e3f6e6' : '#fff'; ctx.fill(); ctx.strokeStyle = '#f0d6b0'; ctx.lineWidth = 2; ctx.stroke();
+    字(it.圖, x + 92, y + 30, 32, '#000'); 字(it.名, x + 92, y + 66, 17, '#5a3410'); 字(it.說, x + 92, y + 88, 12, '#a0703f');
+    if (有) 字('已擁有 ✓', x + 92, y + 124, 16, '#2f8a47');
+    else { 按鈕(x + 8, y + 108, 82, 32, SETTINGS.商品金幣 + ' 金幣', () => 買(it, '金幣'), { size: 13, enabled: g.金幣 >= SETTINGS.商品金幣 });
+           按鈕(x + 94, y + 108, 82, 32, SETTINGS.商品葵花子 + ' 葵花子', () => 買(it, '葵花子'), { size: 13, enabled: g.葵花子 >= SETTINGS.商品葵花子, color: '#ffe9b0' }); }
+  });
+  按鈕(320, 450, 160, 38, '✕ 回到工坊', () => { state = 'playing'; }, { primary: true, color: '#8fd19e', text: '#1f4d2a' });
+}
+function 畫開大店() {
+  遮罩(0.5); 面板(150, 60, 500, 420);
+  const s = 1 + Math.sin(T * 4) * 0.04; ctx.save(); ctx.translate(400, 106); ctx.scale(s, s); 字('🎉 開大店了!🎉', 0, 0, 38, '#ff7b54', 'center', '#fff'); ctx.restore();
+  畫倉鼠臉(400, 210 - Math.abs(Math.sin(T * 6)) * 12, 60, 'happy');
+  字('你存到 ' + SETTINGS.開大店金幣 + ' 金幣,', 400, 300, 18, '#5a3410');
+  字('糖果魔法工坊變成大店囉!', 400, 326, 18, '#5a3410');
+  字('已經服務 ' + g.服務 + ' 位客人・🏆 最高紀錄 ' + 最高紀錄 + ' 位', 400, 356, 14, '#a0703f');
+  按鈕(290, 380, 220, 46, '繼續開店 ♾️', () => { state = 'playing'; 下一位(); }, { primary: true, size: 18 });
+  按鈕(330, 434, 140, 32, '從頭再玩', 新遊戲, { size: 14, color: '#fff1dc' });
+}
+function 畫暫停() {
+  遮罩(0.55); 面板(250, 150, 300, 220);
+  字('⏸ 暫停中', 400, 195, 28, '#8a4a1a');
+  按鈕(300, 230, 200, 46, '▶ 繼續玩', () => { paused = false; 更新按鈕字(); }, { primary: true });
+  按鈕(300, 290, 200, 40, '🔄 從頭再玩', () => { 新遊戲(); }, { color: '#fff1dc', size: 15 });
+  字('🏆 最高紀錄:' + 最高紀錄 + ' 位客人', 400, 350, 13, '#a0703f');
+}
+function 畫粒子() {
+  for (const p of 粒子) {
+    const a = 1 - p.life / p.max; ctx.globalAlpha = Math.max(0, a);
+    if (p.kind === 'star') { 星形(p.x, p.y, p.s + 2, p.r); ctx.fillStyle = p.c; ctx.fill(); }
+    else if (p.kind === 'heart') { 心形(p.x, p.y, p.s + 2); ctx.fillStyle = p.c; ctx.fill(); }
+    else if (p.kind === 'coin') 畫金幣(p.x, p.y, 7);
+    else if (p.kind === 'seed') 畫葵花子(p.x, p.y, 6, p.r);
+    else if (p.kind === 'confetti') { ctx.globalAlpha = 1; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); ctx.restore(); }
+    else { ctx.beginPath(); ctx.arc(p.x, p.y, p.s * 0.6, 0, 7); ctx.fillStyle = p.c; ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+  for (const f of 飄字) { ctx.globalAlpha = Math.max(0, 1 - f.life / 1.6); 字(f.t, f.x, f.y, 20, f.c, 'center', 'rgba(90,50,20,.85)'); }
+  ctx.globalAlpha = 1;
+}
+function 畫提示() {
+  if (state === 'title') return;
+  字(paused ? '按 P 或點「繼續玩」' : '🖱️ 按住滑鼠拖拉做糖果 · 空白鍵 = 好了 · P 暫停 · M 聲音', 400, 512, 11, 'rgba(90,52,16,.8)');
+}
+function 畫游標() {
+  if (!ptr.in) return;
+  const 乾 = g ? g.水分 < SETTINGS.手乾門檻 : false;
+  if (拖 && 拖.kind === 'color') { ctx.save(); ctx.translate(ptr.x, ptr.y - 18); ctx.rotate(-0.3); 圓角(-12, -28, 24, 56, 10); ctx.fillStyle = 色(拖.id).c; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.2)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore(); }
+  畫手手(ptr.x, ptr.y + 15, 1, 乾, false, 0.62);
+}
+
+// ======================= 主迴圈 =======================
+function draw() {
+  按鈕們 = [];
+  ctx.save();
+  if (震動 > 0) ctx.translate(rnd(-震動, 震動), rnd(-震動, 震動));
+  if (state === 'title' || !g) { 畫房間(0); 畫標題(); }
+  else {
+    畫房間(g.夜);
+    if (g.客人 && g.客人.phase !== 'gone' && state === 'playing') 畫客人(g.客人);
+    畫櫃台();
+    if (state === 'playing') { 畫手手(左手.x, 左手.y, -1, g.水分 < SETTINGS.手乾門檻, !!(拖 && 拖.kind === 'lotion'), 0.7); 畫工作區(); 畫泡泡(); }
+    畫HUD();
+  }
+  ctx.restore();
+  if (state === 'lunch') { 按鈕們 = []; 畫吃飯(); }
+  if (state === 'shop') { 按鈕們 = []; 畫商店(); }
+  if (state === 'win') { 按鈕們 = []; 畫開大店(); }
+  畫粒子();
+  if (paused) { 按鈕們 = []; 畫暫停(); }
+  畫提示();
+  畫游標();
+}
+let 上次 = 0;
+function loop(ts) {
+  const dt = 上次 ? Math.min((ts - 上次) / 1000, 0.05) : 0.016; 上次 = ts;
+  if (!paused) update(dt);
+  draw(); 排音樂();
+  requestAnimationFrame(loop);
+}
+
+// ======================= HTML 按鈕 =======================
+const btnPause = document.getElementById('btnPause'), btnSound = document.getElementById('btnSound');
+function 更新按鈕字() {
+  if (btnPause) btnPause.textContent = paused ? '▶ 繼續' : '⏸ 暫停';
+  if (btnSound) btnSound.textContent = 靜音 ? '🔇 聲音關' : '🔊 聲音開';
+}
+btnPause.addEventListener('click', () => { 初始化音效(); 切換暫停(); 取得焦點(); });
+btnSound.addEventListener('click', () => { 初始化音效(); 切換聲音(); 取得焦點(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && state !== 'title' && !paused) { paused = true; 更新按鈕字(); } });
+
+// 測試用:讓自動測試看得到遊戲內部
+window.__遊戲 = { get g() { return g; }, get 做() { return 做; }, get state() { return state; }, get paused() { return paused; }, get 按鈕們() { return 按鈕們; }, get 午餐() { return 午餐; }, update, draw, 按下, 拖曳, 放開, ptr, 色條位置, 形狀鈕位置, 可用形狀, SETTINGS, 顏色表 };
+
+取得焦點();
+更新按鈕字();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

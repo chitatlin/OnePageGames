@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>機場安檢站</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Chivo+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 值班中的安檢員，冷靜、快速、帶點壓力
+   IDEA: 一台真實的 X 光安檢工作站：灰色機台外殼、白底偽彩螢幕、證件放在右側台面
+   PICTURE: 輸送帶上滑入的行李 X 光影像（橘=有機、綠=混合、藍=金屬）
+   COLOUR and TYPE: 機台淺灰 + 機場指標黃 + 警示紅；Noto Sans TC 黑體 + Chivo Mono 儀表數字
+   LAYOUT: 頂部狀態列，左螢幕右證件，下方三顆大按鈕；600px 以下堆疊 */
+:root{color-scheme:light dark;--bg:light-dark(#d9dcd6,#1d2124);--case:light-dark(#eceee9,#2a2f33);--ink:light-dark(#1b1f22,#eef0ec);--mut:light-dark(#5d6660,#a3aba6);--line:light-dark(#b9beb7,#41484d);--sign:#ffc81e;--red:#d7263d;--ok:#1d8a55;--scr:light-dark(#fbfbf7,#e9ebe4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+.mono{font-family:"Chivo Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+button{font:inherit;cursor:pointer;min-height:44px;border-radius:10px;border:0}
+button:focus-visible{outline:3px solid var(--sign);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:12px max(3vw,14px);background:#23282b;color:#f2f2ee}
+.top h1{margin:0;font-size:20px;font-weight:900;display:flex;gap:10px;align-items:center;margin-inline-end:auto}
+.top h1 i{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:6px;background:var(--sign);color:#23282b;font-style:normal;font-size:15px}
+.stat{display:flex;flex-direction:column;line-height:1.15}
+.stat small{font-size:13px;color:#b8bfba}.stat b{font-size:20px;white-space:nowrap}
+#tbar{height:5px;background:#3a4145}#tfill{height:100%;width:100%;background:var(--sign);transition:width .9s linear}
+</style>
+<header>
+ <div class="top">
+  <h1><i>✈</i>機場安檢站</h1>
+  <div class="stat"><small>值勤日</small><b class="mono" id="sDay">第 1 天</b></div>
+  <div class="stat"><small>日期</small><b class="mono" id="sDate">—</b></div>
+  <div class="stat"><small>剩餘旅客</small><b class="mono" id="sQ">0</b></div>
+  <div class="stat"><small>時間</small><b class="mono" id="sT">0</b></div>
+  <div class="stat"><small>分數</small><b class="mono" id="sS">0</b></div>
+ </div>
+ <div id="tbar"><div id="tfill"></div></div>
+</header>
+
+<style>
+.desk{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;padding:16px max(3vw,14px);max-width:1280px;margin:0 auto}
+.mon{background:var(--case);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:0 2px 0 var(--line)}
+.mon-h{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--mut);margin-bottom:8px}
+.mon-h .tools{display:flex;gap:6px}
+.mon-h button{min-height:36px;padding:0 12px;background:var(--bg);color:var(--ink);border:1px solid var(--line);font-size:14px}
+.mon-h button[aria-pressed=true]{background:var(--sign);color:#23282b;border-color:var(--sign)}
+.screen{position:relative;aspect-ratio:600/360;background:var(--scr);border-radius:8px;overflow:hidden;border:6px solid #2f3538}
+.screen svg{position:absolute;inset:0;width:100%;height:100%}
+.screen.gray svg .it,.screen.gray svg .frame{filter:grayscale(1) contrast(1.3)}
+.screen.inv{background:#111}.screen.inv svg{filter:invert(1) hue-rotate(180deg)}
+#bag{transition:transform .7s cubic-bezier(.2,.8,.2,1)}
+.it{cursor:crosshair;mix-blend-mode:multiply}
+.it:hover{opacity:.8}
+.belt{height:14px;margin-top:8px;border-radius:4px;background:repeating-linear-gradient(90deg,#3b4245 0 18px,#2b3134 18px 22px)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mut);margin-top:8px}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline-end:5px;background:var(--c)}
+</style>
+<main class="desk">
+ <section class="mon" aria-label="X 光螢幕">
+  <div class="mon-h">
+   <span>X 光檢查儀 · 點擊可疑物品標記</span>
+   <span class="tools">
+    <button id="bGray" aria-pressed="false">黑白</button>
+    <button id="bInv" aria-pressed="false">反相</button>
+   </span>
+  </div>
+  <div class="screen" id="scr"><svg viewBox="0 0 600 360" id="xsvg" aria-label="行李 X 光影像"></svg></div>
+  <div class="belt"></div>
+  <div class="legend"><span style="--c:#f0a040">有機物（衣物、食物、液體）</span><span style="--c:#5cb85c">混合物（電子、塑膠）</span><span style="--c:#2f6fd6">金屬</span></div>
+ </section>
+
+<style>
+.side{display:flex;flex-direction:column;gap:14px}
+.doc{background:var(--case);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.doc h2{margin:0 0 8px;font-size:15px;color:var(--mut);font-weight:700}
+.pp{display:grid;grid-template-columns:78px minmax(0,1fr);gap:12px;background:light-dark(#7a1f2b,#5a1620);color:#fbe9d0;border-radius:10px;padding:12px}
+.pp svg{width:78px;height:96px;background:#f1e6d4;border-radius:4px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;font-size:14px}
+.kv dt{opacity:.75}.kv dd{margin:0;font-weight:700;overflow-wrap:anywhere}
+.bp{background:light-dark(#fff,#f3f3ef);color:#1b1f22;border-radius:10px;padding:10px 12px;border-left:10px solid var(--sign)}
+.rules ol{margin:0;padding-inline-start:20px;font-size:14px}
+.rules li.new{font-weight:700}.rules li.new::after{content:" 新";color:var(--red);font-size:12px}
+</style>
+ <aside class="side">
+  <div class="doc">
+   <h2>護照</h2>
+   <div class="pp"><svg viewBox="0 0 78 96" id="face"></svg>
+    <dl class="kv"><dt>姓名</dt><dd id="pName">—</dd><dt>國籍</dt><dd id="pNat">—</dd><dt>護照號</dt><dd class="mono" id="pNo">—</dd><dt>效期至</dt><dd class="mono" id="pExp">—</dd></dl>
+   </div>
+  </div>
+  <div class="doc">
+   <h2>登機證</h2>
+   <div class="bp"><dl class="kv"><dt>旅客</dt><dd id="bName">—</dd><dt>航班</dt><dd class="mono" id="bFl">—</dd><dt>目的地</dt><dd id="bTo">—</dd></dl></div>
+  </div>
+  <div class="doc rules"><h2>今日安檢規則</h2><ol id="rules"></ol></div>
+ </aside>
+</main>
+
+<style>
+.acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:0 max(3vw,14px) 12px;max-width:1280px;margin:0 auto}
+.acts button{min-height:64px;font-size:18px;font-weight:900;color:#fff;box-shadow:0 4px 0 rgba(0,0,0,.25)}
+.acts button:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.25)}
+.acts button small{display:block;font-size:13px;font-weight:400;opacity:.85}
+#aPass{background:var(--ok)}#aSearch{background:#c77700}#aDeny{background:var(--red)}
+#log{max-width:1280px;margin:0 auto;padding:0 max(3vw,14px) 28px;font-size:15px;min-height:2em}
+#log b.g{color:var(--ok)}#log b.r{color:var(--red)}
+@media(max-width:760px){.desk{grid-template-columns:minmax(0,1fr)}.acts button{font-size:16px}}
+</style>
+<div class="acts">
+ <button id="aPass">放行<small>快捷鍵 1</small></button>
+ <button id="aSearch">開箱沒收<small>快捷鍵 2</small></button>
+ <button id="aDeny">拒絕登機<small>快捷鍵 3</small></button>
+</div>
+<p id="log" aria-live="polite"></p>
+
+<style>
+.ov{position:fixed;inset:0;display:grid;place-items:center;background:rgba(20,24,26,.72);padding:16px;z-index:9}
+.ov[hidden]{display:none}
+.card{background:var(--case);color:var(--ink);border-radius:18px;padding:26px;max-width:480px;width:100%;border-top:10px solid var(--sign)}
+.card h2{margin:0 0 6px;font-size:32px;line-height:1.05;font-weight:900}
+.card p{color:var(--mut);margin:6px 0 14px}
+.card ul{padding-inline-start:20px;margin:0 0 16px}
+.card button{width:100%;background:#23282b;color:#fff;font-weight:700;font-size:18px}
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 18px;text-align:center}
+.sum div{background:var(--bg);border-radius:10px;padding:10px 4px}.sum b{display:block;font-size:26px}
+.sum small{font-size:13px;color:var(--mut)}
+</style>
+<div class="ov" id="ov"><div class="card" id="card"></div></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const R=(a,b)=>a+Math.random()*(b-a), RI=(a,b)=>Math.floor(R(a,b+1)), pick=a=>a[RI(0,a.length-1)];
+const ORG='#f0a040',MIX='#5cb85c',MET='#2f6fd6';
+const START=new Date(2026,11,5);
+
+/* ---------- X 光物品繪製 ---------- */
+const ITEMS={
+ shirt:{c:0,svg:()=>`<path d="M-70-40 L-30-55 Q0-40 30-55 L70-40 L60-5 L40-12 L40 50 L-40 50 L-40-12 L-60-5Z" fill="${ORG}" opacity=".45"/>`},
+ pants:{c:0,svg:()=>`<path d="M-45-60 H45 L50 60 H10 L0-5 L-10 60 H-50Z" fill="${ORG}" opacity=".4"/>`},
+ shoe:{c:0,svg:()=>`<path d="M-50 10 Q-50-20-20-22 L5-30 Q20 0 50 5 Q55 22 40 25 H-45Z" fill="${ORG}" opacity=".7"/><g fill="${MET}">${[-30,-15,0,15,30].map(x=>`<circle cx="${x}" cy="22" r="2"/>`).join('')}</g>`},
+ book:{c:0,svg:()=>`<rect x="-35" y="-45" width="70" height="90" rx="3" fill="${ORG}" opacity=".75"/><rect x="-35" y="-45" width="8" height="90" fill="${ORG}"/>`},
+ laptop:{c:0,svg:()=>`<rect x="-80" y="-50" width="160" height="100" rx="6" fill="${MIX}" opacity=".55"/><rect x="-60" y="10" width="70" height="30" fill="${MET}" opacity=".8"/><rect x="20" y="-35" width="45" height="30" fill="${MIX}"/>`},
+ phone:{c:0,svg:()=>`<rect x="-14" y="-28" width="28" height="56" rx="5" fill="${MIX}"/><rect x="-10" y="-5" width="20" height="24" fill="${MET}"/>`},
+ keys:{c:0,svg:()=>`<g fill="none" stroke="${MET}" stroke-width="4"><circle r="12"/><path d="M8 8 L30 30 M24 24 L30 18 M-8 10 L-14 38"/></g>`},
+ umbrella:{c:0,svg:()=>`<rect x="-90" y="-7" width="180" height="14" rx="7" fill="${MIX}" opacity=".6"/><path d="M-95 0 H95" stroke="${MET}" stroke-width="4"/><path d="M95 0 q12 0 12 12" stroke="${MET}" stroke-width="4" fill="none"/>`},
+ smallBottle:{c:0,svg:()=>`<rect x="-9" y="-20" width="18" height="40" rx="5" fill="${ORG}"/><rect x="-5" y="-27" width="10" height="8" fill="${MIX}"/>`},
+ charger:{c:0,svg:()=>`<rect x="-25" y="-14" width="50" height="28" rx="4" fill="${MIX}"/><rect x="-18" y="-8" width="36" height="16" fill="${MET}"/>`},
+ knife:{c:1,cat:'刀具',svg:()=>`<path d="M-10-6 L70-4 Q80 0 70 4 L-10 6Z" fill="${MET}"/><rect x="-60" y="-9" width="52" height="18" rx="6" fill="${ORG}"/>`},
+ gun:{c:1,cat:'槍械',svg:()=>`<path d="M-60-25 H55 V-8 H-15 L-5 0 L-20 45 H-45 L-35 0 L-60-8Z" fill="${MET}"/><circle cx="-12" cy="5" r="8" fill="none" stroke="${MET}" stroke-width="4"/>`},
+ scissors:{c:1,cat:'剪刀',svg:()=>`<g fill="none" stroke="${MET}" stroke-width="5"><circle cx="-35" cy="-12" r="11"/><circle cx="-35" cy="14" r="11"/></g><path d="M-25-8 L50 4 L-25 2Z M-25 10 L50-2 L-25 0Z" fill="${MET}"/>`},
+ bigBottle:{c:1,cat:'超量液體',svg:()=>`<rect x="-20" y="-55" width="40" height="105" rx="10" fill="${ORG}"/><rect x="-9" y="-68" width="18" height="15" fill="${MIX}"/>`}
+};
+const CLUTTER=['shirt','pants','shoe','book','laptop','phone','keys','umbrella','smallBottle','charger'];
+
+/* ---------- 每日規則 ---------- */
+const RULES=[
+ {d:1,t:'刀具、槍械一律開箱沒收',ban:['knife','gun']},
+ {d:2,t:'剪刀禁止隨身攜帶',ban:['scissors']},
+ {d:2,t:'超過 100ml 的液體禁止隨身攜帶',ban:['bigBottle']},
+ {d:3,t:'護照過期 → 拒絕登機',doc:'exp'},
+ {d:3,t:'護照與登機證姓名不符 → 拒絕登機',doc:'name'},
+ {d:4,t:'證件問題優先於行李問題處理',doc:'prio'}
+];
+const banned=d=>RULES.filter(r=>r.d<=d&&r.ban).flatMap(r=>r.ban);
+const docRules=d=>RULES.some(r=>r.d<=d&&r.doc);
+
+/* ---------- 旅客資料 ---------- */
+const SUR=['CHEN','LIN','HUANG','CHANG','LI','WANG','WU','LIU','TSAI','YANG','SATO','TANAKA','KIM','PARK','SMITH','GARCIA','NGUYEN','MÜLLER'];
+const GIV=['YI-CHUN','WEI-TING','CHIA-HAO','HSIN-YU','KENJI','YUKI','MIN-JUN','SO-YEON','EMMA','LUCAS','ANH','SOFIA','DANIEL','MEI'];
+const NAT=['中華民國','日本','韓國','美國','西班牙','越南','德國','英國'];
+const DEST=[['TPE→NRT','東京成田'],['TPE→ICN','首爾仁川'],['TPE→SIN','新加坡'],['TPE→LAX','洛杉磯'],['TPE→CDG','巴黎'],['TPE→BKK','曼谷'],['TPE→HKG','香港']];
+const SKIN=['#f1c9a5','#e0ac85','#c68863','#8d5a3b','#f5d7bd'],HAIR=['#2b1d14','#4a2f1f','#8a5a2b','#c9a15a','#1a1a1a','#8c8c8c'];
+const fmt=d=>`${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;
+
+let G={day:1,score:0,total:0};
+function today(){const d=new Date(START);d.setDate(d.getDate()+G.day-1);return d}
+
+function makePax(){
+ const day=G.day, sur=pick(SUR), giv=pick(GIV), t=today();
+ const p={name:`${sur}, ${giv}`,bname:`${sur}, ${giv}`,nat:pick(NAT),no:String.fromCharCode(65+RI(0,25))+RI(10000000,99999999),
+  skin:pick(SKIN),hair:pick(HAIR),fl:pick(DEST),items:[],docBad:null};
+ const exp=new Date(t);exp.setDate(exp.getDate()+RI(60,3000));
+ if(docRules(day)&&Math.random()<.28){
+  if(Math.random()<.5){exp.setTime(t.getTime());exp.setDate(exp.getDate()-RI(1,400));p.docBad='護照已過期'}
+  else{let o;do{o=Math.random()<.5?`${pick(SUR)}, ${giv}`:`${sur}, ${pick(GIV)}`}while(o===p.name);p.bname=o;p.docBad='姓名不符'}
+ }
+ p.exp=exp;
+ const n=RI(4,6+Math.min(day,4));
+ for(let i=0;i<n;i++)p.items.push(pick(CLUTTER));
+ const ban=banned(day);
+ if(Math.random()<.42){p.items.push(pick(ban));if(day>2&&Math.random()<.2)p.items.push(pick(ban))}
+ // 非違禁的大液體：第 1 天大瓶裝不算違規，但仍可能出現
+ if(day===1&&Math.random()<.2)p.items.push('bigBottle');
+ p.items=p.items.map(k=>({k,x:R(110,490),y:R(95,265),r:R(-60,60),s:R(.75,1.05),mark:false})).sort(()=>Math.random()-.5);
+ p.contra=p.items.filter(i=>ban.includes(i.k));
+ return p;
+}
+
+/* ---------- 畫面 ---------- */
+function drawFace(p){
+ $('face').innerHTML=`<rect width="78" height="96" fill="#e8dcc6"/><ellipse cx="39" cy="100" rx="32" ry="26" fill="#55606a"/>
+ <ellipse cx="39" cy="46" rx="19" ry="23" fill="${p.skin}"/><path d="M19 42 Q20 18 39 18 Q60 18 59 42 Q55 28 39 28 Q24 28 19 42Z" fill="${p.hair}"/>
+ <circle cx="32" cy="47" r="2" fill="#222"/><circle cx="46" cy="47" r="2" fill="#222"/><path d="M33 59 Q39 62 45 59" stroke="#7a3b2e" stroke-width="2" fill="none"/>`;
+}
+function drawBag(p){
+ const it=p.items.map((o,i)=>`<g class="it" data-i="${i}" transform="translate(${o.x.toFixed(0)} ${o.y.toFixed(0)}) rotate(${o.r.toFixed(0)}) scale(${o.s.toFixed(2)})">${ITEMS[o.k].svg()}<rect x="-40" y="-40" width="80" height="80" fill="transparent"/>${o.mark?`<circle r="48" fill="none" stroke="#d7263d" stroke-width="4" stroke-dasharray="8 6"/>`:''}</g>`).join('');
+ $('xsvg').innerHTML=`<g id="bag" style="transform:translateX(${G.slide?620:0}px)">
+  <g class="frame"><rect x="60" y="55" width="480" height="260" rx="22" fill="${MIX}" opacity=".14" stroke="${MET}" stroke-width="5"/>
+  <path d="M250 55 V30 Q250 20 260 20 H340 Q350 20 350 30 V55" fill="none" stroke="${MET}" stroke-width="6"/>
+  <path d="M75 70 H525" stroke="${MET}" stroke-width="2" stroke-dasharray="3 3"/>
+  ${[80,520].map(x=>`<circle cx="${x}" cy="315" r="9" fill="${MET}"/>`).join('')}</g>${it}</g>`;
+}
+function showPax(slide){
+ const p=G.cur;drawFace(p);
+ $('pName').textContent=p.name;$('pNat').textContent=p.nat;$('pNo').textContent=p.no;$('pExp').textContent=fmt(p.exp);
+ $('bName').textContent=p.bname;$('bFl').textContent=p.fl[0];$('bTo').textContent=p.fl[1];
+ G.slide=slide;drawBag(p);
+ if(slide)requestAnimationFrame(()=>requestAnimationFrame(()=>{const b=$('bag');if(b)b.style.transform='translateX(0)';G.slide=false}));
+}
+function hud(){
+ $('sDay').textContent=`第 ${G.day} 天`;$('sDate').textContent=fmt(today());$('sQ').textContent=G.queue;
+ $('sT').textContent=`${G.time}s`;$('sS').textContent=G.score;$('tfill').style.width=(G.time/G.tmax*100)+'%';
+ $('rules').innerHTML=RULES.filter(r=>r.d<=G.day).map(r=>`<li class="${r.d===G.day&&G.day>1?'new':''}">${r.t}</li>`).join('');
+}
+
+/* ---------- 判定 ---------- */
+function decide(act){
+ if(!G.on||!G.cur)return;
+ const p=G.cur,hasC=p.contra.length>0;
+ let right,msg,pts;
+ const correct=docRules(G.day)&&p.docBad?'deny':hasC?'search':'pass';
+ if(act===correct){
+  pts=10;right=true;
+  if(act==='search'){const m=p.items.filter(i=>i.mark),hit=m.filter(i=>p.contra.includes(i)).length;
+   if(hit===p.contra.length&&m.length===hit){pts+=5;msg=`精準！沒收 ${p.contra.map(i=>ITEMS[i.k].cat).join('、')}，標記全對 +5`}
+   else msg=`沒收 ${p.contra.map(i=>ITEMS[i.k].cat).join('、')}`}
+  else msg=act==='deny'?`正確拒絕：${p.docBad}`:'旅客順利通過';
+ }else{
+  pts=-15;right=false;
+  if(correct==='deny')msg=`疏失：${p.docBad}卻沒有拒絕`;
+  else if(correct==='search')msg=`疏失：${p.contra.map(i=>ITEMS[i.k].cat).join('、')}${act==='pass'?'流出安檢區！':'沒有被開箱沒收'}`;
+  else msg=act==='search'?'行李沒問題，旅客被耽誤而客訴':'證件沒問題，旅客被錯誤拒絕';
+  if(act==='pass'&&correct==='search')pts=-25;
+ }
+ G.score+=pts;G.stat[right?'ok':'bad']++;
+ $('log').innerHTML=`<b class="${right?'g':'r'}">${right?'✔':'✘'} ${pts>0?'+':''}${pts}</b>　${msg}`;
+ G.queue--;next();
+}
+function next(){
+ if(G.queue<=0){endDay();return}
+ G.cur=makePax();showPax(true);hud();
+}
+
+/* ---------- 一天流程 ---------- */
+function startDay(){
+ G.queue=5+G.day*2;G.tmax=Math.max(60,100+G.day*10-G.day*5);G.time=G.tmax;G.stat={ok:0,bad:0};G.on=true;G.dayStart=G.score;
+ $('ov').hidden=true;$('log').textContent='';next();
+ clearInterval(G.tick);G.tick=setInterval(()=>{G.time--;hud();if(G.time<=0)endDay()},1000);
+}
+function endDay(){
+ if(!G.on)return;G.on=false;clearInterval(G.tick);
+ const left=Math.max(G.queue,0),pen=left*5;G.score-=pen;hud();
+ const earned=G.score-G.dayStart,fired=G.score<0;
+ $('card').innerHTML=`<h2>${fired?'你被解雇了':`第 ${G.day} 天下班`}</h2>
+  <p>${fired?'分數低於 0，主管請你明天不用來了。':left?`還有 ${left} 位旅客沒檢查，每人扣 5 分。`:'所有旅客都檢查完了，辛苦了。'}</p>
+  <div class="sum"><div><b class="mono">${G.stat.ok}</b><small>正確</small></div><div><b class="mono">${G.stat.bad}</b><small>失誤</small></div><div><b class="mono">${earned>0?'+':''}${earned}</b><small>今日得分</small></div></div>
+  <button id="nx">${fired?'重新開始':'進入下一天'}</button>`;
+ $('ov').hidden=false;
+ $('nx').onclick=()=>{if(fired)G={day:1,score:0};else G.day++;intro()};
+}
+function intro(){
+ const nw=RULES.filter(r=>r.d===G.day);
+ $('card').innerHTML=`<h2>${G.day===1?'歡迎上工，安檢員':`第 ${G.day} 天`}</h2>
+  <p>${G.day===1?'檢查 X 光影像，點擊可疑物品標記它，再決定放行、開箱沒收或拒絕登機。':nw.length?'主管交代了新規則：':'規則不變，但旅客更多、時間更緊。'}</p>
+  ${nw.length?`<ul>${nw.map(r=>`<li>${r.t}</li>`).join('')}</ul>`:''}
+  <button id="go">開始值勤</button>`;
+ $('ov').hidden=false;hud();$('go').onclick=startDay;$('go').focus();
+}
+
+/* ---------- 事件 ---------- */
+$('xsvg').addEventListener('click',e=>{const g=e.target.closest('.it');if(!g||!G.on)return;const o=G.cur.items[+g.dataset.i];o.mark=!o.mark;G.slide=false;drawBag(G.cur)});
+$('aPass').onclick=()=>decide('pass');$('aSearch').onclick=()=>decide('search');$('aDeny').onclick=()=>decide('deny');
+document.addEventListener('keydown',e=>{if(e.key==='1')decide('pass');if(e.key==='2')decide('search');if(e.key==='3')decide('deny')});
+const tg=(b,c)=>{$(b).onclick=()=>{const on=$('scr').classList.toggle(c);$(b).setAttribute('aria-pressed',on)}};
+tg('bGray','gray');tg('bInv','inv');
+
+G.queue=0;G.time=0;G.tmax=1;intro();
+}
+</script>
+</body>
+</html>

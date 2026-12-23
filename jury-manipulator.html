@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>陪審團操盤手</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@700;900&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 黑色幽默、荒謬法庭，像一場小型布袋戲
+   IDEA: 一座桃花心木陪審席，七張椅子就是棋盤
+   PICTURE: 陪審席本身：七張皮椅、角色、心證徽章與蓋章
+   COLOUR and TYPE: 桃花心木深棕為底、黃銅為輔、無罪青綠／有罪朱紅為重點；Noto Serif TC 標題 + Noto Sans TC 內文
+   LAYOUT: 頂部案件卷宗 → 陪審席（主畫面）→ 法庭紀錄 → 人力市場 */
+:root{color-scheme:dark;--bg:#2a1712;--wood:#4a2a1d;--wood2:#5e3826;--brass:#e0b05a;--ink:#f6ead8;--mute:#cdb79b;--ok:#3cc7a8;--bad:#ff5a4e;--paper:#f3e6cf;--paperInk:#2a1712}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Noto Serif TC","PMingLiU",serif;margin:0;line-height:1.1;text-wrap:balance}
+button{font:inherit;cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:0 18px}
+button:focus-visible,.seat:focus-visible,.card:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding:16px max(4vw,14px);background:#1c0f0b;border-bottom:3px solid var(--brass)}
+header h1{font-size:clamp(24px,4vw,34px);color:var(--brass)}
+.stats{display:flex;gap:10px;flex-wrap:wrap}
+.stat{background:var(--wood);padding:6px 14px;border-radius:999px;font-weight:700;white-space:nowrap}
+.tools{display:flex;gap:8px}
+.tools button{background:transparent;color:var(--mute);border:1px solid #6b4a36;min-height:38px;padding:0 12px;font-size:14px}
+.tools button[aria-pressed=true]{color:var(--ink);border-color:var(--brass)}
+main{max-width:1240px;margin:0 auto;padding:18px max(3vw,12px) 40px}
+.dossier{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px;margin-bottom:16px}
+.paper{background:var(--paper);color:var(--paperInk);border-radius:6px;padding:16px 18px;box-shadow:0 6px 0 #00000040}
+.paper h2{font-size:22px;margin-bottom:6px}
+.def{display:flex;gap:14px;align-items:flex-start}
+.def .face{font-size:54px;line-height:1;background:#e2cfae;border-radius:50%;width:76px;height:76px;display:grid;place-items:center;flex:none}
+.label{font-size:13px;color:#7a5a43;font-weight:700}
+.ability{margin-top:8px;background:#fff6e4;border-left:4px solid var(--brass);padding:6px 10px;font-size:15px}
+.evlist{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
+.evlist li{display:flex;justify-content:space-between;gap:10px;padding:6px 10px;background:#fff6e4;border-radius:6px;font-size:15px}
+.evlist li.now{background:var(--bad);color:#fff}
+.evlist li.done{opacity:.45;text-decoration:line-through}
+.evlist b{white-space:nowrap;color:#b3261e}.evlist li.now b{color:#fff}
+.court{background:linear-gradient(#6b3f2a,#3f2217);border-radius:16px;padding:18px 14px 22px;box-shadow:inset 0 -14px 0 #2b160f,0 10px 30px #0008;position:relative}
+.court h2{font-size:18px;color:var(--brass);margin:0 4px 12px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.court h2 small{font-family:"Noto Sans TC",sans-serif;font-weight:500;color:var(--mute);font-size:14px}
+.jury{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}
+.seat{position:relative;aspect-ratio:3/4;border-radius:14px 14px 8px 8px;background:radial-gradient(120% 80% at 50% 20%,#8a2f2a,#5a1b18);box-shadow:inset 0 -10px 0 #3b100e,inset 0 4px 0 #b4504a,0 6px 0 #1d0c08;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px;text-align:center;cursor:pointer;transition:transform .15s}
+.seat.empty{background:repeating-linear-gradient(135deg,#3a1f16 0 10px,#331b13 10px 20px);box-shadow:inset 0 0 0 2px #6b4a36}
+.seat.empty::after{content:"空位";color:#8b6a54;font-size:14px}
+.seat.target{box-shadow:inset 0 0 0 3px var(--brass),0 6px 0 #1d0c08}
+.seat.hostile{background:radial-gradient(120% 80% at 50% 20%,#3d4a5c,#232b38);box-shadow:inset 0 -10px 0 #161b24,inset 0 4px 0 #64748b,0 6px 0 #1d0c08}
+.seat .emo{font-size:clamp(30px,4.6vw,48px);line-height:1;filter:drop-shadow(0 4px 0 #0006)}
+.seat .nm{font-size:13px;font-weight:700;margin-top:6px;line-height:1.2}
+.seat .tag{position:absolute;top:6px;left:6px;font-size:12px;background:#0009;padding:1px 6px;border-radius:6px}
+.hp{position:absolute;top:-10px;right:-6px;min-width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:17px;border:3px solid #1c0f0b;background:var(--ok);color:#06231c}
+.hp.neg{background:var(--bad);color:#fff}.hp.zero{background:#9b8a78;color:#1c0f0b}
+.stamp{position:absolute;inset:auto 4px 12px;font-family:"Noto Serif TC",serif;font-weight:900;font-size:clamp(16px,2.4vw,24px);border:3px solid;border-radius:8px;transform:rotate(-12deg);background:#0007;animation:stamp .3s ease-out}
+.stamp.ok{color:var(--ok)}.stamp.no{color:var(--bad)}
+.float{position:absolute;top:30%;left:50%;transform:translateX(-50%);font-weight:900;font-size:20px;pointer-events:none;animation:fl 1s ease-out forwards;white-space:nowrap;text-shadow:0 2px 0 #000}
+.float.up{color:var(--ok)}.float.down{color:var(--bad)}.float.info{color:var(--brass);font-size:15px}
+.shake{animation:sh .35s}
+@keyframes fl{to{transform:translate(-50%,-40px);opacity:0}}
+@keyframes sh{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+@keyframes stamp{from{transform:rotate(-12deg) scale(2);opacity:0}}
+.log{margin-top:14px;background:#1c0f0b;border-radius:10px;padding:10px 14px;min-height:96px;max-height:140px;overflow:auto;font-size:15px}
+.log p{margin:2px 0;color:var(--mute)}.log p:first-child{color:var(--ink);font-weight:500}
+.market{margin-top:18px}
+.market .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.market h2{font-size:22px;color:var(--brass)}
+.shop{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.card{background:var(--wood);border:2px solid #6b4a36;border-radius:12px;padding:12px;cursor:pointer;display:flex;flex-direction:column;gap:4px;text-align:left;color:var(--ink);transition:transform .12s}
+.card:hover{transform:translateY(-3px)}
+.card.sel{border-color:var(--brass);background:var(--wood2);box-shadow:0 0 0 3px #e0b05a55}
+.card.poor{opacity:.5}
+.card.sold{visibility:hidden}
+.card .top{display:flex;justify-content:space-between;align-items:center}
+.card .emo{font-size:36px}
+.price{background:var(--brass);color:#2a1712;font-weight:900;border-radius:999px;padding:2px 10px;white-space:nowrap}
+.card .nm{font-weight:700}.card .d{font-size:14px;color:var(--mute)}
+.card .h{font-size:13px;color:var(--ok)}
+.go{background:var(--bad);color:#fff;font-weight:900;font-size:18px;padding:0 26px}
+.ghost{background:transparent;color:var(--ink);border:2px solid var(--brass)}
+button:disabled{opacity:.4;cursor:not-allowed}
+.hint{font-size:14px;color:var(--mute);margin:8px 0 0}
+.modal{position:fixed;inset:0;background:#000b;display:grid;place-items:center;padding:16px;z-index:9}
+.modal[hidden]{display:none}
+.modal .paper{max-width:540px;width:100%;padding:24px}
+.modal h2{font-size:clamp(26px,5vw,36px);margin-bottom:10px}
+.modal p{margin:8px 0}
+.modal .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.modal .btns button{background:var(--paperInk);color:var(--paper)}
+.modal .btns .ghost{color:var(--paperInk);border-color:var(--paperInk)}
+.modal ul{padding-left:20px;margin:8px 0}
+@media(max-width:760px){.dossier{grid-template-columns:minmax(0,1fr)}.jury{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 10px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>陪審團操盤手</h1>
+  <div class="stats">
+    <span class="stat" id="sCase">第 1 案</span>
+    <span class="stat" id="sCoin">💰 0 元</span>
+    <span class="stat" id="sStrike">✂️ 剔除權 0</span>
+  </div>
+  <div class="tools">
+    <button id="fast" aria-pressed="false">快轉</button>
+    <button id="mute" aria-pressed="false">靜音</button>
+    <button id="help">玩法</button>
+  </div>
+</header>
+
+<main>
+  <section class="dossier">
+    <div class="paper">
+      <div class="def">
+        <div class="face" id="dFace"></div>
+        <div>
+          <div class="label">被告</div>
+          <h2 id="dName"></h2>
+          <div><span class="label">罪名：</span><span id="dCharge"></span></div>
+        </div>
+      </div>
+      <div class="ability"><b>被告技能：</b><span id="dAb"></span></div>
+    </div>
+    <div class="paper">
+      <div class="label">檢方證據（開庭後依序出示）</div>
+      <ul class="evlist" id="evList"></ul>
+    </div>
+  </section>
+
+  <section class="court">
+    <h2>陪審席 <small id="need">七席中需 4 票「無罪」</small></h2>
+    <div class="jury" id="jury"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+  </section>
+
+  <section class="market" id="market">
+    <div class="bar">
+      <h2>人力市場</h2>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="ghost" id="reroll">重新找人（1 元）</button>
+        <button class="go" id="start">開庭！</button>
+      </div>
+    </div>
+    <div class="shop" id="shop"></div>
+    <p class="hint" id="hint">點選一位人選，再點空位讓他入座。點檢方安插的灰色陪審員可用剔除權踢掉；點自己人可退回並拿回錢。</p>
+  </section>
+</main>
+
+<div class="modal" id="modal"><div class="paper" id="mBody"></div></div>
+
+<script>
+{
+const J={
+  grandma:{n:'心軟阿嬤',e:'👵',c:2,h:2,d:'開庭時，左右鄰座心證 +1'},
+  nerd:{n:'宅男工程師',e:'🤓',c:2,h:2,d:'戴著耳機：擋下第一個打到他的證據'},
+  judge:{n:'退休法官',e:'🧓',c:4,h:3,d:'鄰座被證據打到時，傷害 -1'},
+  conspiracy:{n:'陰謀論阿伯',e:'🧐',c:3,h:2,d:'不信檢方：被證據打到反而 +1'},
+  influencer:{n:'網紅',e:'🤳',c:4,h:2,d:'宣判時，左右鄰座跟著他投票'},
+  temple:{n:'擲筊信徒',e:'🙏',c:2,h:2,d:'要投有罪前先擲筊，聖筊（50%）就改投無罪'},
+  vendor:{n:'夜市老闆',e:'🍢',c:1,h:2,d:'勝訴後你多賺 2 元'},
+  taxi:{n:'計程車司機',e:'🚕',c:3,h:3,d:'開庭時跟右邊鄰座狂聊：右鄰 +2'},
+  sleeper:{n:'打瞌睡大叔',e:'😴',c:1,h:1,d:'證據打不到他；宣判時半夢半醒，50% 投無罪'},
+  tutor:{n:'補習班名師',e:'📚',c:3,h:2,d:'開庭時，所有心證 ≤ 1 的人 +1'},
+  boba:{n:'手搖飲店員',e:'🧋',c:2,h:2,d:'每個證據後，隨機請一人喝飲料 +1'},
+  cousin:{n:'你表哥',e:'🤝',c:5,h:5,d:'沒有技能，就是很挺你'},
+  keyboard:{n:'鍵盤正義魔人',e:'😤',h:-2,d:'開庭時，左右鄰座 -1',bad:1},
+  cop:{n:'退休警察',e:'👮',h:-3,d:'「我看人很準。」',bad:1},
+  classmate:{n:'檢察官的同學',e:'🎓',h:-2,d:'每個證據後，隨機一人 -1',bad:1}
+};
+const POOL=Object.keys(J).filter(k=>!J[k].bad);
+const CASES=[
+ {def:'林小明',e:'🧑‍💼',charge:'偷吃同事冰箱裡的雞腿便當',ab:'沒有技能，只會一直流汗。',abf:null,
+  ev:[{n:'監視器畫面',t:'rand',d:2},{n:'便當盒上的指紋',t:'high',d:2}],bad:['keyboard'],strikes:1,reward:10},
+ {def:'王阿土',e:'👴',charge:'在公園餵鴿子，把鴿子餵到飛不起來',ab:'裝可憐：開庭時全體 +1',abf:'all1',
+  ev:[{n:'鳥類專家證詞',t:'all',d:1},{n:'胖鴿照片',t:'high',d:2},{n:'晨運阿姨目擊',t:'mid',d:1}],bad:['cop','keyboard'],strikes:2,reward:10},
+ {def:'凱文',e:'🏄',charge:'颱風天跑去海邊衝浪還開直播',ab:'粉絲應援：最左、最右兩席 +2',abf:'ends',
+  ev:[{n:'新聞畫面',t:'rand',d:2},{n:'氣象專家',t:'all',d:1},{n:'浪高數據',t:'high',d:2}],bad:['cop','classmate','keyboard'],strikes:3,reward:10},
+ {def:'珍珠小姐',e:'🕵️‍♀️',charge:'一夜之間偷走全台灣手搖飲的珍珠',ab:'請全場喝無珍奶：全體 +1，但隨機一人氣到 -2',abf:'pearl',
+  ev:[{n:'手搖飲公會證詞',t:'all',d:1},{n:'吸管上的 DNA',t:'high',d:2},{n:'超商監視器',t:'rand',d:2},{n:'檢察官結辯',t:'all',d:1}],bad:['cop','classmate','keyboard'],strikes:3,reward:0}
+];
+const TGT={rand:'隨機一人',high:'心證最高者',mid:'中間三席',all:'全體'};
+const $=id=>document.getElementById(id);
+let ci=0,coins=12,coinsAtStart=12,fails=0,strikes=0,S=[],shop=[],sel=-1,phase='setup',fast=false,muted=false,ctx=null;
+
+/* 音效 */
+function tone(f,dur,type='sine',vol=.12,delay=0){
+  if(muted)return;try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
+  const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+delay;o.type=type;o.frequency.setValueAtTime(f,t);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+dur)}catch(e){}
+}
+const sfx={gavel:()=>{tone(120,.12,'square',.15);tone(100,.15,'square',.15,.18)},up:()=>tone(720,.09,'triangle'),down:()=>tone(180,.14,'sawtooth',.08),
+  coin:()=>{tone(990,.06);tone(1320,.08,'sine',.12,.06)},stamp:()=>tone(70,.22,'triangle',.25),win:()=>[523,659,784,1046].forEach((f,i)=>tone(f,.2,'triangle',.12,i*.12)),
+  lose:()=>[392,330,262].forEach((f,i)=>tone(f,.3,'sawtooth',.07,i*.18))};
+const wait=ms=>new Promise(r=>setTimeout(r,fast?ms*.3:ms));
+const rnd=a=>a[Math.floor(Math.random()*a.length)];
+function log(t){const p=document.createElement('p');p.textContent=t;$('log').prepend(p)}
+
+/* 狀態與畫面 */
+function startCase(i,retry){
+  ci=i;const C=CASES[i];$('log').innerHTML='';if(!retry){coinsAtStart=coins;fails=0}else{fails++;coins=coinsAtStart+fails*3;log(`被告家屬多塞了 ${fails*3} 元同情費給你。`)}
+  strikes=C.strikes;S=Array(7).fill(null);
+  const spots=[0,1,2,3,4,5,6].sort(()=>Math.random()-.5);
+  C.bad.forEach((k,j)=>S[spots[j]]={k,h:J[k].h});
+  newShop();phase='setup';sel=-1;
+  log(`書記官：「本案被告 ${C.def}，罪名：${C.charge}。請辯方挑選陪審團。」`);
+  $('dFace').textContent=C.e;$('dName').textContent=C.def;$('dCharge').textContent=C.charge;$('dAb').textContent=C.ab;
+  $('evList').innerHTML=C.ev.map((e,j)=>`<li id="ev${j}"><span>${e.n}</span><b>${TGT[e.t]} -${e.d}</b></li>`).join('');
+  $('market').hidden=false;render();
+}
+function newShop(){shop=Array.from({length:4},()=>rnd(POOL))}
+function render(){
+  $('sCase').textContent=`第 ${ci+1} / ${CASES.length} 案`;$('sCoin').textContent=`💰 ${coins} 元`;$('sStrike').textContent=`✂️ 剔除權 ${strikes}`;
+  $('jury').innerHTML=S.map((s,i)=>{
+    if(!s)return `<div class="seat empty${sel>=0?' target':''}" id="seat${i}" data-i="${i}" tabindex="0" role="button" aria-label="空位 ${i+1}"></div>`;
+    const j=J[s.k];
+    return `<div class="seat${j.bad?' hostile':''}" id="seat${i}" data-i="${i}" tabindex="0" role="button" title="${j.d}" aria-label="${j.n}，心證 ${s.h}">
+      ${j.bad?'<span class="tag">檢方</span>':''}<span class="hp ${s.h<0?'neg':s.h==0?'zero':''}">${s.h>0?'+':''}${s.h}</span>
+      <span class="emo">${j.e}</span><span class="nm">${j.n}</span></div>`}).join('');
+  $('shop').innerHTML=shop.map((k,i)=>{
+    if(!k)return `<div class="card sold"></div>`;const j=J[k];
+    return `<button class="card${sel===i?' sel':''}${coins<j.c?' poor':''}" data-s="${i}"><span class="top"><span class="emo">${j.e}</span><span class="price">${j.c} 元</span></span>
+      <span class="nm">${j.n}</span><span class="h">初始心證 +${j.h}</span><span class="d">${j.d}</span></button>`}).join('');
+  $('reroll').disabled=coins<1||phase!=='setup';$('start').disabled=phase!=='setup';
+}
+function setH(i){const el=$('seat'+i),s=S[i];if(!el||!s)return;const b=el.querySelector('.hp');
+  b.textContent=(s.h>0?'+':'')+s.h;b.className='hp '+(s.h<0?'neg':s.h==0?'zero':'')}
+function float(i,t,c){const el=$('seat'+i);if(!el)return;const f=document.createElement('span');f.className='float '+c;f.textContent=t;el.appendChild(f);setTimeout(()=>f.remove(),1000)}
+function shake(i){const el=$('seat'+i);if(!el)return;el.classList.remove('shake');void el.offsetWidth;el.classList.add('shake')}
+
+/* 佈局操作 */
+$('shop').addEventListener('click',e=>{
+  const c=e.target.closest('[data-s]');if(!c||phase!=='setup')return;const i=+c.dataset.s,j=J[shop[i]];
+  if(coins<j.c){log(`你的錢不夠請${j.n}。`);return}
+  if(!S.includes(null)){log('陪審席已經坐滿了，先退掉一個人吧。');return}
+  sel=sel===i?-1:i;render();
+});
+$('jury').addEventListener('click',e=>{
+  const el=e.target.closest('.seat');if(!el||phase!=='setup')return;const i=+el.dataset.i,s=S[i];
+  if(!s){if(sel<0){log('先在下方人力市場選一個人。');return}
+    const k=shop[sel];coins-=J[k].c;S[i]={k,h:J[k].h};shop[sel]=null;sel=-1;sfx.coin();log(`${J[k].n}入座。`);render();return}
+  if(J[s.k].bad){if(strikes<1){log('剔除權已經用完了，只能讓他留下。');return}
+    strikes--;S[i]=null;sfx.stamp();log(`你行使剔除權：「${J[s.k].n}，謝謝你，你可以回家了。」`);render();return}
+  coins+=J[s.k].c;S[i]=null;log(`${J[s.k].n}被退回，拿回 ${J[s.k].c} 元。`);render();
+});
+$('jury').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.target.click()}});
+$('reroll').onclick=()=>{if(coins<1)return;coins--;sel=-1;newShop();sfx.coin();render()};
+
+/* 開庭 */
+function occ(){return S.map((s,i)=>s?i:-1).filter(i=>i>=0)}
+async function add(i,v){if(!S[i]||!v)return;S[i].h+=v;setH(i);float(i,(v>0?'+':'')+v,v>0?'up':'down');v>0?sfx.up():(sfx.down(),shake(i));await wait(260)}
+async function hit(i,d){
+  const s=S[i];if(!s)return;
+  if(s.k==='sleeper'){float(i,'呼嚕…','info');log('打瞌睡大叔：「呼嚕……」證據完全沒進到他耳朵。');await wait(300);return}
+  if(s.k==='nerd'&&!s.used){s.used=1;float(i,'沒在聽','info');log('宅男工程師拿下耳機：「蛤？剛剛有講什麼嗎？」');await wait(300);return}
+  if(s.k==='conspiracy'){log('陰謀論阿伯：「這證據一定是 P 圖！」');await add(i,1);return}
+  let dd=d;[i-1,i+1].forEach(n=>{if(S[n]&&S[n].k==='judge')dd--});
+  if(dd<d)log('退休法官碎念：「這種證據，在我那個年代是不收的。」');
+  await add(i,-Math.max(0,dd));
+}
+async function trial(){
+  phase='trial';sel=-1;render();$('market').hidden=true;const C=CASES[ci];
+  sfx.gavel();log('法官敲槌：「開庭！」');await wait(900);
+  if(C.abf){log(`被告技能：${C.ab}`);const o=occ();
+    if(C.abf==='all1')for(const i of o)await add(i,1);
+    if(C.abf==='ends'){await add(0,2);await add(6,2)}
+    if(C.abf==='pearl'){for(const i of o)await add(i,1);if(o.length)await add(rnd(o),-2)}
+    await wait(500)}
+  for(const i of occ()){const k=S[i].k;
+    if(k==='grandma'){log('心軟阿嬤：「這孩子看起來就很乖啊……」');await add(i-1,1);await add(i+1,1)}
+    if(k==='taxi'){log('計程車司機開始講他載過的奇怪客人……');await add(i+1,2)}
+    if(k==='tutor'){log('補習班名師：「這題很簡單，我們再看一次！」');for(const j of occ())if(S[j].h<=1)await add(j,1)}
+    if(k==='keyboard'){log('鍵盤正義魔人：「這種人就該關起來！」');await add(i-1,-1);await add(i+1,-1)}
+  }
+  await wait(500);
+  for(let n=0;n<C.ev.length;n++){const ev=C.ev[n];
+    document.querySelectorAll('.evlist li').forEach((li,j)=>li.className=j<n?'done':j===n?'now':'');
+    sfx.gavel();log(`檢察官：「請看證據——${ev.n}！」`);await wait(700);
+    const o=occ(),aw=o.filter(i=>S[i].k!=='sleeper');let t=[];
+    if(ev.t==='rand'&&o.length)t=[rnd(o)];
+    if(ev.t==='high'&&aw.length)t=[aw.reduce((a,b)=>S[b].h>S[a].h?b:a)];
+    if(ev.t==='mid')t=[2,3,4];if(ev.t==='all')t=o;
+    for(const i of t)await hit(i,ev.d);
+    for(const i of occ()){const k=S[i].k,o2=occ();
+      if(k==='boba'){log('手搖飲店員：「半糖少冰，請你喝！」');await add(rnd(o2),1)}
+      if(k==='classmate'){log('檢察官的同學偷偷跟旁邊的人說檢察官很厲害。');await add(rnd(o2),-1)}}
+    await wait(500)}
+  document.querySelectorAll('.evlist li').forEach(li=>li.className='done');
+  await verdict();
+}
+async function verdict(){
+  log('法官：「請陪審團宣讀評決。」');await wait(900);
+  const v=S.map(s=>s?s.h>0:null);
+  for(const i of occ()){const k=S[i].k;
+    if(k==='sleeper'){v[i]=Math.random()<.5;log(`打瞌睡大叔驚醒，隨口說：「${v[i]?'無罪':'有罪'}！」`)}
+    if(k==='temple'&&!v[i]){const ok=Math.random()<.5;log(ok?'擲筊信徒擲出聖筊！神明說無罪。':'擲筊信徒擲出笑筊……神明在笑，維持有罪。');if(ok)v[i]=true}}
+  for(const i of occ())if(S[i].k==='influencer'){[i-1,i+1].forEach(n=>{if(S[n])v[n]=v[i]});log(`網紅：「家人們，跟我投${v[i]?'無罪':'有罪'}！」左右鄰座跟風了。`)}
+  let yes=0;
+  for(let i=0;i<7;i++){const el=$('seat'+i);if(v[i]===null){continue}
+    const st=document.createElement('span');st.className='stamp '+(v[i]?'ok':'no');st.textContent=v[i]?'無罪':'有罪';el.appendChild(st);
+    sfx.stamp();if(v[i])yes++;await wait(450)}
+  await wait(600);sfx.gavel();
+  const win=yes>=4,C=CASES[ci];
+  log(`評決結果：無罪 ${yes} 票，有罪 ${7-yes} 票。`);
+  if(win){const bonus=occ().filter(i=>S[i].k==='vendor').length*2;coins+=C.reward+bonus;sfx.win();
+    if(ci===CASES.length-1)return showEnd();
+    modal(`<h2>無罪釋放！</h2><p>${C.def} 抱著你痛哭。無罪 <b>${yes}</b> 票。</p><p>律師費 ${C.reward} 元${bonus?`，夜市老闆加碼 ${bonus} 元`:''}。你現在有 ${coins} 元。</p>`,
+      [['下一案',()=>startCase(ci+1)]]);
+  }else{sfx.lose();
+    modal(`<h2>有罪！</h2><p>${C.def} 被法警帶走時一直回頭看你。無罪只有 <b>${yes}</b> 票，需要 4 票。</p><p>提示：看清楚檢方證據會打誰，把會被打的位置安排給扛得住的人。</p>`,
+      [['重審此案',()=>startCase(ci,true)],['從第一案重來',()=>{coins=12;startCase(0)}]]);
+  }
+}
+function showEnd(){
+  modal(`<h2>四案全勝</h2><p>隔天報紙頭條：「史上最強辯護律師，勝率百分之百！」</p><p>記者問你致勝的秘訣是什麼。你想了想——這四個案子，你從頭到尾都沒有看過任何一份證據。</p><p>你只看了陪審團。</p>`,
+    [['再玩一次',()=>{coins=12;startCase(0)}]]);
+}
+function modal(html,btns){
+  $('mBody').innerHTML=html+`<div class="btns">${btns.map((b,i)=>`<button data-b="${i}" class="${i?'ghost':''}">${b[0]}</button>`).join('')}</div>`;
+  $('modal').hidden=false;
+  $('mBody').querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{$('modal').hidden=true;btns[+b.dataset.b][1]()});
+  $('mBody').querySelector('button').focus();
+}
+function rules(first){
+  modal(`<h2>陪審團操盤手</h2><p>你是一名不太在乎證據的律師。你的必勝法：<b>挑對陪審團</b>。</p>
+  <ul><li>每案七個陪審席，檢方會先安插幾個敵對的人（灰色），用 ✂️ 剔除權把他們踢掉。</li>
+  <li>花錢從人力市場請人入座。每個人都有「心證」和古怪技能。</li>
+  <li>開庭後，檢方依序出示證據扣心證，技能會自動觸發。</li>
+  <li>宣判時心證大於 0 投「無罪」。七票中拿到 4 票就贏。</li></ul><p>剩下的錢會帶到下一案。</p>`,
+  [[first?'開始執業':'回到法庭',()=>{if(first)startCase(0)}]]);
+}
+$('start').onclick=()=>{if(phase!=='setup')return;if(!occ().some(i=>!J[S[i].k].bad)){log('至少請一個自己人吧……');return}trial()};
+$('fast').onclick=e=>{fast=!fast;e.target.setAttribute('aria-pressed',fast)};
+$('mute').onclick=e=>{muted=!muted;e.target.setAttribute('aria-pressed',muted)};
+$('help').onclick=()=>rules(false);
+startCase(0);rules(true);
+}
+</script>
+</body>
+</html>

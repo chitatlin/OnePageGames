@@ -1,0 +1,416 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>吱吱森林大作戰</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* 版面:標題 → 遊戲畫面 → 提示,由上往下排。單一森林配色(亮暗介面都一樣) */
+  :root {
+    color-scheme: light;
+    --page: #dfe8d2;      /* 苔蘚色底 */
+    --ink: #213019;       /* 深林綠文字 */
+    --bark: #6b4a2b;      /* 樹皮棕 */
+    --leaf: #3f7a35;      /* 葉綠 */
+    --frame: #2c4424;     /* 畫面外框 */
+    --font: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif;
+  }
+  body {
+    background: var(--page);
+    color: var(--ink);
+    font-family: var(--font);
+    padding-block: 8px 16px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .wrap { max-width: 800px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  h1 { margin: 0; font-size: clamp(22px, 5vw, 32px); letter-spacing: 0.08em; color: var(--leaf); text-wrap: balance; text-align: center; }
+  h1 span { color: var(--bark); }
+  canvas {
+    display: block; width: 100%; max-width: 800px; height: auto; aspect-ratio: 800 / 520;
+    border: 4px solid var(--frame); border-radius: 14px; background: #a9d6e8;
+    touch-action: manipulation; cursor: pointer; outline: none;
+  }
+  canvas:focus-visible { box-shadow: 0 0 0 4px #f2c94c; }
+  .tip { margin: 0; font-size: 15px; text-align: center; line-height: 1.6; }
+  kbd { background: #fff; border: 1px solid var(--bark); border-bottom-width: 3px; border-radius: 5px; padding: 0 6px; font-family: var(--font); color: var(--ink); }
+</style>
+
+<div class="wrap">
+  <h1>🌰 吱吱<span>森林</span>大作戰 🐹</h1>
+  <canvas id="cv" width="800" height="520" tabindex="0"></canvas>
+  <p class="tip">👆 先點一下畫面!<kbd>⬅️</kbd> <kbd>➡️</kbd> 選洞,<kbd>空白鍵</kbd> 丟松果。<br>鍵盤沒反應?用滑鼠點洞洞也能丟喔!</p>
+</div>
+
+<script>
+// ===== 所有可以調整的數字都在這裡 =====
+const SETTINGS = {
+  洞數: 10,
+  過關分數: 50,          // 每一關要拿到幾分
+  每關秒數: 60,
+  開始生命: 4,
+  關卡數: 5,
+  普通地鼠分數: 1,
+  金色地鼠分數: 5,
+  打到蜜蜂扣分: 1,
+  大松果顆數: 5,          // 吃到蘑菇後,可以丟幾顆大松果
+  丟松果間隔: 0.25,       // 秒
+  松果掉落速度: 1200,      // 每秒幾像素
+  // 每一關的難度(陣列長度要等於關卡數)
+  地鼠停留秒數: [3.2, 2.9, 2.6, 2.3, 2.0],
+  同時最多幾隻: [7, 7, 7, 8, 8],
+  冒出間隔秒數: [0.3, 0.28, 0.26, 0.24, 0.22],
+  刺蝟機率:     [0.10, 0.13, 0.16, 0.19, 0.22],
+  蜜蜂數量:     [1, 1, 2, 2, 3],
+  蜜蜂速度:     [90, 110, 130, 150, 170],
+  金色地鼠機率: 0.08,
+  蘑菇機率: 0.04,
+  蘋果機率: 0.035,
+};
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const W = 800, H = 520;
+const 地面Y = 380;                 // 洞口的高度
+const 洞距 = W / SETTINGS.洞數;
+function 洞X(i) { return 洞距 * i + 洞距 / 2; }
+
+// ===== 遊戲狀態 =====
+let state = 'start';  // start / playing / levelclear / retry / win / lose
+let 關卡 = 1, 分數 = 0, 生命 = SETTINGS.開始生命, 剩餘秒數 = SETTINGS.每關秒數;
+let 選的洞 = 4, 大松果剩 = 0, 丟的冷卻 = 0, 冒出計時 = 0, 總分 = 0;
+let 洞裡的東西 = [];   // 冒出來的地鼠、刺蝟、道具
+let 松果們 = [];
+let 蜜蜂們 = [];
+let 特效們 = [];        // 飄起來的字
+const keys = {};
+
+// ===== 音效(用程式產生「吱!」)=====
+let 音 = null;
+function 開聲音() {
+  if (音) return;
+  try { 音 = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { 音 = null; }
+}
+function 嗶(頻率, 結束頻率, 秒, 波形, 音量, 延遲) {
+  if (!音) return;
+  try {
+    const t = 音.currentTime + (延遲 || 0);
+    const o = 音.createOscillator(), g = 音.createGain();
+    o.type = 波形; o.frequency.setValueAtTime(頻率, t);
+    o.frequency.exponentialRampToValueAtTime(結束頻率, t + 秒);
+    g.gain.setValueAtTime(音量, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 秒);
+    o.connect(g); g.connect(音.destination); o.start(t); o.stop(t + 秒 + 0.02);
+  } catch (e) {}
+}
+function 音效(種類) {
+  if (種類 === '吱') { 嗶(1600, 2900, 0.07, 'triangle', 0.18); 嗶(2600, 1900, 0.09, 'triangle', 0.15, 0.08); }
+  if (種類 === '金') { [1046, 1318, 1568, 2093].forEach((f, i) => 嗶(f, f, 0.12, 'square', 0.07, i * 0.07)); }
+  if (種類 === '刺') { 嗶(220, 70, 0.3, 'sawtooth', 0.15); }
+  if (種類 === '蜂') { 嗶(170, 140, 0.2, 'sawtooth', 0.1); }
+  if (種類 === '好') { 嗶(880, 880, 0.1, 'sine', 0.15); 嗶(1320, 1320, 0.16, 'sine', 0.15, 0.1); }
+  if (種類 === '丟') { 嗶(500, 300, 0.06, 'sine', 0.06); }
+}
+
+// ===== 開始 / 重來 =====
+function 清空這一關() {
+  分數 = 0; 剩餘秒數 = SETTINGS.每關秒數;
+  洞裡的東西 = []; 松果們 = []; 特效們 = [];
+  大松果剩 = 0; 丟的冷卻 = 0; 冒出計時 = 0;
+  蜜蜂們 = [];
+  const n = SETTINGS.蜜蜂數量[關卡 - 1];
+  for (let i = 0; i < n; i++) {
+    蜜蜂們.push({ x: Math.random() * W, y: 190 + i * 35, 基準Y: 190 + i * 35,
+      方向: Math.random() < 0.5 ? 1 : -1, 相位: Math.random() * 6 });
+  }
+}
+function 重新開始() {
+  // 依照目前畫面決定:下一關、重來這關、或整個重新開始
+  if (state === 'levelclear') { 關卡++; 清空這一關(); state = 'playing'; return; }
+  if (state === 'retry') { 清空這一關(); state = 'playing'; return; }
+  關卡 = 1; 生命 = SETTINGS.開始生命; 總分 = 0; 選的洞 = 4;
+  清空這一關(); state = 'playing';
+}
+
+// ===== 丟松果 =====
+function 丟松果() {
+  if (state !== 'playing' || 丟的冷卻 > 0) return;
+  const 大 = 大松果剩 > 0;
+  if (大) 大松果剩--;
+  松果們.push({ 洞: 選的洞, x: 洞X(選的洞), y: 70, 大: 大, 死了: false });
+  丟的冷卻 = SETTINGS.丟松果間隔;
+  音效('丟');
+}
+function 加特效(x, y, 字, 顏色) { 特效們.push({ x, y, 字, 顏色, t: 0 }); }
+function 改分(n) {
+  分數 = Math.max(0, 分數 + n);
+  if (n > 0) 總分 += n;
+  if (分數 >= SETTINGS.過關分數) {
+    if (關卡 >= SETTINGS.關卡數) state = 'win'; else state = 'levelclear';
+  }
+}
+
+// 松果打到洞口時
+function 打到洞(c) {
+  const 目標洞 = c.大 ? [c.洞 - 1, c.洞, c.洞 + 1] : [c.洞];
+  for (const o of 洞裡的東西) {
+    if (目標洞.indexOf(o.洞) < 0 || o.被打 || o.上升 < 0.5) continue;
+    o.被打 = true; o.階段 = 'fall';
+    const x = 洞X(o.洞);
+    if (o.種類 === '地鼠') { 改分(SETTINGS.普通地鼠分數); 加特效(x, 320, '+1 吱!', '#fff'); 音效('吱'); }
+    else if (o.種類 === '金色') { 改分(SETTINGS.金色地鼠分數); 加特效(x, 320, '+5 ✨', '#ffd84a'); 音效('金'); }
+    else if (o.種類 === '刺蝟') { 生命--; 加特效(x, 320, '哎呀!-1 ❤️', '#ff8a7a'); 音效('刺'); if (生命 <= 0) state = 'lose'; }
+    else if (o.種類 === '蘑菇') { 大松果剩 = SETTINGS.大松果顆數; 加特效(x, 320, '大松果!', '#ffd0f0'); 音效('好'); }
+    else if (o.種類 === '蘋果') { 生命++; 加特效(x, 320, '+1 ❤️', '#ff9f9f'); 音效('好'); }
+    if (state !== 'playing') return;
+  }
+}
+
+// ===== 每一格畫面的更新 =====
+function 更新(dt) {
+  for (const f of 特效們) { f.t += dt; f.y -= 40 * dt; }
+  特效們 = 特效們.filter(f => f.t < 0.9);
+  if (state !== 'playing') return;
+  const L = 關卡 - 1;
+
+  剩餘秒數 -= dt;
+  if (剩餘秒數 <= 0) { 剩餘秒數 = 0; state = 'retry'; return; }
+  if (丟的冷卻 > 0) 丟的冷卻 -= dt;
+
+  // 冒出新的東西
+  冒出計時 += dt;
+  if (冒出計時 >= SETTINGS.冒出間隔秒數[L]) {
+    冒出計時 = 0;
+    if (洞裡的東西.length < SETTINGS.同時最多幾隻[L]) {
+      const 空洞 = [];
+      for (let i = 0; i < SETTINGS.洞數; i++) if (!洞裡的東西.some(o => o.洞 === i)) 空洞.push(i);
+      if (空洞.length) {
+        const r = Math.random();
+        let 種類 = '地鼠';
+        let p = SETTINGS.刺蝟機率[L];
+        if (r < p) 種類 = '刺蝟';
+        else if (r < (p += SETTINGS.金色地鼠機率)) 種類 = '金色';
+        else if (r < (p += SETTINGS.蘑菇機率)) 種類 = '蘑菇';
+        else if (r < (p += SETTINGS.蘋果機率)) 種類 = '蘋果';
+        洞裡的東西.push({ 洞: 空洞[Math.floor(Math.random() * 空洞.length)], 種類,
+          上升: 0, 階段: 'rise', 停留: SETTINGS.地鼠停留秒數[L], 被打: false });
+      }
+    }
+  }
+  // 冒上來、停一下、縮回去
+  for (const o of 洞裡的東西) {
+    if (o.階段 === 'rise') { o.上升 += dt / 0.15; if (o.上升 >= 1) { o.上升 = 1; o.階段 = 'stay'; } }
+    else if (o.階段 === 'stay') { o.停留 -= dt; if (o.停留 <= 0) o.階段 = 'fall'; }
+    else { o.上升 -= dt / (o.被打 ? 0.12 : 0.2); }
+  }
+  洞裡的東西 = 洞裡的東西.filter(o => o.上升 > 0 || o.階段 === 'rise');
+
+  // 蜜蜂飛來飛去
+  for (const b of 蜜蜂們) {
+    b.x += b.方向 * SETTINGS.蜜蜂速度[L] * dt;
+    if (b.x < 20) { b.x = 20; b.方向 = 1; }
+    if (b.x > W - 20) { b.x = W - 20; b.方向 = -1; }
+    b.相位 += dt * 3;
+    b.y = b.基準Y + Math.sin(b.相位) * 22;
+  }
+
+  // 松果往下掉
+  for (const c of 松果們) {
+    c.y += SETTINGS.松果掉落速度 * dt;
+    if (!c.大) {
+      for (const b of 蜜蜂們) {
+        if (Math.hypot(b.x - c.x, b.y - c.y) < 34) {
+          c.死了 = true;
+          改分(-SETTINGS.打到蜜蜂扣分);
+          加特效(c.x, c.y, '嗡!-1', '#ffe066'); 音效('蜂');
+          break;
+        }
+      }
+    }
+    if (!c.死了 && c.y >= 地面Y - 30) { c.死了 = true; 打到洞(c); }
+    if (state !== 'playing') return;
+  }
+  松果們 = 松果們.filter(c => !c.死了);
+}
+
+// ===== 畫畫 =====
+const 背景樹 = [];
+for (let i = 0; i < 16; i++) 背景樹.push({ x: i * 55 + (i % 3) * 12, h: 110 + (i * 37) % 70, 深: i % 2 });
+const 圖示 = { 地鼠: '🐹', 金色: '🐹', 刺蝟: '🦔', 蘑菇: '🍄', 蘋果: '🍎' };
+
+function 畫背景() {
+  const g = ctx.createLinearGradient(0, 0, 0, 地面Y);
+  g.addColorStop(0, '#9fd3e6'); g.addColorStop(1, '#d8efc8');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // 遠方的樹
+  for (const t of 背景樹) {
+    ctx.fillStyle = t.深 ? '#5f9a52' : '#78b065';
+    ctx.beginPath(); ctx.moveTo(t.x, 地面Y); ctx.lineTo(t.x + 30, 地面Y - t.h); ctx.lineTo(t.x + 60, 地面Y); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(t.x + 6, 地面Y - t.h * 0.45); ctx.lineTo(t.x + 30, 地面Y - t.h - 20); ctx.lineTo(t.x + 54, 地面Y - t.h * 0.45); ctx.fill();
+  }
+  // 草地和泥土
+  ctx.fillStyle = '#5c9a3e'; ctx.fillRect(0, 地面Y - 8, W, 26);
+  ctx.fillStyle = '#7a5532'; ctx.fillRect(0, 地面Y + 18, W, H - 地面Y - 18);
+  ctx.fillStyle = '#6b4a2b';
+  for (let i = 0; i < 40; i++) ctx.fillRect((i * 97) % W, 地面Y + 40 + (i * 53) % 90, 6, 4);
+}
+
+function 畫洞和住戶() {
+  for (let i = 0; i < SETTINGS.洞數; i++) {
+    ctx.fillStyle = '#2a1a0e';
+    ctx.beginPath(); ctx.ellipse(洞X(i), 地面Y, 32, 11, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  for (const o of 洞裡的東西) {
+    const x = 洞X(o.洞);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x - 40, 0, 80, 地面Y + 2); ctx.clip();
+    const y = 地面Y + 34 - o.上升 * 62;
+    if (o.種類 === '金色') {
+      ctx.fillStyle = 'rgba(255, 214, 64, 0.75)';
+      ctx.beginPath(); ctx.arc(x, y, 30, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.font = '50px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(圖示[o.種類], x, y);
+    if (o.種類 === '金色') { ctx.font = '20px serif'; ctx.fillText('⭐', x + 22, y - 24); }
+    ctx.restore();
+  }
+  // 洞口前面的土
+  for (let i = 0; i < SETTINGS.洞數; i++) {
+    ctx.fillStyle = '#8b5e34';
+    ctx.beginPath(); ctx.ellipse(洞X(i), 地面Y + 4, 36, 10, 0, 0, Math.PI); ctx.fill();
+  }
+}
+
+function 畫選擇和松果() {
+  const x = 洞X(選的洞);
+  // 虛線瞄準線
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.setLineDash([6, 8]); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x, 90); ctx.lineTo(x, 地面Y - 40); ctx.stroke(); ctx.setLineDash([]);
+  if (大松果剩 > 0) {
+    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.fillRect(洞X(Math.max(0, 選的洞 - 1)) - 洞距 / 2, 90, 洞距 * (選的洞 === 0 || 選的洞 === SETTINGS.洞數 - 1 ? 2 : 3), 地面Y - 100);
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '22px serif'; ctx.fillText('▼', x, 46 + Math.sin(Date.now() / 200) * 3);
+  ctx.font = (大松果剩 > 0 ? 46 : 30) + 'px serif'; ctx.fillText('🌰', x, 72);
+  for (const c of 松果們) { ctx.font = (c.大 ? 52 : 30) + 'px serif'; ctx.fillText('🌰', c.x, c.y); }
+  for (const b of 蜜蜂們) {
+    ctx.save(); ctx.translate(b.x, b.y); if (b.方向 > 0) ctx.scale(-1, 1);
+    ctx.font = '38px serif'; ctx.fillText('🐝', 0, 0); ctx.restore();
+  }
+}
+
+function 畫上面資訊() {
+  ctx.fillStyle = 'rgba(33, 48, 25, 0.72)';
+  ctx.fillRect(0, 0, W, 32);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 18px ' + getComputedStyle(document.body).fontFamily;
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.fillText('第 ' + 關卡 + ' 關   ⭐ ' + 分數 + ' / ' + SETTINGS.過關分數, 12, 17);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 剩餘秒數 <= 10 ? '#ffb3a7' : '#fff';
+  ctx.fillText('⏰ ' + Math.ceil(剩餘秒數), W / 2, 17);
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'right';
+  const 愛心 = 生命 <= 6 ? '❤️'.repeat(Math.max(0, 生命)) : '❤️ × ' + 生命;
+  ctx.fillText((大松果剩 > 0 ? '🍄大松果 ×' + 大松果剩 + '   ' : '') + 愛心, W - 12, 17);
+}
+
+function 畫特效() {
+  ctx.textAlign = 'center'; ctx.font = 'bold 22px ' + getComputedStyle(document.body).fontFamily;
+  for (const f of 特效們) {
+    ctx.globalAlpha = Math.max(0, 1 - f.t / 0.9);
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(40,25,10,0.8)';
+    ctx.strokeText(f.字, f.x, f.y); ctx.fillStyle = f.顏色; ctx.fillText(f.字, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function 畫大字卡(標題, 行們, 按鈕字) {
+  ctx.fillStyle = 'rgba(20, 35, 15, 0.78)'; ctx.fillRect(0, 0, W, H);
+  const 字體 = getComputedStyle(document.body).fontFamily;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffe28a'; ctx.font = 'bold 44px ' + 字體; ctx.fillText(標題, W / 2, 110);
+  ctx.fillStyle = '#fff'; ctx.font = '21px ' + 字體;
+  行們.forEach((s, i) => ctx.fillText(s, W / 2, 175 + i * 34));
+  ctx.fillStyle = '#f2c94c';
+  const bw = 330, by = 175 + 行們.length * 34 + 20;
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(W / 2 - bw / 2, by, bw, 52, 26) : ctx.rect(W / 2 - bw / 2, by, bw, 52); ctx.fill();
+  ctx.fillStyle = '#2c4424'; ctx.font = 'bold 22px ' + 字體; ctx.fillText(按鈕字, W / 2, by + 27);
+}
+
+function 畫畫面() {
+  畫背景(); 畫洞和住戶(); 畫選擇和松果(); 畫上面資訊(); 畫特效();
+  if (state === 'start') {
+    畫大字卡('吱吱森林大作戰', [
+      '⬅️ ➡️ 選洞洞,空白鍵丟松果 🌰',
+      '🐹 地鼠 +1 分   ✨🐹 金色地鼠 +5 分',
+      '🦔 刺蝟不能打!打到扣一條命',
+      '🐝 蜜蜂會把松果彈開,還會扣 1 分',
+      '🍄 蘑菇:大松果打 3 個洞   🍎 蘋果:加一條命',
+      '每關 60 秒拿到 50 分過關,一共 5 關!'
+    ], '👆 點一下畫面開始!');
+  } else if (state === 'levelclear') {
+    畫大字卡('第 ' + 關卡 + ' 關過關!🎉', ['你拿到 ' + 分數 + ' 分!', '下一關地鼠會更快,刺蝟和蜜蜂也更多喔 🦔🐝'], '👆 點一下,下一關!');
+  } else if (state === 'retry') {
+    畫大字卡('時間到!⏰', ['這一關拿到 ' + 分數 + ' 分,差一點點!', '命不會少,再挑戰一次第 ' + 關卡 + ' 關吧 💪'], '👆 點一下,再試一次');
+  } else if (state === 'win') {
+    畫大字卡('你是森林英雄!🏆', ['5 關全部過關了!', '總共打到 ' + 總分 + ' 分 🌰🐹'], '👆 點一下,再玩一次');
+  } else if (state === 'lose') {
+    畫大字卡('被刺蝟刺光光了 🦔', ['你玩到第 ' + 關卡 + ' 關,總共 ' + 總分 + ' 分', '下次看清楚再丟喔!'], '👆 點一下,再玩一次');
+  }
+  // 常駐操作提示
+  ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.textAlign = 'center';
+  ctx.font = '15px ' + getComputedStyle(document.body).fontFamily;
+  ctx.fillText(用過鍵盤 ? '⬅️ ➡️ 選洞   空白鍵 丟松果' : '👆 鍵盤沒反應?先點一下畫面,或直接用滑鼠點洞洞', W / 2, H - 14);
+}
+
+// ===== 操作:鍵盤 =====
+let 用過鍵盤 = false;
+function 取得焦點() { try { window.focus(); cv.focus(); } catch (e) {} }
+// 用 e.code(實體按鍵位置)判斷,才不會被中文輸入法/Caps Lock/Shift 影響
+function 鍵名(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c === 'Space') return ' ';
+  if (c.indexOf('Arrow') === 0) return c;
+  const k = e.key || '';
+  return k.length === 1 ? k.toLowerCase() : k;
+}
+const 遊戲鍵 = ['ArrowLeft', 'ArrowRight', 'a', 'd', ' '];
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e);
+  if (遊戲鍵.indexOf(k) < 0) return;
+  e.preventDefault(); 用過鍵盤 = true; 開聲音();
+  keys[k] = true;
+  if (state !== 'playing') { if (k === ' ' && !e.repeat) 重新開始(); return; }
+  if (k === 'ArrowLeft' || k === 'a') 選的洞 = Math.max(0, 選的洞 - 1);
+  if (k === 'ArrowRight' || k === 'd') 選的洞 = Math.min(SETTINGS.洞數 - 1, 選的洞 + 1);
+  if (k === ' ') 丟松果();
+});
+window.addEventListener('keyup', e => { keys[鍵名(e)] = false; });
+
+// ===== 操作:滑鼠 / 手指(備援)=====
+function 滑鼠洞(e) {
+  const r = cv.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * W;
+  return Math.max(0, Math.min(SETTINGS.洞數 - 1, Math.floor(x / 洞距)));
+}
+cv.addEventListener('pointerdown', e => {
+  取得焦點(); 開聲音();
+  if (state !== 'playing') { 重新開始(); return; }
+  選的洞 = 滑鼠洞(e); 丟松果();
+});
+cv.addEventListener('pointermove', e => {
+  if (state === 'playing' && e.pointerType === 'mouse') 選的洞 = 滑鼠洞(e);
+});
+window.addEventListener('pointerdown', 取得焦點);
+取得焦點();
+
+// ===== 主迴圈(只啟動一次)=====
+let 上一次 = 0;
+function loop(t) {
+  const dt = 上一次 ? Math.min(0.05, (t - 上一次) / 1000) : 0;
+  上一次 = t;
+  更新(dt); 畫畫面();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+
+</body></html>

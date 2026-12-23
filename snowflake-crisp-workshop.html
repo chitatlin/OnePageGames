@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>雪花酥工坊</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: warm, hands-on kitchen; a cooking sim, not a cartoon
+   IDEA: a top-down camera over a real stovetop and baking tray, like an ASMR cooking short
+   PICTURE: the canvas itself: nonstick pan on black glass cooktop, marble counter, real ingredients
+   COLOUR and TYPE: marble white + cooktop black, strawberry red accent; Noto Sans TC
+   LAYOUT: game canvas left, recipe-card control panel right; stacks under 860px */
+:root{color-scheme:light;--bg:#efe8dd;--card:#fffaf3;--ink:#2a1c13;--mute:#7a6656;--line:#e3d7c7;--red:#cf3448;--ok:#4f8a3c}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#17120f;--card:#231b16;--ink:#f2e8db;--mute:#b8a594;--line:#3b2f27;--ok:#79b862}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#17120f;--card:#231b16;--ink:#f2e8db;--mute:#b8a594;--line:#3b2f27;--ok:#79b862}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:18px max(3vw,12px) 40px}
+header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0;font-weight:900;letter-spacing:.02em}
+header p{margin:0;color:var(--mute);font-size:15px}
+.game{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start}
+@media(max-width:860px){.game{grid-template-columns:minmax(0,1fr)}}
+.stage{border-radius:18px;overflow:hidden;box-shadow:0 10px 30px rgba(40,25,10,.18);background:#ece6dc}
+canvas{display:block;width:100%;height:auto;aspect-ratio:4/3;touch-action:none;cursor:crosshair}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:16px}
+.steps{display:flex;gap:5px}.steps i{flex:1;height:6px;border-radius:3px;background:var(--line)}.steps i.done{background:var(--mute)}.steps i.on{background:var(--red)}
+small{color:var(--mute);font-size:13px}
+h2{margin:2px 0 6px;font-size:24px;line-height:1.15}
+#tip{margin:0;font-size:15px;color:var(--mute)}
+.m{margin-bottom:10px}.ml{display:flex;justify-content:space-between;font-size:14px;margin-bottom:4px}.ml b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{position:relative;height:12px;border-radius:6px;background:var(--line);overflow:hidden}
+.bar .z{position:absolute;top:0;bottom:0;background:rgba(79,138,60,.3);border-inline:2px solid var(--ok)}
+.bar i{position:absolute;left:0;top:3px;bottom:3px;border-radius:3px;background:var(--ink);transition:width .12s}
+.bar.bad i{background:var(--red)}
+.lbl{font-size:14px;margin-bottom:6px}
+.heat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.heat button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);font:500 15px inherit;font-family:inherit;cursor:pointer}
+.heat button.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.go{min-height:52px;border:0;border-radius:12px;background:var(--red);color:#fff;font:700 18px "Noto Sans TC",sans-serif;cursor:pointer}
+.go:disabled{opacity:.4;cursor:not-allowed}
+#why{margin:-8px 0 0;font-size:14px;color:var(--red);min-height:1.2em}
+.res .big{font-size:46px;font-weight:900;line-height:1}.res .stars{font-size:26px;color:var(--red);letter-spacing:4px}
+.res table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}.res td{padding:4px 0;border-bottom:1px solid var(--line)}.res td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.res p{font-size:15px;margin:10px 0 0}
+.recipe{margin-top:22px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:20px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px}
+@media(max-width:700px){.recipe{grid-template-columns:minmax(0,1fr)}}
+.recipe h3{margin:0 0 8px;font-size:18px}.recipe ul,.recipe ol{margin:0;padding-inline-start:1.3em;font-size:15px}.recipe li{margin-bottom:4px}
+.note{font-size:13px;color:var(--mute);margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>雪花酥工坊</h1><p>從融化奶油到切塊，照真實步驟做一盤雪花酥</p></header>
+<div class="game">
+  <div class="stage"><canvas id="cv" width="960" height="720"></canvas></div>
+  <div class="panel">
+    <div class="steps" id="steps"></div>
+    <div><small id="kick"></small><h2 id="ttl"></h2><p id="tip"></p></div>
+    <div id="meters"></div>
+    <div id="heatbox"><div class="lbl">爐火</div><div class="heat" id="heat">
+      <button data-h="0">關</button><button data-h="1">小火</button><button data-h="2">中火</button><button data-h="3">大火</button></div></div>
+    <div id="res" class="res" hidden></div>
+    <button id="go" class="go"></button>
+    <p id="why"></p>
+  </div>
+</div>
+<section class="recipe">
+  <div><h3>常見配方比例</h3><ul>
+    <li>無鹽奶油 45 g</li><li>白色棉花糖 150 g</li><li>全脂奶粉 40 g（另備表面用）</li><li>小圓鹹餅乾 140 g</li><li>堅果＋蔓越莓乾 約 100 g</li></ul>
+    <p class="note">比例整理自多篇家庭食譜，可依喜好調整。</p></div>
+  <div><h3>遊戲裡的每一步都對應真實做法</h3><ol>
+    <li>不沾鍋小火融化奶油，全程小火。</li>
+    <li>下棉花糖翻炒到沒有硬心就好；炒成水狀成品會變硬。</li>
+    <li>加奶粉拌到看不見乾粉、顏色微黃。</li>
+    <li>關火後加餅乾和果乾，由外往內翻拌，避免餅乾碎掉。</li>
+    <li>趁熱倒進烤盤整形，推平到四個角。</li>
+    <li>表面篩上奶粉，放涼後切成小方塊，密封保存防受潮。</li></ol></div>
+</section>
+</div>
+<script>
+{
+if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){r=Array.isArray(r)?r[0]:r||0;r=Math.min(r,w/2,h/2);this.moveTo(x+r,y);this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);this.closePath();return this};
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const W=960,H=720,PX=520,PY=370,PR=245,TX=230,TY=90,TS=540,N=40;
+let dpr=Math.min(2,window.devicePixelRatio||1);cv.width=W*dpr;cv.height=H*dpr;
+const rnd=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,t)=>a+(b-a)*t;
+const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+const ell=(g,x,y,rx,ry,r)=>{g.beginPath();g.ellipse(x,y,Math.max(.1,rx),Math.max(.1,ry),r||0,0,Math.PI*2)};
+
+/* ---------- static textures ---------- */
+const bg=mk(W,H);{const g=bg.getContext('2d');g.fillStyle='#ece6dc';g.fillRect(0,0,W,H);
+ for(let i=0;i<5000;i++){g.fillStyle=`rgba(120,110,100,${Math.random()*.05})`;g.fillRect(rnd(0,W),rnd(0,H),rnd(1,3),rnd(1,3))}
+ for(let i=0;i<16;i++){g.strokeStyle=`rgba(110,100,95,${rnd(.05,.2)})`;g.lineWidth=rnd(.5,2.4);g.beginPath();let x=rnd(-100,W),y=rnd(-100,H);g.moveTo(x,y);
+  for(let k=0;k<6;k++){const nx=x+rnd(60,220),ny=y+rnd(40,180);g.bezierCurveTo(x+rnd(-80,200),y+rnd(-60,160),nx+rnd(-60,60),ny+rnd(-60,60),nx,ny);x=nx;y=ny}g.stroke()}}
+const panTex=mk(PR*2,PR*2);{const g=panTex.getContext('2d');const gr=g.createRadialGradient(PR*.75,PR*.7,10,PR,PR,PR);gr.addColorStop(0,'#4a4c51');gr.addColorStop(1,'#1a1b1e');g.fillStyle=gr;ell(g,PR,PR,PR,PR);g.fill();
+ for(let i=0;i<3000;i++){const a=rnd(0,7),r=Math.sqrt(Math.random())*PR;g.fillStyle=`rgba(255,255,255,${rnd(0,.07)})`;g.fillRect(PR+Math.cos(a)*r,PR+Math.sin(a)*r,1.5,1.5)}
+ for(let r=14;r<PR;r+=5){g.strokeStyle=`rgba(255,255,255,${rnd(0,.03)})`;g.beginPath();g.arc(PR,PR,r,0,7);g.stroke()}}
+const parC=mk(TS,TS);{const g=parC.getContext('2d');g.fillStyle='#ebdfc8';g.fillRect(0,0,TS,TS);
+ for(let i=0;i<9;i++){g.strokeStyle=`rgba(150,120,80,${rnd(.05,.12)})`;g.lineWidth=1;g.beginPath();g.moveTo(rnd(0,TS),0);g.lineTo(rnd(0,TS),TS);g.stroke()}
+ for(let i=0;i<2500;i++){g.fillStyle=`rgba(140,110,70,${rnd(0,.06)})`;g.fillRect(rnd(0,TS),rnd(0,TS),2,2)}}
+const noiseC=mk(TS,TS);{const g=noiseC.getContext('2d');for(let i=0;i<9000;i++){g.fillStyle=Math.random()<.5?`rgba(255,255,255,${rnd(.1,.4)})`:`rgba(150,110,60,${rnd(.05,.2)})`;g.fillRect(rnd(0,TS),rnd(0,TS),rnd(1,3),rnd(1,3))}}
+const trayC=mk(TS,TS),small=mk(N,N),sctx=small.getContext('2d'),img=sctx.createImageData(N,N);
+const dots=Array.from({length:3800},()=>{const x=rnd(0,TS),y=rnd(0,TS);return{x,y,c:Math.floor(y/TS*20)*20+Math.floor(x/TS*20),th:rnd(.05,1.5)}});
+
+/* ---------- ingredient drawing ---------- */
+function biscuit(g,x,y,r,rot,br){g.save();g.translate(x,y);g.rotate(rot);g.fillStyle='rgba(60,30,10,.28)';ell(g,2,3,r,r*.95);g.fill();
+ const gr=g.createRadialGradient(-r*.35,-r*.35,1,0,0,r);gr.addColorStop(0,'#f6d28c');gr.addColorStop(.7,'#dc9c48');gr.addColorStop(1,'#a3652a');g.fillStyle=gr;
+ if(br){g.beginPath();g.arc(-3,0,r,Math.PI*.5,Math.PI*1.5);g.closePath();g.fill();g.beginPath();g.arc(4,3,r,-Math.PI*.5,Math.PI*.5);g.closePath();g.fill()}
+ else{ell(g,0,0,r,r);g.fill();g.fillStyle='rgba(115,65,22,.6)';for(const[a,b]of[[0,0],[-.45,-.2],[.45,.2],[-.15,.45],[.2,-.45]]){ell(g,a*r,b*r,1.4,1.4);g.fill()}}g.restore()}
+function cran(g,x,y,s,rot){g.save();g.translate(x,y);g.rotate(rot);const gr=g.createRadialGradient(-3*s,-3*s,1,0,0,9*s);gr.addColorStop(0,'#d63a4c');gr.addColorStop(1,'#6a0e1c');g.fillStyle=gr;
+ g.beginPath();g.moveTo(-9*s,0);g.bezierCurveTo(-8*s,-8*s,6*s,-7*s,9*s,-s);g.bezierCurveTo(8*s,6*s,-5*s,8*s,-9*s,0);g.fill();g.strokeStyle='rgba(255,200,200,.4)';g.lineWidth=1;g.beginPath();g.moveTo(-4*s,-3*s);g.quadraticCurveTo(0,-5*s,4*s,-3*s);g.stroke();g.restore()}
+function nut(g,x,y,s,rot){g.save();g.translate(x,y);g.rotate(rot);g.fillStyle='#6b3f4a';ell(g,0,0,10*s,6.5*s);g.fill();const gr=g.createRadialGradient(-2*s,-2*s,1,0,0,9*s);gr.addColorStop(0,'#cddc80');gr.addColorStop(1,'#6c872c');g.fillStyle=gr;ell(g,.5*s,.3*s,8*s,5*s);g.fill();g.restore()}
+const item=(g,o,x,y,s)=>o.t==0?biscuit(g,x,y,13*s,o.rot,o.br):o.t==1?cran(g,x,y,s,o.rot):nut(g,x,y,s,o.rot);
+function mm(g,x,y,r,a){if(a<=0)return;g.globalAlpha=a;g.fillStyle='rgba(60,50,40,.3)';ell(g,x+3,y+6,r,r);g.fill();g.fillStyle='#d9d2c5';ell(g,x,y+4,r,r);g.fill();
+ const gr=g.createRadialGradient(x-r*.3,y-r*.3,1,x,y,r);gr.addColorStop(0,'#fff');gr.addColorStop(1,'#ebe5da');g.fillStyle=gr;ell(g,x,y,r,r);g.fill();g.globalAlpha=1}
+function blob(g,cx,cy,R,c,wob,a){g.globalAlpha=a;g.beginPath();for(let k=0;k<=48;k++){const t=k/48*Math.PI*2,rr=R*(1+.05*Math.sin(t*3+wob)+.035*Math.sin(t*5-wob*1.7));k?g.lineTo(cx+Math.cos(t)*rr,cy+Math.sin(t)*rr):g.moveTo(cx+Math.cos(t)*rr,cy+Math.sin(t)*rr)}g.closePath();
+ g.save();g.shadowColor='rgba(0,0,0,.5)';g.shadowBlur=18;g.shadowOffsetY=6;const gr=g.createRadialGradient(cx-R*.35,cy-R*.4,R*.1,cx,cy,R*1.05);
+ gr.addColorStop(0,`rgb(${c.map(v=>Math.min(255,v+8)|0)})`);gr.addColorStop(.75,`rgb(${c.map(v=>v|0)})`);gr.addColorStop(1,`rgb(${c.map(v=>v*.8|0)})`);g.fillStyle=gr;g.fill();g.restore();
+ g.save();g.clip();g.strokeStyle='rgba(255,255,255,.4)';g.lineWidth=3;for(let i=0;i<5;i++){g.beginPath();g.arc(cx,cy,R*(.22+i*.15),wob*.8+i,wob*.8+i+1.1);g.stroke()}g.restore();g.globalAlpha=1}
+
+/* ---------- state ---------- */
+let S,G=new Float32Array(N*N);const D=new Float32Array(N*N);
+const BOWLS=[[110,200,'小圓餅乾'],[110,375,'蔓越莓乾'],[110,550,'開心果']],HANDS=[3,2,2],PER=[10,7,7];
+function reset(){S={stage:0,heat:0,T:24,butter:0,burn:0,melt:0,mix:0,massT:0,fold:0,broken:0,bAcc:0,stirA:0,stirV:0,mms:[],items:[],hands:HANDS.slice(),it5:[],t5:0,dust:new Float32Array(400),cuts:[],sc:{},steam:[],puffs:[],flash:'',fT:0,col:[250,246,238]};document.getElementById('res').hidden=true}
+reset();
+const flash=m=>{S.flash=m;S.fT=2.2};
+function massColor(){let c=[250,246,238];const mix=S.stage>=3?S.mix:0;c=c.map((v,i)=>lerp(v,[243,229,198][i],mix));
+ c=c.map((v,i)=>lerp(v,[236,212,160][i],clamp((S.melt-1.1)*.8,0,.4)));return c.map((v,i)=>lerp(v,[190,138,82][i],clamp(S.burn,0,1)*.8))}
+
+/* ---------- audio ---------- */
+let AC=null,sz=null;
+function audio(){if(AC)return;try{AC=new(window.AudioContext||window.webkitAudioContext)();const len=AC.sampleRate*2,buf=AC.createBuffer(1,len,AC.sampleRate),d=buf.getChannelData(0);
+ for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*(Math.random()<.03?1:.22);const src=AC.createBufferSource();src.buffer=buf;src.loop=true;const f=AC.createBiquadFilter();f.type='bandpass';f.frequency.value=3000;f.Q.value=.6;
+ sz=AC.createGain();sz.gain.value=0;src.connect(f).connect(sz).connect(AC.destination);src.start()}catch(e){AC=null}}
+function blip(fr){if(!AC)return;const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=fr||500;g.gain.setValueAtTime(.07,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+.15);o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+.16)}
+
+/* ---------- input ---------- */
+const P={down:false,over:false,x:0,y:0,lx:0,ly:0,sx:0,sy:0,moved:0,carry:-1,cutting:false};
+const pos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]};
+const inTray=(x,y)=>x>TX&&x<TX+TS&&y>TY&&y<TY+TS;
+const bowlAt=(x,y)=>BOWLS.findIndex(b=>Math.hypot(x-b[0],y-b[1])<66);
+cv.addEventListener('pointerdown',e=>{audio();try{cv.setPointerCapture(e.pointerId)}catch(_){}[P.x,P.y]=pos(e);P.lx=P.sx=P.x;P.ly=P.sy=P.y;P.down=P.over=true;P.moved=0;
+ if(S.stage==4){const b=bowlAt(P.x,P.y);if(b>=0&&S.hands[b]>0)P.carry=b}
+ if(S.stage==7&&inTray(P.x,P.y))P.cutting=true});
+cv.addEventListener('pointermove',e=>{const[x,y]=pos(e);if(P.down)P.moved+=Math.hypot(x-P.x,y-P.y);P.x=x;P.y=y;P.over=true});
+cv.addEventListener('pointerleave',()=>{if(!P.down)P.over=false});
+function up(){if(!P.down)return;P.down=false;
+ if(S.stage==4&&P.carry>=0){const b=P.carry;P.carry=-1;let x=P.x,y=P.y;
+  if(P.moved<8){const a=rnd(0,6.28),r=rnd(0,PR*.5);x=PX+Math.cos(a)*r;y=PY+Math.sin(a)*r}else if(Math.hypot(x-PX,y-PY)>PR-25){flash('放進鍋子裡喔');return}
+  S.hands[b]--;for(let i=0;i<PER[b];i++)S.items.push({t:b,dx:x-PX+rnd(-38,38),dy:y-PY+rnd(-38,38),a:rnd(0,6.28),r:Math.sqrt(Math.random())*.86,rot:rnd(0,6.28),f:0,br:false});blip(420)}
+ if(S.stage==7&&P.cutting)cutEnd();P.cutting=false}
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+
+function cutEnd(){const dx=P.x-P.sx,dy=P.y-P.sy;if(Math.hypot(dx,dy)<TS*.45){flash('刀要從一邊切到另一邊');return}
+ const v=Math.abs(dy)>Math.abs(dx),dev=Math.atan2(Math.min(Math.abs(dx),Math.abs(dy)),Math.max(Math.abs(dx),Math.abs(dy)))*180/Math.PI,p=v?(P.sx+P.x)/2-TX:(P.sy+P.y)/2-TY;
+ if(S.cuts.filter(c=>c.v==v).length>=3){flash(v?'直刀已經切滿 3 刀':'橫刀已經切滿 3 刀');return}
+ const ideal=[.25,.5,.75].map(f=>f*TS).reduce((a,b)=>Math.abs(b-p)<Math.abs(a-p)?b:a);
+ S.cuts.push({x1:P.sx,y1:P.sy,x2:P.x,y2:P.y,v,p,s:clamp(100-dev*5-Math.abs(p-ideal)/TS*400,0,100)});blip(240);
+ if(S.cuts.length==6)setTimeout(()=>{if(S.stage==7){finish();hud(true)}},700)}
+
+/* ---------- tray physics ---------- */
+function initTray(){S.col=massColor();const sig=5.5,cx=N/2+rnd(-3,3),cy=N/2+rnd(-3,3);let sum=0;
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){const v=Math.exp(-((x+.5-cx)**2+(y+.5-cy)**2)/(2*sig*sig))*(1+rnd(-.12,.12));G[y*N+x]=v;sum+=v}
+ for(let i=0;i<N*N;i++)G[i]*=N*N/sum;
+ const gs=()=>(Math.random()+Math.random()+Math.random()-1.5)*1.6;
+ S.it5=S.items.map(o=>({t:o.t,br:o.br,rot:o.rot,u:clamp((cx+gs()*sig*.8)/N,.03,.97),v:clamp((cy+gs()*sig*.8)/N,.03,.97)}));S.t5=0}
+function press(){const gx=(P.x-TX)/TS*N,gy=(P.y-TY)/TS*N,R=6.5,k=.15*Math.max(.3,1-S.t5/70);
+ const x0=Math.max(0,Math.floor(gx-R)),x1=Math.min(N-1,Math.ceil(gx+R)),y0=Math.max(0,Math.floor(gy-R)),y1=Math.min(N-1,Math.ceil(gy+R));
+ for(let it=0;it<6;it++){D.fill(0);
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){if((x+.5-gx)**2+(y+.5-gy)**2>R*R)continue;const i=y*N+x,h=G[i];
+   for(const[a,b]of[[x+1,y],[x-1,y],[x,y+1],[x,y-1]]){if(a<0||b<0||a>=N||b>=N)continue;const j=b*N+a,f=k*(h-G[j]);if(f>0){D[i]-=f;D[j]+=f}}}
+  for(let i=0;i<N*N;i++)G[i]+=D[i];
+  for(const o of S.it5){const cx=o.u*N,cy=o.v*N;if((cx-gx)**2+(cy-gy)**2>R*R)continue;const ix=clamp(Math.floor(cx),1,N-2),iy=clamp(Math.floor(cy),1,N-2),i=iy*N+ix,h=Math.max(.3,G[i]);
+   o.u=clamp(o.u-k*(G[i+1]-G[i-1])/2/h*1.5/N,.02,.98);o.v=clamp(o.v-k*(G[i+N]-G[i-N])/2/h*1.5/N,.02,.98)}}}
+function stdDev(){let s=0;for(let i=0;i<N*N;i++)s+=(G[i]-1)**2;return Math.sqrt(s/(N*N))}
+const evenScore=()=>clamp(100*(1-(stdDev()-.15)/1.3),0,100);
+function dustStats(){let n=0,cov=0,over=0;for(let y=0;y<20;y++)for(let x=0;x<20;x++){if(G[(2*y+1)*N+2*x+1]<.35)continue;n++;const d=S.dust[y*20+x];if(d>.35)cov++;if(d>1.8)over++}return{cov:n?cov/n:0,over:n?over/n:0}}
+function renderTray(){const g=trayC.getContext('2d'),c=S.col,d=img.data;g.clearRect(0,0,TS,TS);
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=y*N+x,h=G[i],hl=G[Math.max(0,y-1)*N+Math.max(0,x-1)],hr=G[Math.min(N-1,y+1)*N+Math.min(N-1,x+1)];
+  const sh=clamp(1-(hl-hr)*.1,.86,1.08)*(1-clamp((h-1)*.02,0,.06));const o=i*4;d[o]=clamp(c[0]*sh,0,255);d[o+1]=clamp(c[1]*sh,0,255);d[o+2]=clamp(c[2]*sh,0,255);d[o+3]=clamp((h-.12)*5,0,1)*255}
+ sctx.putImageData(img,0,0);g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.drawImage(small,0,0,TS,TS);
+ g.globalCompositeOperation='source-atop';g.drawImage(noiseC,0,0);g.globalCompositeOperation='source-over';
+ const at=(u,v)=>G[clamp(Math.floor(v*N),0,N-1)*N+clamp(Math.floor(u*N),0,N-1)];
+ for(const o of S.it5){const h=at(o.u,o.v);if(h<.35)continue;g.globalAlpha=clamp((h-.35)*3,0,1);item(g,o,o.u*TS,o.v*TS,.85)}g.globalAlpha=1;
+ g.fillStyle='rgba(255,255,255,.92)';for(const p of dots){if(S.dust[p.c]>p.th&&at(p.x/TS,p.y/TS)>.35)g.fillRect(p.x,p.y,2.2,2.2)}
+ g.fillStyle='rgba(255,255,255,.5)';for(const p of dots){if(S.dust[p.c]>p.th+1&&at(p.x/TS,p.y/TS)>.35)g.fillRect(p.x-2,p.y-2,5,5)}}
+
+/* ---------- update ---------- */
+function update(dt){
+ const mv=Math.hypot(P.x-P.lx,P.y-P.ly),inPan=Math.hypot(P.x-PX,P.y-PY)<PR-10;let stir=0;
+ if(P.down&&inPan&&S.stage>=1&&S.stage<=4&&P.carry<0){stir=mv/dt;let da=Math.atan2(P.y-PY,P.x-PX)-Math.atan2(P.ly-PY,P.lx-PX);if(da>Math.PI)da-=2*Math.PI;if(da<-Math.PI)da+=2*Math.PI;S.stirA+=da*.6}
+ S.stirV=lerp(S.stirV,stir,clamp(dt*6,0,1));P.lx=P.x;P.ly=P.y;
+ if(S.stage>=1&&S.stage<=3){S.T+=(24+[0,72,122,172][S.heat]-S.T)*dt*.35;
+  if(S.T>128)S.burn+=(S.T-128)*dt*.0016*(S.stage==1?.6:1);if(S.stage>=2&&S.T>85&&S.stirV<80)S.burn+=dt*.004}
+ if(S.stage==1&&S.T>40)S.butter=Math.min(1,S.butter+dt*(S.T-40)/420);
+ if(S.stage==2&&S.T>50)S.melt=Math.min(1.6,S.melt+dt*(S.T-50)/60*(.25+Math.min(1,S.stirV/600))/10);
+ if(S.stage==3){S.melt=Math.min(1.6,S.melt+dt*Math.max(0,S.T-60)/60*.025);S.mix=Math.min(1,S.mix+dt*Math.min(1,S.stirV/500)*.14)}
+ if(S.stage==4){S.massT=Math.max(25,S.massT-dt*1.1);let inc=dt*Math.min(1,S.stirV/450)*.22*clamp((S.massT-35)/15,.2,1);
+  if(S.items.length){let s=0;for(const o of S.items){o.f=Math.min(1,o.f+inc);s+=o.f}S.fold=s/S.items.length}
+  if(S.stirV>1100){S.bAcc+=dt*(S.stirV-1100)/700;while(S.bAcc>1){S.bAcc--;const c=S.items.filter(o=>o.t==0&&!o.br);if(c.length){c[Math.random()*c.length|0].br=true;S.broken++;if(S.broken==1)flash('太大力了，餅乾碎了！')}}}}
+ if(S.stage==5){S.t5+=dt;if(P.down&&inTray(P.x,P.y))press()}
+ if(S.stage==6&&P.down&&inTray(P.x,P.y)){const gx=(P.x-TX)/TS*20,gy=(P.y-TY)/TS*20;
+  for(let y=0;y<20;y++)for(let x=0;x<20;x++){const d=Math.hypot(x+.5-gx,y+.5-gy);if(d<2.2)S.dust[y*20+x]+=dt*4.5*(1-d/2.2)}
+  for(let i=0;i<3;i++)S.puffs.push({x:P.x+rnd(-45,45),y:P.y+rnd(-45,45),l:0,L:rnd(.3,.6)})}
+ if(S.stage>=5)renderTray();
+ const tt=S.stage>=1&&S.stage<=3?S.T:S.stage==4?S.massT:0;
+ if(tt>70&&Math.random()<dt*(tt-60)/8)S.steam.push({x:PX+rnd(-150,150),y:PY+rnd(-110,110),vx:rnd(-8,8),vy:rnd(-45,-20),l:0,L:rnd(1.4,2.6),r:rnd(20,45)});
+ S.steam=S.steam.filter(p=>(p.l+=dt)<p.L);for(const p of S.steam){p.x+=p.vx*dt;p.y+=p.vy*dt;p.r+=dt*14}
+ S.puffs=S.puffs.filter(p=>(p.l+=dt)<p.L);if(S.fT>0)S.fT-=dt;
+ if(sz)sz.gain.value=lerp(sz.gain.value,S.stage>=1&&S.stage<=3?clamp((S.T-60)/150,0,1)*.12:0,.1)}
+
+/* ---------- draw ---------- */
+function drawStove(t){
+ ctx.beginPath();ctx.roundRect(215,30,700,660,28);const cg=ctx.createLinearGradient(215,30,915,690);cg.addColorStop(0,'#27282c');cg.addColorStop(1,'#0c0d0f');ctx.fillStyle=cg;ctx.fill();
+ ctx.save();ctx.clip();ctx.fillStyle='rgba(255,255,255,.05)';ctx.beginPath();ctx.moveTo(215,30);ctx.lineTo(580,30);ctx.lineTo(215,430);ctx.fill();ctx.restore();
+ ctx.strokeStyle='rgba(255,255,255,.12)';ctx.lineWidth=2;ell(ctx,PX,PY,PR+36,PR+36);ctx.stroke();
+ ctx.fillStyle='rgba(0,0,0,.55)';ell(ctx,PX+10,PY+16,PR+18,PR+18);ctx.fill();
+ if(S.heat&&S.stage<=3){const L=[0,20,30,46][S.heat];ctx.lineCap='round';for(let i=0;i<40;i++){const a=i/40*Math.PI*2,l=L*(.6+.4*Math.sin(t*23+i*2.3));
+  const c=Math.cos(a),s=Math.sin(a),fg=ctx.createLinearGradient(PX+c*PR,PY+s*PR,PX+c*(PR+l),PY+s*(PR+l));fg.addColorStop(0,'rgba(90,150,255,.95)');fg.addColorStop(1,'rgba(130,90,255,0)');
+  ctx.strokeStyle=fg;ctx.lineWidth=7;ctx.beginPath();ctx.moveTo(PX+c*PR,PY+s*PR);ctx.lineTo(PX+c*(PR+l),PY+s*(PR+l));ctx.stroke()}}
+ const hx=PX+PR+6;const hg=ctx.createLinearGradient(0,PY-18,0,PY+18);hg.addColorStop(0,'#3a3b3f');hg.addColorStop(.5,'#18191b');hg.addColorStop(1,'#050506');
+ ctx.fillStyle='rgba(0,0,0,.4)';ctx.beginPath();ctx.roundRect(hx+6,PY-10,190,40,18);ctx.fill();ctx.fillStyle=hg;ctx.beginPath();ctx.roundRect(hx,PY-18,190,36,18);ctx.fill();
+ ctx.fillStyle='#0c0c0d';ell(ctx,hx+166,PY,7,7);ctx.fill();
+ const rg=ctx.createLinearGradient(PX-PR,PY-PR,PX+PR,PY+PR);rg.addColorStop(0,'#a3a6ab');rg.addColorStop(.5,'#4b4d51');rg.addColorStop(1,'#26272a');ctx.fillStyle=rg;ell(ctx,PX,PY,PR+14,PR+14);ctx.fill();
+ ctx.drawImage(panTex,PX-PR,PY-PR);
+ const ig=ctx.createRadialGradient(PX,PY,PR*.82,PX,PY,PR);ig.addColorStop(0,'rgba(0,0,0,0)');ig.addColorStop(1,'rgba(0,0,0,.5)');ctx.fillStyle=ig;ell(ctx,PX,PY,PR,PR);ctx.fill();
+ const s=S.stage,col=massColor();
+ if(s>=1&&s<=2){const b=s==1?S.butter:1,pr=30+b*190-(s==2?clamp(S.melt,0,1)*60:0);const bc=[240,198,92].map((v,i)=>lerp(v,[160,100,40][i],clamp(S.burn,0,1)));
+  const pg=ctx.createRadialGradient(PX,PY,0,PX,PY,pr);pg.addColorStop(0,`rgba(${bc},.85)`);pg.addColorStop(.85,`rgba(${bc},.55)`);pg.addColorStop(1,`rgba(${bc},0)`);ctx.fillStyle=pg;ell(ctx,PX,PY,pr,pr);ctx.fill();
+  if(S.T>85){ctx.strokeStyle='rgba(255,240,200,.55)';ctx.lineWidth=1.2;for(let i=0;i<26;i++){const a=i*2.4+t*.3,r=(i*37%100)/100*pr*.9,bb=2+(Math.sin(t*9+i*3)+1)*2;ell(ctx,PX+Math.cos(a)*r,PY+Math.sin(a)*r,bb,bb);ctx.stroke()}}}
+ if(s==1){const k=1-S.butter*.88,w=96*k,h=64*k;ctx.save();ctx.translate(PX-20,PY-10);ctx.rotate(.3);ctx.fillStyle='rgba(120,80,20,.4)';ctx.beginPath();ctx.roundRect(-w/2+3,-h/2+6,w,h,6);ctx.fill();
+  ctx.fillStyle='#e2c260';ctx.beginPath();ctx.roundRect(-w/2,-h/2+4,w,h,6);ctx.fill();const bg2=ctx.createLinearGradient(-w/2,-h/2,w/2,h/2);bg2.addColorStop(0,'#fff0b0');bg2.addColorStop(1,'#efd27a');ctx.fillStyle=bg2;ctx.beginPath();ctx.roundRect(-w/2,-h/2,w,h,6*k+2);ctx.fill();ctx.restore()}
+ if(s==2){const m=clamp(S.melt,0,1);if(m>.03)blob(ctx,PX,PY,lerp(50,175,m),col,S.stirA,clamp(m*2,0,1));
+  for(const o of S.mms){const a=o.a+S.stirA*(1-o.r*.3),rr=o.r*lerp(175,60,m);mm(ctx,PX+Math.cos(a)*rr,PY+Math.sin(a)*rr,22*(1+m*.5),1-clamp((m-.35+o.d)/.5,0,1))}}
+ if(s==3){blob(ctx,PX,PY,175,col,S.stirA,1);for(let i=0;i<7;i++){const a=i*.9+S.stirA*.8,r=(60+i*14)*.8,x=PX+Math.cos(a)*r,y=PY+Math.sin(a)*r,pr=55*(1-S.mix)+4;
+  const g=ctx.createRadialGradient(x,y,0,x,y,pr);g.addColorStop(0,`rgba(255,255,250,${.95*(1-S.mix)})`);g.addColorStop(1,'rgba(255,255,250,0)');ctx.fillStyle=g;ell(ctx,x,y,pr,pr);ctx.fill()}}
+ if(s==4){blob(ctx,PX,PY,185,col,S.stirA,1);for(const o of S.items){const e=o.f*o.f*(3-2*o.f),a=o.a+S.stirA*(.5+o.r*.5);item(ctx,o,PX+lerp(o.dx,Math.cos(a)*o.r*185,e),PY+lerp(o.dy,Math.sin(a)*o.r*185,e),1)}
+  BOWLS.forEach(([x,y,name],b)=>{ctx.fillStyle='rgba(80,60,40,.25)';ell(ctx,x+4,y+7,62,62);ctx.fill();const g=ctx.createRadialGradient(x-20,y-20,5,x,y,62);g.addColorStop(0,'#fff');g.addColorStop(1,'#d9d4cc');ctx.fillStyle=g;ell(ctx,x,y,62,62);ctx.fill();
+   const g2=ctx.createRadialGradient(x+10,y+10,5,x,y,48);g2.addColorStop(0,'#f6f3ee');g2.addColorStop(1,'#cfc9bf');ctx.fillStyle=g2;ell(ctx,x,y,48,48);ctx.fill();
+   const n=S.hands[b]*5;for(let i=0;i<n;i++){const a=i*2.4+b,r=(i*29%100)/100*30;item(ctx,{t:b,rot:i*1.3,br:false},x+Math.cos(a)*r,y+Math.sin(a)*r,.9)}
+   ctx.fillStyle='#3a2a1f';ctx.font='600 16px "Noto Sans TC",sans-serif';ctx.textAlign='center';ctx.fillText(`${name} ×${S.hands[b]}`,x,y+86)});
+  if(P.carry>=0)for(let i=0;i<PER[P.carry];i++){const a=i*2.4,r=(i*31%100)/100*30;item(ctx,{t:P.carry,rot:i,br:false},P.x+Math.cos(a)*r,P.y+Math.sin(a)*r,1)}}
+ ctx.strokeStyle='rgba(255,255,255,.07)';ctx.lineWidth=10;ctx.beginPath();ctx.arc(PX,PY,PR-12,3.6,4.6);ctx.stroke();
+ if(s>=1&&s<=4&&P.over&&P.carry<0&&Math.hypot(P.x-PX,P.y-PY)<PR){ctx.save();ctx.translate(P.x,P.y);ctx.rotate(-.6);ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.roundRect(-16,-8,32,170,8);ctx.fill();
+  ctx.fillStyle='#b82c3d';ctx.beginPath();ctx.roundRect(-6,20,12,150,6);ctx.fill();ctx.fillStyle='#d8475a';ctx.beginPath();ctx.roundRect(-20,-30,40,56,[14,14,6,6]);ctx.fill();ctx.restore()}}
+function drawTray(t){
+ ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.roundRect(TX-12,TY-4,TS+44,TS+44,22);ctx.fill();
+ const tg=ctx.createLinearGradient(TX,TY,TX+TS,TY+TS);tg.addColorStop(0,'#5e6167');tg.addColorStop(1,'#25272b');ctx.fillStyle=tg;ctx.beginPath();ctx.roundRect(TX-24,TY-24,TS+48,TS+48,20);ctx.fill();
+ ctx.drawImage(parC,TX,TY);
+ if(S.stage>=7){ctx.fillStyle='#d8475a';for(const f of[.25,.5,.75]){ctx.fillRect(TX+f*TS-1.5,TY-20,3,14);ctx.fillRect(TX+f*TS-1.5,TY+TS+6,3,14);ctx.fillRect(TX-20,TY+f*TS-1.5,14,3);ctx.fillRect(TX+TS+6,TY+f*TS-1.5,14,3)}}
+ if(S.stage==8){const xs=[0,...S.cuts.filter(c=>c.v).map(c=>c.p).sort((a,b)=>a-b),TS],ys=[0,...S.cuts.filter(c=>!c.v).map(c=>c.p).sort((a,b)=>a-b),TS],nx=xs.length-1,ny=ys.length-1;
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const sx=xs[i],sy=ys[j],sw=xs[i+1]-sx,sh=ys[j+1]-sy;if(sw<4||sh<4)continue;ctx.save();ctx.shadowColor='rgba(60,40,20,.4)';ctx.shadowBlur=10;ctx.shadowOffsetY=4;
+   ctx.drawImage(trayC,sx,sy,sw,sh,TX+sx+(i-(nx-1)/2)*10,TY+sy+(j-(ny-1)/2)*10,sw,sh);ctx.restore()}}
+ else ctx.drawImage(trayC,TX,TY);
+ if(S.stage==7){ctx.save();ctx.beginPath();ctx.rect(TX,TY,TS,TS);ctx.clip();for(const c of S.cuts){const dx=c.x2-c.x1,dy=c.y2-c.y1,l=Math.hypot(dx,dy),ux=dx/l*900,uy=dy/l*900;
+  ctx.strokeStyle='rgba(90,60,30,.6)';ctx.lineWidth=3.5;ctx.beginPath();ctx.moveTo(c.x1-ux,c.y1-uy);ctx.lineTo(c.x2+ux,c.y2+uy);ctx.stroke();ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(c.x1-ux+1.5,c.y1-uy+1.5);ctx.lineTo(c.x2+ux+1.5,c.y2+uy+1.5);ctx.stroke()}ctx.restore();
+  if(P.cutting){ctx.setLineDash([8,6]);ctx.strokeStyle='rgba(40,25,15,.7)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(P.sx,P.sy);ctx.lineTo(P.x,P.y);ctx.stroke();ctx.setLineDash([])}
+  if(P.over){ctx.save();ctx.translate(P.x,P.y);ctx.rotate(-.5);const kg=ctx.createLinearGradient(0,-14,0,14);kg.addColorStop(0,'#f2f3f5');kg.addColorStop(1,'#9ca0a6');ctx.fillStyle=kg;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(120,-6);ctx.lineTo(120,-30);ctx.lineTo(10,-26);ctx.closePath();ctx.fill();ctx.fillStyle='#2b2b2e';ctx.beginPath();ctx.roundRect(120,-28,80,20,6);ctx.fill();ctx.restore()}}
+ if(S.stage==5&&P.down&&inTray(P.x,P.y)){ctx.save();ctx.translate(P.x,P.y);ctx.fillStyle='rgba(60,40,20,.3)';ctx.beginPath();ctx.roundRect(-176,-12,352,44,22);ctx.fill();
+  const wg=ctx.createLinearGradient(0,-22,0,22);wg.addColorStop(0,'#e9c793');wg.addColorStop(.5,'#c99556');wg.addColorStop(1,'#8d5f2c');ctx.fillStyle=wg;ctx.beginPath();ctx.roundRect(-150,-22,300,44,14);ctx.fill();
+  ctx.fillStyle='#8d5f2c';ctx.beginPath();ctx.roundRect(-205,-9,58,18,9);ctx.fill();ctx.beginPath();ctx.roundRect(147,-9,58,18,9);ctx.fill();ctx.restore()}
+ if(S.stage==6&&P.over){ctx.fillStyle='rgba(60,40,20,.2)';ell(ctx,P.x+8,P.y+10,56,56);ctx.fill();ctx.strokeStyle='#b8bcc2';ctx.lineWidth=7;ell(ctx,P.x,P.y,55,55);ctx.stroke();
+  ctx.save();ell(ctx,P.x,P.y,52,52);ctx.clip();ctx.fillStyle='rgba(255,255,255,.35)';ctx.fill();ctx.strokeStyle='rgba(120,125,130,.55)';ctx.lineWidth=1;for(let i=-52;i<=52;i+=5){ctx.beginPath();ctx.moveTo(P.x+i,P.y-52);ctx.lineTo(P.x+i,P.y+52);ctx.moveTo(P.x-52,P.y+i);ctx.lineTo(P.x+52,P.y+i);ctx.stroke()}ctx.restore();
+  ctx.fillStyle='#8a8e94';ctx.beginPath();ctx.roundRect(P.x+48,P.y-6,110,12,6);ctx.fill()}
+ ctx.fillStyle='#fff';for(const p of S.puffs){ctx.globalAlpha=1-p.l/p.L;ctx.fillRect(p.x,p.y+p.l*20,2,2)}ctx.globalAlpha=1}
+function draw(t){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.drawImage(bg,0,0);
+ if(S.stage<=4)drawStove(t);else drawTray(t);
+ for(const p of S.steam){const a=.2*Math.sin(Math.PI*p.l/p.L),g=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,p.r);g.addColorStop(0,`rgba(255,255,255,${a})`);g.addColorStop(1,'rgba(255,255,255,0)');ctx.fillStyle=g;ell(ctx,p.x,p.y,p.r,p.r);ctx.fill()}
+ if(S.stage==0){ctx.fillStyle='rgba(20,14,10,.55)';ctx.fillRect(0,0,W,H);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='900 54px "Noto Sans TC",sans-serif';ctx.fillText('雪花酥工坊',W/2,H/2-20);ctx.font='500 22px "Noto Sans TC",sans-serif';ctx.fillText('按右邊「開始製作」',W/2,H/2+26)}
+ if(S.fT>0){ctx.globalAlpha=clamp(S.fT,0,1);ctx.font='700 22px "Noto Sans TC",sans-serif';ctx.textAlign='center';const w=ctx.measureText(S.flash).width+40;ctx.fillStyle='rgba(30,20,14,.85)';ctx.beginPath();ctx.roundRect(W/2-w/2,18,w,46,23);ctx.fill();ctx.fillStyle='#fff';ctx.fillText(S.flash,W/2,49);ctx.globalAlpha=1}}
+
+/* ---------- flow & HUD ---------- */
+const TXT=[['準備材料','奶油、白色棉花糖、全脂奶粉、小圓鹹餅乾、蔓越莓和開心果都備好了。做雪花酥最重要的就是火候。'],
+ ['融化奶油','把爐火轉到「小火」，等奶油完全融化。火太大奶油會焦。'],
+ ['炒軟棉花糖','在鍋裡按住拖曳、畫圈攪拌。融化到「沒有硬心」就停（綠色區間），炒成水狀成品會太硬。'],
+ ['加入奶粉','繼續翻拌，直到看不見乾粉、顏色微微變黃。'],
+ ['關火拌料','已經關火，糖體會越來越涼！從左邊碗裡拖曳（或點一下）食材下鍋，再慢慢翻拌。拌太猛餅乾會碎。'],
+ ['趁熱整形','在烤盤上按住拖曳擀平，把糖推滿四個角落。糖越涼越推不動。'],
+ ['篩上奶粉','拿篩網在表面拖曳，均勻撒一層奶粉，防黏又好看。'],
+ ['放涼切塊','已經放涼。對準邊緣紅色刻度，從一邊拖到另一邊，切 3 直 3 橫刀成 16 塊。'],
+ ['完成！','']];
+const BTN=['開始製作','加入棉花糖','加入奶粉','關火，加料','倒入烤盤','整形完成','放涼後切塊','完成切塊','再做一盤'];
+const $=id=>document.getElementById(id);
+$('steps').innerHTML='<i></i>'.repeat(7);
+document.querySelectorAll('#heat button').forEach(b=>b.onclick=()=>{audio();S.heat=+b.dataset.h;blip(300+S.heat*90);hud(true)});
+$('go').onclick=go;
+const meltScore=m=>clamp(m<.8?100-(.8-m)*220:m>1.1?100-(m-1.1)*220:100,0,100);
+function go(){audio();blip(660);const s=S.stage;
+ if(s==0)S.stage=1;
+ else if(s==1){S.stage=2;S.mms=Array.from({length:34},()=>({a:rnd(0,6.28),r:Math.sqrt(Math.random()),d:rnd(0,.4)}))}
+ else if(s==2){S.sc.melt=meltScore(S.melt);S.stage=3}
+ else if(s==3){S.sc.powder=clamp(S.mix*100-Math.max(0,S.melt-1.2)*200,0,100);S.sc.fire=clamp(100-S.burn*120,0,100);S.heat=0;S.massT=S.T;S.stage=4}
+ else if(s==4){const miss=S.hands.reduce((a,b)=>a+b,0);S.sc.mix=clamp(S.fold*100-S.broken*3-miss*12-Math.max(0,55-S.massT)*3,0,100);S.stage=5;initTray()}
+ else if(s==5){S.sc.shape=evenScore();S.stage=6}
+ else if(s==6){const d=dustStats();S.sc.dust=clamp((d.cov-d.over*1.5)*100,0,100);S.stage=7;flash('放涼完成，可以切塊了')}
+ else if(s==7)finish();
+ else reset();
+ hud(true)}
+function finish(){S.sc.cut=S.cuts.reduce((a,c)=>a+c.s,0)/6;S.stage=8;
+ const rows=[['火候控制','fire','下次記得全程小火，火大糖會焦、成品也會變硬。'],['棉花糖融化','melt',S.melt<.8?'棉花糖還有硬心就加奶粉了，口感會不均。':'棉花糖炒過頭，成品會偏硬。'],['奶粉拌勻','powder','奶粉要拌到完全看不到乾粉。'],
+  ['拌料手法','mix','拌料要趁熱、輕輕翻，餅乾才不會碎。'],['整形平整','shape','整形時把糖推滿四個角，厚度才平均。'],['撒粉均勻','dust','奶粉要撒滿整個表面。'],['切塊精準','cut','沿著刻度直直下刀，每塊大小才一致。']];
+ const tot=rows.reduce((a,r)=>a+S.sc[r[1]],0)/rows.length,worst=rows.reduce((a,r)=>S.sc[r[1]]<S.sc[a[1]]?r:a);
+ const [st,v]=tot>=90?['★★★','伴手禮等級']:tot>=75?['★★☆','好吃家常款']:tot>=55?['★☆☆','還能吃']:['☆☆☆','再接再厲'];
+ $('res').innerHTML=`<div class="stars">${st}</div><div class="big">${Math.round(tot)}<small> 分</small></div><b>${v}</b><table>${rows.map(r=>`<tr><td>${r[0]}</td><td>${Math.round(S.sc[r[1]])}</td></tr>`).join('')}</table><p>${tot>=90?'漂亮！可以裝盒送人了。':'改進建議：'+worst[2]}</p>`;
+ $('res').hidden=false}
+function meters(){const s=S.stage,M=[],tz=[80/220,110/220];
+ if(s>=1&&s<=3)M.push(['鍋溫（小火約 80–110°C）',S.T/220,Math.round(S.T)+'°C',tz]);
+ if(s==1)M.push(['奶油融化',S.butter,Math.round(S.butter*100)+'%']);
+ if(s==2)M.push(['棉花糖融化',S.melt/1.5,Math.round(S.melt*100)+'%',[.8/1.5,1.1/1.5]]);
+ if(s==3)M.push(['奶粉拌勻',S.mix,Math.round(S.mix*100)+'%']);
+ if(s>=1&&s<=3&&S.burn>.01)M.push(['焦化',clamp(S.burn,0,1),S.burn>.4?'嚴重':'輕微',null,1]);
+ if(s==4){M.push(['糖體溫度',clamp((S.massT-25)/75,0,1),Math.round(S.massT)+'°C',[35/75,1]]);M.push(['拌勻',S.fold,Math.round(S.fold*100)+'%']);M.push(['碎掉的餅乾',clamp(S.broken/10,0,1),S.broken+' 片',null,1])}
+ if(s==5){const e=evenScore()/100;M.push(['平整度',e,Math.round(e*100)+'%']);const k=Math.max(.3,1-S.t5/70);M.push(['糖體軟度',k,k>.6?'好推':k>.4?'變硬中':'很硬'])}
+ if(s==6){const d=dustStats();M.push(['撒粉覆蓋',d.cov,Math.round(d.cov*100)+'%']);if(d.over>.05)M.push(['撒太厚',d.over,Math.round(d.over*100)+'%',null,1])}
+ if(s==7)M.push(['已切',S.cuts.length/6,S.cuts.length+' / 6']);
+ return M.map(([l,v,t,z,bad])=>`<div class="m"><div class="ml"><span>${l}</span><b>${t}</b></div><div class="bar${bad?' bad':''}">${z?`<span class="z" style="left:${z[0]*100}%;width:${(z[1]-z[0])*100}%"></span>`:''}<i style="width:${clamp(v,0,1)*100}%"></i></div></div>`).join('')}
+function canGo(){const s=S.stage;return s==0||s==8||(s==1&&S.butter>=1)||(s==2&&S.melt>=.5)||(s==3&&S.mix>=.7)||(s==4&&S.hands[0]<3&&S.hands[1]<2&&S.hands[2]<2&&S.fold>=.6)||(s==5&&(evenScore()>5||S.t5>6))||(s==6&&dustStats().cov>.3)||(s==7&&S.cuts.length>0)}
+let lastStage=-1;
+function hud(force){const s=S.stage;
+ if(force||s!=lastStage){lastStage=s;$('steps').querySelectorAll('i').forEach((e,i)=>e.className=i+1<s?'done':i+1==s?'on':'');
+  $('kick').textContent=s>=1&&s<=7?`步驟 ${s} / 7`:s==8?'成果':'雪花酥工坊';$('ttl').textContent=TXT[s][0];$('tip').textContent=TXT[s][1];$('heatbox').hidden=!(s>=1&&s<=3);$('go').textContent=BTN[s]}
+ let tip=TXT[s][1];if(s==1&&S.heat==0)tip='先把爐火轉到「小火」。';else if(s==1&&S.heat>=2)tip='火太大了！奶油會焦，轉回小火。';else if(s==2&&S.melt>1.1)tip='炒過頭了，糖會變硬，快加奶粉！';else if(s==2&&S.heat>=2)tip='全程小火！火大棉花糖容易焦。';
+ if(s<=7)$('tip').textContent=tip;
+ $('meters').innerHTML=meters();document.querySelectorAll('#heat button').forEach(b=>b.classList.toggle('on',+b.dataset.h==S.heat));const ok=canGo();$('go').disabled=!ok;$('why').textContent=ok?'':whyNot()}
+function whyNot(){const s=S.stage;
+ if(s==1)return S.heat==0?'先按上面的「小火」開火':'等奶油完全融化…';
+ if(s==2)return '在鍋子裡按住、畫圈拖曳攪拌';
+ if(s==3)return '繼續在鍋裡畫圈攪拌，把奶粉拌勻';
+ if(s==4)return S.hands[0]==3||S.hands[1]==2||S.hands[2]==2?'點左邊三個碗，每種至少加一次':'在鍋裡畫圈翻拌到 60% 以上';
+ if(s==5)return '在烤盤上按住來回拖曳，把糖推開';
+ if(s==6)return '在烤盤上按住拖曳，撒滿奶粉';
+ if(s==7)return '從烤盤一邊拖到另一邊來切';return ''}
+hud(true);setInterval(()=>hud(false),120);
+let last=performance.now();
+function frame(t){const dt=Math.min(.05,(t-last)/1000)||.016;last=t;update(dt);draw(t/1000);requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>雲上火水決</title>
+<style>
+/* VOICE: 小朋友的水墨對決遊戲,熱鬧但優雅
+   IDEA: 一幅會動的日本水墨畫卷,雲海上的神社
+   PICTURE: 宣紙棋盤 + 火焰與水滴角色
+   COLOUR and TYPE: 宣紙米色、墨黑、朱紅、靛藍;明體字
+   LAYOUT: canvas → 按鈕 → 提示,由上往下 */
+:root{ color-scheme: light; }
+html,body{margin:0;background:#e6dcc6;color:#2a2420;font-family:"Noto Serif TC","PMingLiU","Songti TC","MingLiU",serif;}
+body{display:flex;flex-direction:column;align-items:center;padding:8px 0;}
+#cv{width:min(100%,800px);height:auto;display:block;touch-action:none;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.25);outline:none;cursor:pointer;background:#efe6d2;}
+.bar{display:flex;gap:10px;margin-top:8px;flex-wrap:wrap;justify-content:center;}
+button{font:inherit;font-size:16px;min-height:44px;padding:6px 14px;border-radius:8px;border:2px solid #2a2420;background:#f8f3e6;color:#2a2420;cursor:pointer;}
+button:hover{background:#fff;}
+button:focus-visible{outline:3px solid #c0392b;outline-offset:2px;}
+.tip{font-size:14px;color:#5a4f45;margin-top:6px;text-align:center;padding:0 8px;}
+</style>
+</head>
+<body>
+<canvas id="cv" width="800" height="520" tabindex="0"></canvas>
+<div class="bar">
+  <button id="btnPause">⏸ 暫停 (P)</button>
+  <button id="btnMute">🔊 聲音 (M)</button>
+  <button id="btnMenu">🏠 回選單</button>
+</div>
+<div class="tip">👆 先點一下畫面 ・ 點格子或按 1~9 下棋 ・ P 暫停 ・ M 開關聲音</div>
+<script>
+{
+// ===================== 設定(想改難度、速度都在這裡) =====================
+const SETTINGS = {
+  寬: 800, 高: 520,
+  格子: 110,              // 每一格多大
+  總盤數: 5,              // 五戰
+  奪冠勝場: 3,            // 三勝
+  電腦思考秒數: 0.7,
+  簡單亂下機率: 0.7,       // 簡單電腦:70% 亂下
+  普通漏擋機率: 0.2,       // 普通電腦:20% 忘記擋你
+  困難失誤機率: 0.08,      // 困難電腦:8% 會失手(幾乎打不贏)
+  擲籤秒數: 1.4,
+  擲籤顯示秒數: 0.9,
+  一盤結束秒數: 3.4,       // 特效播完自動下一盤
+  顏色: { 墨: '#2a2420', 紙: '#f8f3e6', 朱: '#c0392b', 火: '#e8562a', 水: '#3b82c4', 櫻: '#f4b6c8' }
+};
+const W = SETTINGS.寬, H = SETTINGS.高, CELL = SETTINGS.格子;
+const 盤X = (W - CELL * 3) / 2, 盤Y = 112;
+const 字型 = '"Noto Serif TC","PMingLiU","Songti TC","MingLiU",serif';
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+
+// ===================== 遊戲狀態 =====================
+let state = 'menu';          // menu / toss / play / roundEnd / matchEnd
+let paused = false, muted = false;
+const sel = { mode: 0, diff: 1, side: 0, row: 0 };  // mode 0=跟電腦 1=兩個人
+let match = null, round = null, toss = null;
+let hover = -1, 滑鼠 = null, 用過鍵盤 = false;
+let time = 0, shake = 0;
+let particles = [], petals = [], effects = [], buttons = [];
+let scoreBounce = { F: 0, W: 0 };
+let record = [0, 0, 0];      // 打敗電腦次數(簡單/普通/困難)
+
+const 線 = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+
+// ===================== 小工具 =====================
+function 亂數種子(s) { return function () { s = (s * 9301 + 49297) % 233280; return s / 233280; }; }
+function 隨便挑(a) { return a[Math.floor(Math.random() * a.length)]; }
+function 格中心(i) { return { x: 盤X + (i % 3) * CELL + CELL / 2, y: 盤Y + Math.floor(i / 3) * CELL + CELL / 2 }; }
+function 哪一格(x, y) {
+  if (x < 盤X || y < 盤Y || x >= 盤X + CELL * 3 || y >= 盤Y + CELL * 3) return -1;
+  return Math.floor((y - 盤Y) / CELL) * 3 + Math.floor((x - 盤X) / CELL);
+}
+function 彈出(t) { const c = 1.7; t = t - 1; return 1 + t * t * ((c + 1) * t + c); }
+function 圓角(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function 玩家邊() { return sel.side === 0 ? 'F' : 'W'; }
+function 是電腦(who) { return sel.mode === 0 && who !== 玩家邊(); }
+function 名字(who) {
+  if (sel.mode === 0) return who === 玩家邊() ? '你' : '電腦';
+  return who === 'F' ? '玩家 1' : '玩家 2';
+}
+function 讀紀錄() {
+  try { const s = localStorage.getItem('yunshang_record_v1');
+    if (s) { const r = JSON.parse(s); if (Array.isArray(r) && r.length === 3) record = r.map(n => +n || 0); } } catch (e) {}
+}
+function 存紀錄() { try { localStorage.setItem('yunshang_record_v1', JSON.stringify(record)); } catch (e) {} }
+
+// ===================== 聲音(全部用程式做出來) =====================
+let AC = null, 主音量 = null, 噪音緩衝 = null, 下個音符 = 0, 步數 = 0;
+function 確保音效() {
+  if (AC) { try { if (AC.state === 'suspended') AC.resume(); } catch (e) {} return; }
+  try {
+    const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+    AC = new C(); 主音量 = AC.createGain(); 主音量.gain.value = muted ? 0 : 0.6; 主音量.connect(AC.destination);
+    噪音緩衝 = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);
+    const d = 噪音緩衝.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    下個音符 = AC.currentTime + 0.1;
+  } catch (e) { AC = null; }
+}
+function 音(freq, dur, o) {
+  if (!AC) return; o = o || {};
+  try {
+    const t = o.at != null ? o.at : AC.currentTime + (o.delay || 0);
+    const osc = AC.createOscillator(), g = AC.createGain();
+    osc.type = o.type || 'sine'; osc.frequency.setValueAtTime(freq, t);
+    if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t + dur);
+    if (o.vib) { const l = AC.createOscillator(), lg = AC.createGain(); l.frequency.value = 5.5; lg.gain.value = o.vib;
+      l.connect(lg); lg.connect(osc.frequency); l.start(t); l.stop(t + dur + 0.05); }
+    const v = o.vol || 0.3, a = o.attack || 0.01;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + a);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g); g.connect(主音量); osc.start(t); osc.stop(t + dur + 0.05);
+  } catch (e) {}
+}
+function 噪音(dur, o) {
+  if (!AC || !噪音緩衝) return; o = o || {};
+  try {
+    const t = o.at != null ? o.at : AC.currentTime + (o.delay || 0);
+    const s = AC.createBufferSource(); s.buffer = 噪音緩衝;
+    const f = AC.createBiquadFilter(); f.type = o.type || 'lowpass'; f.frequency.setValueAtTime(o.f || 800, t);
+    if (o.fTo) f.frequency.exponentialRampToValueAtTime(o.fTo, t + dur);
+    const g = AC.createGain(); g.gain.setValueAtTime(o.vol || 0.3, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(主音量); s.start(t); s.stop(t + dur + 0.05);
+  } catch (e) {}
+}
+function 太鼓(at, big) { 音(big ? 120 : 170, 0.35, { vol: big ? 0.8 : 0.5, to: big ? 48 : 75, at }); 噪音(0.08, { vol: 0.25, f: 400, at }); }
+function 咔(at) { 噪音(0.04, { vol: 0.22, type: 'highpass', f: 2500, at }); 音(900, 0.04, { type: 'square', vol: 0.04, at }); }
+const 音階 = [293.66, 329.63, 392.0, 440.0, 493.88, 587.33, 659.25, 783.99]; // 日本陽音階
+function 笛(n, len, at) { 音(音階[n], len, { type: 'triangle', vol: 0.09, at, vib: 5, attack: 0.06 }); 音(音階[n] * 2, len, { vol: 0.02, at, attack: 0.08 }); }
+const 音效 = {
+  咚() { if (AC) 太鼓(AC.currentTime, true); },
+  滴() { 音(520, 0.14, { vol: 0.35, to: 1300 }); 音(1300, 0.1, { vol: 0.12, delay: 0.08 }); },
+  唰() { 噪音(0.4, { vol: 0.35, type: 'bandpass', f: 600, fTo: 3500 }); },
+  按鈕() { if (AC) 咔(AC.currentTime); },
+  擲籤() { if (!AC) return; for (let i = 0; i < 10; i++) 咔(AC.currentTime + i * 0.12); },
+  揭曉() { if (!AC) return; 太鼓(AC.currentTime, true); 笛(5, 0.4, AC.currentTime + 0.05); },
+  風鈴() { [1568, 2093, 2637, 2349, 1760].forEach((f, i) => 音(f, 1.4, { vol: 0.08, delay: i * 0.18 })); },
+  火龍() { 噪音(1.2, { vol: 0.35, f: 200, fTo: 1200 }); 音(90, 0.8, { type: 'sawtooth', vol: 0.06, to: 180 }); },
+  大浪() { 噪音(1.6, { vol: 0.4, f: 300, fTo: 2500 }); 噪音(1.6, { vol: 0.2, type: 'highpass', f: 3000, delay: 0.4 }); },
+  勝利() { if (!AC) return; const t = AC.currentTime; [2, 3, 4, 5, 6, 7].forEach((n, i) => 笛(n, 0.3, t + i * 0.13));
+    for (let i = 0; i < 6; i++) 太鼓(t + i * 0.1, i === 5); },
+  輸() { if (!AC) return; const t = AC.currentTime; [5, 4, 3, 2].forEach((n, i) => 笛(n, 0.45, t + i * 0.3)); }
+};
+// 背景音樂:笛子 + 太鼓,32 步一循環
+const 拍 = 0.28;
+const 旋律 = { 0: [5, 2], 2: [6, 2], 4: [5, 1], 5: [4, 1], 6: [3, 2], 8: [2, 3], 11: [3, 1], 12: [4, 4],
+  16: [3, 2], 18: [4, 2], 20: [5, 2], 22: [6, 2], 24: [5, 3], 27: [4, 1], 28: [3, 4] };
+const 鼓點 = { 0: 'D', 6: 'k', 8: 'd', 12: 'k', 14: 'k', 16: 'D', 22: 'k', 24: 'd', 28: 'k', 30: 'k' };
+function 音樂排程() {
+  if (!AC || muted || paused) return;
+  if (下個音符 < AC.currentTime) 下個音符 = AC.currentTime + 0.05;
+  while (下個音符 < AC.currentTime + 0.2) {
+    const s = 步數 % 32, m = 旋律[s], d = 鼓點[s];
+    if (m) 笛(m[0], m[1] * 拍 * 0.95, 下個音符);
+    if (d === 'D') 太鼓(下個音符, true); else if (d === 'd') 太鼓(下個音符, false); else if (d === 'k') 咔(下個音符);
+    步數++; 下個音符 += 拍;
+  }
+}
+
+// ===================== 電腦怎麼下 =====================
+function 找連線(b) { for (const l of 線) { if (b[l[0]] && b[l[0]] === b[l[1]] && b[l[0]] === b[l[2]]) return l; } return null; }
+function 空格(b) { const r = []; for (let i = 0; i < 9; i++) if (!b[i]) r.push(i); return r; }
+function 差一步(b, who) {
+  for (const l of 線) { let n = 0, e = -1; for (const i of l) { if (b[i] === who) n++; else if (!b[i]) e = i; }
+    if (n === 2 && e >= 0) return e; }
+  return -1;
+}
+function 極小極大(b, turn, me, depth) {
+  const w = 找連線(b); if (w) return b[w[0]] === me ? 10 - depth : depth - 10;
+  const em = 空格(b); if (!em.length) return 0;
+  let best = turn === me ? -99 : 99;
+  for (const i of em) { b[i] = turn; const s = 極小極大(b, turn === 'F' ? 'W' : 'F', me, depth + 1); b[i] = null;
+    best = turn === me ? Math.max(best, s) : Math.min(best, s); }
+  return best;
+}
+function 最好的一步(b, me) {
+  const em = 空格(b); if (em.length === 9) return 隨便挑([0, 2, 4, 6, 8]);
+  let best = -99, picks = [];
+  for (const i of em) { b[i] = me; const s = 極小極大(b, me === 'F' ? 'W' : 'F', me, 1); b[i] = null;
+    if (s > best) { best = s; picks = [i]; } else if (s === best) picks.push(i); }
+  return 隨便挑(picks);
+}
+function 電腦下哪裡(board, me) {
+  const b = board.slice(), em = 空格(b), op = me === 'F' ? 'W' : 'F';
+  if (sel.diff === 0) { // 簡單
+    if (Math.random() < SETTINGS.簡單亂下機率) return 隨便挑(em);
+    const w = 差一步(b, me); return w >= 0 ? w : 隨便挑(em);
+  }
+  if (sel.diff === 1) { // 普通
+    const w = 差一步(b, me); if (w >= 0) return w;
+    const k = 差一步(b, op); if (k >= 0 && Math.random() > SETTINGS.普通漏擋機率) return k;
+    if (!b[4] && Math.random() < 0.5) return 4;
+    return 隨便挑(em);
+  }
+  // 困難
+  if (Math.random() < SETTINGS.困難失誤機率) { const w = 差一步(b, me); return w >= 0 ? w : 隨便挑(em); }
+  return 最好的一步(b, me);
+}
+
+// ===================== 遊戲流程 =====================
+function 開始對決() {
+  match = { wins: { F: 0, W: 0 }, draws: 0, round: 0, results: [], winner: null, endT: 0 };
+  particles = []; petals = []; effects = []; scoreBounce = { F: 0, W: 0 };
+  paused = false; 更新按鈕();
+  音效.按鈕();
+  新的一盤();
+}
+function 新的一盤() {
+  match.round++;
+  effects = [];
+  const starter = Math.random() < 0.5 ? 'F' : 'W';
+  round = { board: Array(9).fill(null), turn: starter, starter, winLine: null, result: null, t: 0, aiT: 0,
+    placeT: Array(9).fill(0), moves: 0 };
+  toss = { t: 0, revealed: false };
+  state = 'toss';
+  音效.擲籤();
+}
+function 下棋(i) {
+  if (state !== 'play' || paused || i < 0 || i > 8 || round.board[i]) return false;
+  const who = round.turn;
+  round.board[i] = who; round.placeT[i] = 0.0001; round.moves++;
+  const c = 格中心(i); 墨點(c.x, c.y, who);
+  shake = Math.max(shake, 0.12);
+  if (who === 'F') 音效.咚(); else 音效.滴();
+  const line = 找連線(round.board);
+  if (line) 結束這盤(who, line);
+  else if (round.moves === 9) 結束這盤(null, null);
+  else { round.turn = who === 'F' ? 'W' : 'F'; round.aiT = 0; }
+  return true;
+}
+function 結束這盤(winner, line) {
+  round.result = winner || 'D'; round.winLine = line; round.t = 0;
+  match.results.push(round.result);
+  if (winner) {
+    match.wins[winner]++; scoreBounce[winner] = 1;
+    const a = 格中心(line[0]), b = 格中心(line[2]);
+    音效.唰();
+    if (winner === 'F') { effects.push({ type: 'dragon', a, b, t: -0.45, trail: [], dur: 3 }); setTimeoutSafe(音效.火龍, 0.45); }
+    else { effects.push({ type: 'wave', t: -0.45, dur: 2.2 }); setTimeoutSafe(音效.大浪, 0.45); }
+  } else { match.draws++; 下櫻花(70); 音效.風鈴(); }
+  state = 'roundEnd';
+}
+// 用遊戲時間排的延遲音效(暫停時也會一起停)
+let 延遲 = [];
+function setTimeoutSafe(fn, sec) { 延遲.push({ fn, t: sec }); }
+function 對決結果() {
+  if (match.wins.F >= SETTINGS.奪冠勝場) return 'F';
+  if (match.wins.W >= SETTINGS.奪冠勝場) return 'W';
+  if (match.round >= SETTINGS.總盤數) return match.wins.F > match.wins.W ? 'F' : match.wins.W > match.wins.F ? 'W' : 'D';
+  return null;
+}
+function 下一步() { const w = 對決結果(); if (w) 進入結局(w); else 新的一盤(); }
+function 進入結局(w) {
+  state = 'matchEnd'; match.winner = w; match.endT = 0; effects = [];
+  const a = { x: 120, y: 480 }, b = { x: 400, y: 420 };
+  if (w === 'F') { effects.push({ type: 'dragon', a, b, t: 0, trail: [], dur: 3.2 }); 音效.火龍(); }
+  else if (w === 'W') { effects.push({ type: 'wave', t: 0, dur: 2.4 }); 音效.大浪(); }
+  else 下櫻花(200);
+  if (sel.mode === 0) {
+    if (w === 玩家邊()) { record[sel.diff]++; 存紀錄(); 音效.勝利(); }
+    else if (w === 'D') 音效.風鈴(); else 音效.輸();
+  } else { if (w === 'D') 音效.風鈴(); else 音效.勝利(); }
+}
+function 回選單() { state = 'menu'; paused = false; effects = []; particles = []; petals = []; 延遲 = []; 更新按鈕(); }
+function 切換暫停() { if (state === 'menu') return; paused = !paused; 更新按鈕(); }
+function 切換聲音() {
+  muted = !muted;
+  try { if (主音量) 主音量.gain.value = muted ? 0 : 0.6; } catch (e) {}
+  更新按鈕();
+}
+const btnPause = document.getElementById('btnPause'), btnMute = document.getElementById('btnMute'), btnMenu = document.getElementById('btnMenu');
+function 更新按鈕() {
+  try { btnPause.textContent = paused ? '▶ 繼續 (P)' : '⏸ 暫停 (P)'; btnMute.textContent = muted ? '🔇 靜音 (M)' : '🔊 聲音 (M)'; } catch (e) {}
+}
+btnPause.addEventListener('click', () => { 確保音效(); 切換暫停(); 取得焦點(); });
+btnMute.addEventListener('click', () => { 確保音效(); 切換聲音(); 取得焦點(); });
+btnMenu.addEventListener('click', () => { 確保音效(); 回選單(); 取得焦點(); });
+
+// ===================== 特效 =====================
+function 墨點(x, y, who) {
+  const cols = who === 'F' ? ['#e8562a', '#c0392b', '#ffb347'] : ['#3b82c4', '#7fc3ef', '#1f4f8f'];
+  for (let i = 0; i < 16; i++) { const a = Math.random() * Math.PI * 2, s = 60 + Math.random() * 160;
+    particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.6, max: 0.6, r: 2 + Math.random() * 4, c: 隨便挑(cols), g: who === 'W' ? 300 : -60 }); }
+  for (let i = 0; i < 6; i++) { const a = Math.random() * Math.PI * 2, s = 30 + Math.random() * 80;
+    particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.8, max: 0.8, r: 2 + Math.random() * 3, c: '#2a2420', g: 0 }); }
+}
+function 下櫻花(n) {
+  for (let i = 0; i < n; i++) petals.push({ x: Math.random() * W, y: -20 - Math.random() * H, vx: -10 + Math.random() * 30,
+    vy: 40 + Math.random() * 50, rot: Math.random() * 6, vr: -2 + Math.random() * 4, s: 5 + Math.random() * 5, ph: Math.random() * 6 });
+}
+function 更新特效(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) { const p = particles[i]; p.life -= dt;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt; p.vx *= 0.98; }
+  if (particles.length > 500) particles.splice(0, particles.length - 500);
+  for (let i = petals.length - 1; i >= 0; i--) { const p = petals[i];
+    p.x += p.vx * dt + Math.sin(time * 2 + p.ph) * 25 * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+    if (p.y > H + 20) petals.splice(i, 1); }
+  for (let i = effects.length - 1; i >= 0; i--) { const e = effects[i]; e.t += dt;
+    if (e.t > e.dur) { effects.splice(i, 1); continue; }
+    if (e.type === 'dragon' && e.t >= 0) {
+      const u = e.t / 0.7, dir = e.b.x >= e.a.x ? 1 : -1; let x, y;
+      if (u <= 1) { x = e.a.x + (e.b.x - e.a.x) * u; y = e.a.y + (e.b.y - e.a.y) * u; }
+      else { const k = u - 1; x = e.b.x + dir * (Math.sin(k * 4) * 60 + k * 120); y = e.b.y - k * 420; }
+      e.trail.push({ x, y }); if (e.trail.length > 160) e.trail.shift();
+      for (let j = 0; j < 2; j++) particles.push({ x: x + (Math.random() - 0.5) * 16, y: y + (Math.random() - 0.5) * 16,
+        vx: (Math.random() - 0.5) * 60, vy: -40 - Math.random() * 60, life: 0.5, max: 0.5, r: 2 + Math.random() * 4, c: 隨便挑(['#ffb347', '#e8562a', '#ffd36b']), g: -40 });
+    }
+    if (e.type === 'wave' && e.t >= 0 && Math.random() < 0.6) {
+      const fx = -150 + (e.t / 1.6) * (W + 400);
+      particles.push({ x: fx, y: 盤Y + Math.random() * 300, vx: 80 + Math.random() * 120, vy: -80 - Math.random() * 120, life: 0.7, max: 0.7, r: 2 + Math.random() * 4, c: 隨便挑(['#ffffff', '#9fd3f5', '#3b82c4']), g: 400 });
+    }
+  }
+  for (let i = 延遲.length - 1; i >= 0; i--) { 延遲[i].t -= dt; if (延遲[i].t <= 0) { const f = 延遲[i].fn; 延遲.splice(i, 1); f(); } }
+}
+
+// ===================== 主更新 =====================
+function update(dt) {
+  if (paused) return;
+  time += dt;
+  shake = Math.max(0, shake - dt);
+  scoreBounce.F = Math.max(0, scoreBounce.F - dt * 2); scoreBounce.W = Math.max(0, scoreBounce.W - dt * 2);
+  音樂排程();
+  for (const c of 雲) { c.x += c.v * dt; if (c.x > W + 120) c.x = -120; }
+  if (round) for (let i = 0; i < 9; i++) if (round.placeT[i] > 0) round.placeT[i] += dt;
+
+  if (state === 'menu') { if (Math.random() < dt * 1.5) 下櫻花(1); }
+  else if (state === 'toss') {
+    toss.t += dt;
+    if (!toss.revealed && toss.t >= SETTINGS.擲籤秒數) { toss.revealed = true; 音效.揭曉(); }
+    if (toss.t >= SETTINGS.擲籤秒數 + SETTINGS.擲籤顯示秒數) { state = 'play'; round.aiT = 0; }
+  } else if (state === 'play') {
+    if (是電腦(round.turn)) { round.aiT += dt; if (round.aiT >= SETTINGS.電腦思考秒數) 下棋(電腦下哪裡(round.board, round.turn)); }
+  } else if (state === 'roundEnd') {
+    round.t += dt; if (round.t >= SETTINGS.一盤結束秒數) 下一步();
+  } else if (state === 'matchEnd') {
+    match.endT += dt;
+    if (match.winner === 'D' && petals.length < 150 && Math.random() < dt * 20) 下櫻花(1);
+  }
+  更新特效(dt);
+}
+
+// ===================== 美術:背景 =====================
+const 雲 = []; { const r = 亂數種子(3); for (let i = 0; i < 6; i++) 雲.push({ x: r() * W, y: 150 + r() * 260, s: 0.6 + r() * 0.8, v: 6 + r() * 10 }); }
+function 畫山(g, base, col, h, seed) {
+  g.beginPath(); g.moveTo(0, H); g.lineTo(0, base);
+  for (let x = 0; x <= W; x += 10) g.lineTo(x, base - Math.abs(Math.sin(x * 0.006 + seed) * h + Math.sin(x * 0.017 + seed * 2) * h * 0.35));
+  g.lineTo(W, H); g.closePath();
+  const gr = g.createLinearGradient(0, base - h, 0, base + 90); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(239,230,210,0)');
+  g.fillStyle = gr; g.fill();
+}
+function 畫鳥居(g, x, y, s) {
+  g.save(); g.translate(x, y); g.scale(s, s);
+  g.fillStyle = '#c0392b';
+  g.fillRect(-42, -110, 10, 110); g.fillRect(32, -110, 10, 110);
+  g.fillRect(-54, -90, 108, 8); g.fillRect(-4, -104, 8, 14);
+  g.fillRect(-58, -110, 116, 7);
+  g.fillStyle = '#2a2420'; g.beginPath(); g.moveTo(-70, -122); g.quadraticCurveTo(0, -110, 70, -122);
+  g.lineTo(64, -111); g.quadraticCurveTo(0, -103, -64, -111); g.closePath(); g.fill();
+  g.fillRect(-44, -4, 14, 6); g.fillRect(30, -4, 14, 6);
+  g.restore();
+}
+function 畫浮島(g, x, y) {
+  g.fillStyle = 'rgba(60,55,50,0.8)'; g.beginPath(); g.moveTo(x - 85, y); g.lineTo(x + 85, y);
+  g.lineTo(x + 55, y + 28); g.lineTo(x + 15, y + 62); g.lineTo(x - 25, y + 38); g.lineTo(x - 60, y + 20); g.closePath(); g.fill();
+  g.fillStyle = 'rgba(90,120,80,0.6)'; g.fillRect(x - 85, y - 3, 170, 5);
+  g.fillStyle = '#d8cdb5'; for (let i = 0; i < 5; i++) g.fillRect(x - 70 + i * 10, y - 6 - i * 7, 34, 6);
+  g.fillStyle = '#c0392b'; g.fillRect(x + 10, y - 44, 40, 38);
+  g.fillStyle = '#2a2420'; g.beginPath(); g.moveTo(x + 2, y - 42); g.quadraticCurveTo(x + 30, y - 66, x + 58, y - 42); g.closePath(); g.fill();
+  g.fillStyle = '#f8f3e6'; g.fillRect(x + 24, y - 30, 12, 24);
+}
+function 畫靜態背景(g) {
+  g.fillStyle = '#efe6d2'; g.fillRect(0, 0, W, H);
+  const r = 亂數種子(7);
+  for (let i = 0; i < 500; i++) { g.fillStyle = 'rgba(120,100,70,' + (0.03 + r() * 0.05) + ')'; g.fillRect(r() * W, r() * H, 1 + r() * 2, 1); }
+  g.fillStyle = 'rgba(196,58,40,0.85)'; g.beginPath(); g.arc(700, 74, 34, 0, Math.PI * 2); g.fill();
+  畫山(g, 340, 'rgba(70,70,75,0.20)', 90, 1.3);
+  畫山(g, 400, 'rgba(45,45,50,0.30)', 60, 4.1);
+  for (let i = 0; i < 45; i++) { const x = r() * W, y = 440 + r() * 90, rr = 30 + r() * 50;
+    const gg = g.createRadialGradient(x, y, 0, x, y, rr); gg.addColorStop(0, 'rgba(255,255,255,0.8)'); gg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gg; g.beginPath(); g.arc(x, y, rr, 0, Math.PI * 2); g.fill(); }
+  畫鳥居(g, 112, 440, 1);
+  畫浮島(g, 690, 420);
+  const vg = g.createRadialGradient(W / 2, H / 2, 220, W / 2, H / 2, 520);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(90,70,40,0.25)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
+}
+function 毛筆線(g, x1, y1, x2, y2, w, p, seed, col) {
+  const n = Math.max(2, Math.hypot(x2 - x1, y2 - y1) / 2), r = 亂數種子(seed); g.fillStyle = col;
+  for (let j = 0; j <= n * p; j++) { const t = j / n;
+    const rad = w / 2 * (0.55 + 0.45 * Math.sin(Math.min(1, t * 1.15) * Math.PI) + 0.25) * (0.9 + r() * 0.2);
+    g.beginPath(); g.arc(x1 + (x2 - x1) * t + (r() - 0.5), y1 + (y2 - y1) * t + (r() - 0.5), rad, 0, Math.PI * 2); g.fill(); }
+}
+function 畫棋盤紙(g) {
+  const S = CELL * 3;
+  g.save(); g.shadowColor = 'rgba(0,0,0,0.25)'; g.shadowBlur = 14; g.shadowOffsetY = 4;
+  g.fillStyle = '#f8f3e6'; g.fillRect(盤X - 14, 盤Y - 14, S + 28, S + 28); g.restore();
+  g.strokeStyle = 'rgba(42,36,32,0.25)'; g.lineWidth = 1; g.strokeRect(盤X - 8, 盤Y - 8, S + 16, S + 16);
+  for (let k = 1; k <= 2; k++) {
+    毛筆線(g, 盤X + CELL * k, 盤Y + 4, 盤X + CELL * k, 盤Y + S - 4, 7, 1, 10 + k, 'rgba(42,36,32,0.85)');
+    毛筆線(g, 盤X + 4, 盤Y + CELL * k, 盤X + S - 4, 盤Y + CELL * k, 7, 1, 20 + k, 'rgba(42,36,32,0.85)');
+  }
+  // 朱紅印章
+  g.fillStyle = 'rgba(192,57,43,0.9)'; g.fillRect(盤X + S - 6, 盤Y + S - 6, 22, 22);
+  g.fillStyle = '#f8f3e6'; g.font = 'bold 15px ' + 字型; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('決', 盤X + S + 5, 盤Y + S + 5);
+}
+function 做快取(畫法) {
+  try { if (!document.createElement) return null; const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d'); if (!g) return null; 畫法(g); return c; } catch (e) { return null; }
+}
+let 背景圖 = null, 棋盤圖 = null;
+function 畫快取(c, 畫法) { if (c) ctx.drawImage(c, 0, 0); else 畫法(ctx); }
+function 畫雲() {
+  for (const c of 雲) {
+    ctx.save(); ctx.translate(c.x, c.y); ctx.scale(c.s, c.s);
+    for (const [dx, dy, r] of [[-30, 6, 26], [0, -6, 34], [34, 6, 24], [10, 12, 28]]) {
+      const g = ctx.createRadialGradient(dx, dy, 0, dx, dy, r); g.addColorStop(0, 'rgba(255,255,255,0.7)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(dx, dy, r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+// ===================== 美術:角色 =====================
+function 臉(ink, y) {
+  const blink = (Math.sin(time * 1.3) > 0.985) ? 0.2 : 1;
+  ctx.fillStyle = ink;
+  ctx.beginPath(); ctx.ellipse(-9, y, 3, 4 * blink, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(9, y, 3, 4 * blink, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,120,140,0.5)';
+  ctx.beginPath(); ctx.arc(-16, y + 7, 4, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(16, y + 7, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, y + 4, 5, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+}
+function 畫火(x, y, s, t, alpha) {
+  const f = Math.sin(t * 9) * 0.05, f2 = Math.sin(t * 13 + 1) * 0.03;
+  ctx.save(); ctx.globalAlpha = alpha == null ? 1 : alpha;
+  ctx.translate(x, y); ctx.scale(s / 100 * (1 + f2), s / 100 * (1 + f));
+  ctx.fillStyle = 'rgba(192,57,43,0.12)'; ctx.beginPath(); ctx.arc(0, 8, 46, 0, Math.PI * 2); ctx.fill();
+  // 旁邊的小火舌
+  ctx.fillStyle = '#e8562a'; ctx.beginPath(); ctx.moveTo(26, -34 + f * 60); ctx.quadraticCurveTo(40, -10, 32, 4); ctx.quadraticCurveTo(22, -10, 26, -34 + f * 60); ctx.fill();
+  // 外層火焰
+  ctx.beginPath(); ctx.moveTo(0, -50 - f * 40);
+  ctx.bezierCurveTo(10, -30, 34, -22, 36, 6); ctx.bezierCurveTo(38, 30, 20, 42, 0, 42);
+  ctx.bezierCurveTo(-20, 42, -38, 30, -36, 6); ctx.bezierCurveTo(-35, -12, -22, -14, -18, -32);
+  ctx.bezierCurveTo(-10, -20, -6, -30, 0, -50 - f * 40); ctx.closePath();
+  const g = ctx.createRadialGradient(0, 22, 4, 0, 4, 56); g.addColorStop(0, '#ffd36b'); g.addColorStop(0.45, '#e8562a'); g.addColorStop(1, '#a8241a');
+  ctx.fillStyle = g; ctx.fill();
+  ctx.strokeStyle = '#2a1810'; ctx.lineWidth = 3.5; ctx.lineJoin = 'round'; ctx.stroke();
+  // 內層火焰
+  ctx.beginPath(); ctx.moveTo(0, -12); ctx.bezierCurveTo(8, 0, 20, 10, 16, 24); ctx.bezierCurveTo(12, 37, -12, 37, -16, 24);
+  ctx.bezierCurveTo(-20, 10, -8, 0, 0, -12); ctx.fillStyle = 'rgba(255,236,170,0.95)'; ctx.fill();
+  臉('#2a1810', 14);
+  ctx.restore();
+}
+function 畫水(x, y, s, t, alpha) {
+  const b = Math.sin(t * 3) * 3, sq = Math.sin(t * 3) * 0.03;
+  ctx.save(); ctx.globalAlpha = alpha == null ? 1 : alpha;
+  ctx.translate(x, y + b * s / 100); ctx.scale(s / 100 * (1 + sq), s / 100 * (1 - sq));
+  ctx.fillStyle = 'rgba(41,98,180,0.12)'; ctx.beginPath(); ctx.arc(0, 8, 46, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0, -50);
+  ctx.bezierCurveTo(8, -30, 36, -6, 36, 14); ctx.bezierCurveTo(36, 34, 20, 44, 0, 44);
+  ctx.bezierCurveTo(-20, 44, -36, 34, -36, 14); ctx.bezierCurveTo(-36, -6, -8, -30, 0, -50); ctx.closePath();
+  const g = ctx.createLinearGradient(0, -50, 0, 44); g.addColorStop(0, '#a8daf7'); g.addColorStop(0.55, '#3b82c4'); g.addColorStop(1, '#1f4f8f');
+  ctx.fillStyle = g; ctx.fill();
+  ctx.strokeStyle = '#13233a'; ctx.lineWidth = 3.5; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.beginPath(); ctx.ellipse(-17, -2, 4, 10, 0.4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-11, -16, 3, 0, Math.PI * 2); ctx.fill();
+  臉('#13233a', 16);
+  ctx.restore();
+}
+function 畫棋子(who, x, y, s, t, a) { if (who === 'F') 畫火(x, y, s, t, a); else 畫水(x, y, s, t, a); }
+function 棋子名(who) { return who === 'F' ? '🔥 火焰' : '💧 水滴'; }
+
+// ===================== 畫面:遊戲中 =====================
+function 畫棋盤() {
+  畫快取(棋盤圖, 畫棋盤紙);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.font = '13px ' + 字型; ctx.fillStyle = 'rgba(42,36,32,0.3)';
+  for (let i = 0; i < 9; i++) if (!round.board[i]) ctx.fillText(String(i + 1), 盤X + (i % 3) * CELL + 8, 盤Y + Math.floor(i / 3) * CELL + 6);
+  if (state === 'play' && !paused && hover >= 0 && !round.board[hover] && !是電腦(round.turn)) {
+    const c = 格中心(hover);
+    ctx.fillStyle = 'rgba(42,36,32,0.06)'; ctx.beginPath(); ctx.arc(c.x, c.y, 46, 0, Math.PI * 2); ctx.fill();
+    畫棋子(round.turn, c.x, c.y, 76, time, 0.3);
+  }
+  for (let i = 0; i < 9; i++) {
+    const w = round.board[i]; if (!w) continue;
+    const c = 格中心(i), k = 彈出(Math.min(1, round.placeT[i] / 0.35));
+    const dim = round.winLine && round.winLine.indexOf(i) < 0 ? 0.45 : 1;
+    畫棋子(w, c.x, c.y, 80 * k, time + i, dim);
+  }
+  if (round.winLine) {
+    const a = 格中心(round.winLine[0]), b = 格中心(round.winLine[2]);
+    const dx = (b.x - a.x) * 0.18, dy = (b.y - a.y) * 0.18;
+    毛筆線(ctx, a.x - dx, a.y - dy, b.x + dx, b.y + dy, 16, Math.min(1, round.t / 0.45), 99, 'rgba(26,20,16,0.82)');
+  }
+}
+function 畫計分() {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#2a2420'; ctx.font = 'bold 30px ' + 字型; ctx.fillText('雲上火水決', W / 2, 40);
+  for (let i = 0; i < SETTINGS.總盤數; i++) {
+    const x = W / 2 - 80 + i * 40, y = 82, r = match.results[i];
+    ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2);
+    if (r) { ctx.fillStyle = r === 'F' ? '#e8562a' : r === 'W' ? '#3b82c4' : '#f4b6c8'; ctx.fill(); }
+    else if (i === match.round - 1) { ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 2 + Math.sin(time * 5); ctx.stroke(); }
+    else { ctx.strokeStyle = 'rgba(42,36,32,0.35)'; ctx.lineWidth = 1.5; ctx.stroke(); }
+  }
+  ctx.font = '14px ' + 字型; ctx.fillStyle = '#5a4f45';
+  ctx.fillText('第 ' + Math.min(match.round, SETTINGS.總盤數) + ' 盤 ・ 五戰三勝' + (match.draws ? ' ・ 平手 ' + match.draws : ''), W / 2, 62);
+  卡片(26, 112, 'F'); 卡片(W - 196, 112, 'W');
+}
+function 卡片(x, y, who) {
+  const w = 170, h = 150, active = (state === 'play') && round.turn === who;
+  ctx.save();
+  if (active) { ctx.shadowColor = who === 'F' ? 'rgba(232,86,42,0.7)' : 'rgba(59,130,196,0.7)'; ctx.shadowBlur = 16 + Math.sin(time * 5) * 6; }
+  圓角(x, y, w, h, 10); ctx.fillStyle = 'rgba(248,243,230,0.94)'; ctx.fill(); ctx.restore();
+  圓角(x, y, w, h, 10); ctx.strokeStyle = active ? (who === 'F' ? '#e8562a' : '#3b82c4') : 'rgba(42,36,32,0.5)'; ctx.lineWidth = active ? 3 : 1.5; ctx.stroke();
+  畫棋子(who, x + 44, y + 62, 62, time + (who === 'F' ? 0 : 2));
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#2a2420';
+  ctx.font = 'bold 18px ' + 字型; ctx.fillText(名字(who), x + 118, y + 30);
+  ctx.font = '13px ' + 字型; ctx.fillStyle = '#5a4f45'; ctx.fillText(who === 'F' ? '火焰' : '水滴', x + 118, y + 50);
+  const bs = 1 + Math.sin(scoreBounce[who] * Math.PI) * 0.45;
+  ctx.save(); ctx.translate(x + 112, y + 92); ctx.scale(bs, bs);
+  ctx.font = 'bold 40px ' + 字型; ctx.fillStyle = who === 'F' ? '#c0392b' : '#1f4f8f'; ctx.fillText(String(match.wins[who]), 0, 0); ctx.restore();
+  ctx.font = '15px ' + 字型; ctx.fillStyle = '#2a2420'; ctx.fillText('勝', x + 146, y + 98);
+  if (active) { ctx.font = 'bold 14px ' + 字型; ctx.fillStyle = who === 'F' ? '#c0392b' : '#1f4f8f';
+    ctx.fillText(是電腦(who) ? '思考中' + '.'.repeat(1 + Math.floor(time * 3) % 3) : '▶ 輪到我', x + w / 2, y + 132); }
+}
+function 畫狀態() {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 19px ' + 字型; ctx.fillStyle = '#2a2420';
+  let s = '';
+  if (state === 'toss') s = '擲籤決定誰先下…';
+  else if (state === 'play') s = 是電腦(round.turn) ? '電腦(' + 棋子名(round.turn) + ')在想要下哪裡…' : '輪到 ' + 棋子名(round.turn) + '(' + 名字(round.turn) + ')— 點一個格子!';
+  else if (state === 'roundEnd') s = round.result === 'D' ? '🌸 平手!櫻花飄下來了' : 棋子名(round.result) + '(' + 名字(round.result) + ')贏了這一盤!';
+  if (s) ctx.fillText(s, W / 2, 478);
+  if (state === 'roundEnd' && round.t > 0.8) { ctx.font = '13px ' + 字型; ctx.fillStyle = '#5a4f45'; ctx.fillText('(點一下畫面繼續)', W / 2, 497); }
+}
+function 畫擲籤() {
+  const t = toss.t, D = SETTINGS.擲籤秒數;
+  ctx.fillStyle = 'rgba(239,230,210,0.55)'; ctx.fillRect(0, 0, W, H);
+  圓角(250, 150, 300, 220, 14); ctx.fillStyle = '#f8f3e6'; ctx.fill(); ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#2a2420'; ctx.font = 'bold 22px ' + 字型;
+  ctx.fillText('第 ' + match.round + ' 盤 ・ 擲籤!', W / 2, 180);
+  const shakeA = toss.revealed ? 0 : Math.sin(t * 30) * 0.18;
+  ctx.save(); ctx.translate(W / 2, 330); ctx.rotate(shakeA);
+  // 籤
+  const rise = toss.revealed ? Math.min(1, (t - D) / 0.25) : 0;
+  for (let i = -2; i <= 2; i++) { ctx.fillStyle = '#d9b77a'; ctx.fillRect(i * 9 - 3, -95 - (i === 0 ? rise * 40 : Math.abs(i) * 3), 6, 80); }
+  if (toss.revealed) { ctx.fillStyle = round.starter === 'F' ? '#e8562a' : '#3b82c4'; ctx.fillRect(-3, -95 - rise * 40, 6, 16); }
+  // 籤筒
+  ctx.fillStyle = '#8b3a2a'; ctx.fillRect(-36, -60, 72, 64);
+  ctx.fillStyle = '#2a2420'; ctx.fillRect(-36, -60, 72, 6); ctx.fillRect(-36, -2, 72, 6);
+  ctx.fillStyle = '#f8f3e6'; ctx.font = 'bold 22px ' + 字型; ctx.fillText('籤', 0, -28);
+  ctx.restore();
+  if (toss.revealed) {
+    const k = 彈出(Math.min(1, (t - D) / 0.35));
+    畫棋子(round.starter, W / 2 - 100, 300, 60 * k, time);
+    ctx.save(); ctx.translate(W / 2 + 70, 230); ctx.scale(k, k);
+    ctx.font = 'bold 26px ' + 字型; ctx.fillStyle = round.starter === 'F' ? '#c0392b' : '#1f4f8f';
+    ctx.fillText((round.starter === 'F' ? '火焰' : '水滴') + '先下!', 0, 0); ctx.restore();
+  }
+}
+function 畫結局() {
+  if (match.endT < 0.8) return;
+  const a = Math.min(1, (match.endT - 0.8) / 0.4);
+  ctx.save(); ctx.globalAlpha = a;
+  ctx.fillStyle = 'rgba(239,230,210,0.5)'; ctx.fillRect(0, 0, W, H);
+  圓角(180, 110, 440, 310, 16); ctx.fillStyle = '#f8f3e6'; ctx.fill(); ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 4; ctx.stroke();
+  const w = match.winner; let t1;
+  if (sel.mode === 0) t1 = w === 'D' ? '🌸 整場平手!旗鼓相當!' : w === 玩家邊() ? '🏆 你是雲上冠軍!' : '電腦贏了…再挑戰一次吧!💪';
+  else t1 = w === 'D' ? '🌸 整場平手!旗鼓相當!' : '🏆 ' + 名字(w) + '(' + (w === 'F' ? '火焰' : '水滴') + ')奪冠!';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#2a2420';
+  ctx.font = 'bold 28px ' + 字型; ctx.fillText(t1, W / 2, 158);
+  畫火(W / 2 - 110, 235, 64, time); 畫水(W / 2 + 110, 235, 64, time + 1);
+  ctx.font = 'bold 40px ' + 字型; ctx.fillStyle = '#c0392b'; ctx.fillText(String(match.wins.F), W / 2 - 40, 235);
+  ctx.fillStyle = '#2a2420'; ctx.fillText(':', W / 2, 232);
+  ctx.fillStyle = '#1f4f8f'; ctx.fillText(String(match.wins.W), W / 2 + 40, 235);
+  ctx.font = '15px ' + 字型; ctx.fillStyle = '#5a4f45';
+  ctx.fillText('平手 ' + match.draws + ' 盤 ・ 共下了 ' + match.round + ' 盤', W / 2, 284);
+  if (sel.mode === 0) ctx.fillText('你打敗電腦的次數:🐣 ' + record[0] + ' ・ 🦊 ' + record[1] + ' ・ 🦁 ' + record[2], W / 2, 308);
+  ctx.restore();
+  buttons = [];
+  按鈕(230, 336, 160, 48, '🔁 再玩一次', { red: true, alpha: a }, () => 開始對決());
+  按鈕(410, 336, 160, 48, '🏠 回選單', { alpha: a }, () => { 音效.按鈕(); 回選單(); });
+  ctx.globalAlpha = a; ctx.font = '13px ' + 字型; ctx.fillStyle = '#5a4f45'; ctx.textAlign = 'center';
+  ctx.fillText('點畫面其他地方也可以再玩一次', W / 2, 402); ctx.globalAlpha = 1;
+}
+function 畫特效() {
+  for (const e of effects) {
+    if (e.t < 0) continue;
+    if (e.type === 'dragon') 畫龍(e);
+    if (e.type === 'wave') 畫浪(e);
+  }
+}
+function 畫龍(e) {
+  if (e.trail.length < 2) return;
+  const segs = [e.trail[e.trail.length - 1]]; let acc = 0;
+  for (let i = e.trail.length - 1; i > 0 && segs.length < 18; i--) {
+    const p = e.trail[i], q = e.trail[i - 1]; acc += Math.hypot(p.x - q.x, p.y - q.y);
+    if (acc >= 12) { segs.push(q); acc = 0; }
+  }
+  for (let i = segs.length - 1; i >= 1; i--) {
+    const s = segs[i], r = 17 * (1 - (i / 18) * 0.7);
+    ctx.fillStyle = '#c0392b'; ctx.strokeStyle = '#2a1810'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(s.x, s.y + r * 0.3, r * 0.45, 0, Math.PI * 2); ctx.fill();
+  }
+  const h = segs[0], n = segs[1] || e.trail[e.trail.length - 2];
+  const ang = Math.atan2(h.y - n.y, h.x - n.x);
+  ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(ang);
+  ctx.strokeStyle = '#2a1810'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-8, -12); ctx.lineTo(-22, -26); ctx.moveTo(-8, 12); ctx.lineTo(-22, 26); ctx.stroke();
+  ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.ellipse(4, 0, 24, 17, 0, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(8, -7, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#2a1810'; ctx.beginPath(); ctx.arc(10, -7, 3, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#2a1810'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(24, 6); ctx.quadraticCurveTo(40, 14 + Math.sin(time * 10) * 6, 50, 4); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(24, -2); ctx.quadraticCurveTo(40, -14 + Math.sin(time * 10 + 1) * 6, 50, -8); ctx.stroke();
+  ctx.restore();
+}
+function 畫浪(e) {
+  const p = e.t / 1.6, fx = -150 + p * (W + 400), top = 盤Y - 20;
+  const fade = e.t > e.dur - 0.5 ? (e.dur - e.t) / 0.5 : 1;
+  ctx.save(); ctx.globalAlpha = 0.6 * Math.max(0, fade);
+  ctx.beginPath(); ctx.moveTo(fx - 900, H); ctx.lineTo(fx - 900, top);
+  for (let x = fx - 900; x <= fx; x += 20) ctx.lineTo(x, top + Math.sin(x * 0.03 + time * 4) * 12);
+  ctx.quadraticCurveTo(fx + 70, top - 50, fx + 30, top + 40); ctx.quadraticCurveTo(fx + 10, top + 10, fx - 10, top + 50);
+  ctx.lineTo(fx + 40, H); ctx.closePath();
+  const g = ctx.createLinearGradient(0, top - 40, 0, H); g.addColorStop(0, '#9fd3f5'); g.addColorStop(1, '#1f4f8f');
+  ctx.fillStyle = g; ctx.fill();
+  ctx.strokeStyle = '#13233a'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  for (let x = fx - 880; x <= fx; x += 40) { ctx.beginPath(); ctx.arc(x, top + Math.sin(x * 0.03 + time * 4) * 12, 7, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
+function 畫粒子() {
+  for (const p of particles) { ctx.globalAlpha = Math.max(0, p.life / p.max); ctx.fillStyle = p.c;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  for (const p of petals) {
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+    ctx.fillStyle = 'rgba(248,182,200,0.92)'; ctx.beginPath(); ctx.ellipse(0, 0, p.s, p.s * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(230,130,160,0.8)'; ctx.beginPath(); ctx.ellipse(p.s * 0.6, 0, p.s * 0.25, p.s * 0.15, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ===================== 畫面:選單 =====================
+function 按鈕(x, y, w, h, text, o, act) {
+  o = o || {};
+  const hov = 滑鼠 && 滑鼠.x >= x && 滑鼠.x <= x + w && 滑鼠.y >= y && 滑鼠.y <= y + h;
+  ctx.save(); ctx.globalAlpha = o.alpha == null ? 1 : o.alpha;
+  圓角(x, y, w, h, 10);
+  ctx.fillStyle = o.red ? (hov ? '#d64a3b' : '#c0392b') : o.on ? '#2a2420' : o.dim ? 'rgba(248,243,230,0.5)' : hov ? '#fffaf0' : '#f8f3e6';
+  ctx.fill(); ctx.strokeStyle = o.focus ? '#c0392b' : '#2a2420'; ctx.lineWidth = o.focus ? 3.5 : 2; ctx.stroke();
+  ctx.fillStyle = o.red || o.on ? '#f8f3e6' : '#2a2420'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = (o.red ? 'bold ' : '') + (o.size || 18) + 'px ' + 字型; ctx.fillText(text, x + w / 2, y + h / 2 + 1);
+  ctx.restore();
+  buttons.push({ x, y, w, h, act });
+}
+function 選單列表() { return sel.mode === 0 ? ['mode', 'diff', 'side', 'start'] : ['mode', 'start']; }
+function 畫選單() {
+  buttons = [];
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#2a2420'; ctx.font = 'bold 52px ' + 字型; ctx.fillText('雲上火水決', W / 2, 72);
+  ctx.fillStyle = '#c0392b'; ctx.fillRect(W / 2 + 140, 50, 34, 34);
+  ctx.fillStyle = '#f8f3e6'; ctx.font = 'bold 22px ' + 字型; ctx.fillText('決', W / 2 + 157, 68);
+  ctx.fillStyle = '#5a4f45'; ctx.font = '17px ' + 字型; ctx.fillText('⛩️ 雲上神社的火焰與水滴大對決', W / 2, 118);
+  畫火(110, 90, 80, time); 畫水(690, 90, 80, time + 1);
+  const rows = 選單列表(), 焦點 = 用過鍵盤 ? rows[Math.min(sel.row, rows.length - 1)] : null;
+  const 標籤 = (t, y, f) => { ctx.textAlign = 'right'; ctx.font = 'bold 17px ' + 字型; ctx.fillStyle = '#2a2420';
+    ctx.fillText((f ? '▶ ' : '') + t, 232, y + 22); };
+  標籤('模式', 160, 焦點 === 'mode');
+  [['🤖 跟電腦', 0], ['👫 兩個人', 1]].forEach(([t, i], j) =>
+    按鈕(250 + j * 162, 160, 150, 44, t, { on: sel.mode === i }, () => { sel.mode = i; 音效.按鈕(); }));
+  if (sel.mode === 0) {
+    標籤('電腦難度', 222, 焦點 === 'diff');
+    ['🐣 簡單', '🦊 普通', '🦁 困難'].forEach((t, i) =>
+      按鈕(250 + i * 162, 222, 150, 44, t, { on: sel.diff === i }, () => { sel.diff = i; 音效.按鈕(); }));
+    標籤('我要當', 284, 焦點 === 'side');
+    ['🔥 火焰', '💧 水滴'].forEach((t, i) =>
+      按鈕(250 + i * 162, 284, 150, 44, t, { on: sel.side === i }, () => { sel.side = i; 音效.按鈕(); }));
+  } else {
+    ctx.textAlign = 'center'; ctx.font = '17px ' + 字型; ctx.fillStyle = '#2a2420';
+    ctx.fillText('玩家 1 是 🔥 火焰,玩家 2 是 💧 水滴', W / 2 + 40, 250);
+    ctx.fillText('兩個人輪流點格子(或按 1~9)', W / 2 + 40, 280);
+  }
+  按鈕(290, 350, 220, 54, '⚔️ 開始對決!', { red: true, size: 22, focus: 焦點 === 'start' }, () => 開始對決());
+  ctx.textAlign = 'center'; ctx.font = '15px ' + 字型; ctx.fillStyle = '#5a4f45';
+  ctx.fillText('連成一條線就贏一盤 ・ 先贏 3 盤奪冠 ・ 每盤擲籤決定誰先下', W / 2, 432);
+  if (sel.mode === 0) ctx.fillText('你打敗電腦的次數:🐣 ' + record[0] + ' ・ 🦊 ' + record[1] + ' ・ 🦁 ' + record[2], W / 2, 456);
+}
+function 選單按鍵(k) {
+  const rows = 選單列表(); sel.row = Math.min(sel.row, rows.length - 1);
+  if (k === 'ArrowUp' || k === 'w') sel.row = Math.max(0, sel.row - 1);
+  else if (k === 'ArrowDown' || k === 's') sel.row = Math.min(rows.length - 1, sel.row + 1);
+  else if (k === 'ArrowLeft' || k === 'a' || k === 'ArrowRight' || k === 'd') {
+    const d = (k === 'ArrowLeft' || k === 'a') ? -1 : 1, r = rows[sel.row];
+    if (r === 'mode') { sel.mode = sel.mode ? 0 : 1; sel.row = 0; }
+    else if (r === 'diff') sel.diff = Math.max(0, Math.min(2, sel.diff + d));
+    else if (r === 'side') sel.side = sel.side ? 0 : 1;
+    音效.按鈕();
+  } else if (k === ' ' || k === 'Enter') 開始對決();
+}
+
+// ===================== 畫全部 =====================
+function draw() {
+  ctx.save();
+  if (shake > 0 && !paused) ctx.translate((Math.random() - 0.5) * 60 * shake, (Math.random() - 0.5) * 60 * shake);
+  畫快取(背景圖, 畫靜態背景); 畫雲();
+  if (state === 'menu') 畫選單();
+  else { 畫計分(); 畫棋盤(); 畫狀態(); }
+  畫特效(); 畫粒子();
+  if (state === 'toss') 畫擲籤();
+  if (state === 'matchEnd') 畫結局();
+  ctx.restore();
+  if (paused) {
+    ctx.fillStyle = 'rgba(42,36,32,0.55)'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#f8f3e6'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = 'bold 40px ' + 字型; ctx.fillText('⏸ 暫停中', W / 2, H / 2 - 16);
+    ctx.font = '18px ' + 字型; ctx.fillText('按 P 或點一下畫面繼續', W / 2, H / 2 + 26);
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '13px ' + 字型; ctx.fillStyle = paused ? '#f8f3e6' : '#5a4f45';
+  let hint;
+  if (!用過鍵盤) hint = '👆 鍵盤沒反應?先點一下畫面,或直接用滑鼠玩';
+  else if (state === 'menu') hint = '⬆️⬇️ 選項目 ・ ⬅️➡️ 換選擇 ・ 空白鍵開始 ・ M 聲音';
+  else hint = '🖱️ 點格子 或 ⌨️ 按 1~9 下棋 ・ P 暫停 ・ M 聲音';
+  ctx.fillText(hint, W / 2, H - 10);
+}
+
+// ===================== 操作(滑鼠 / 觸控 / 鍵盤) =====================
+function 取得焦點() { try { window.focus(); cv.focus(); } catch (e) {} }
+function 轉座標(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+function 點擊(x, y) {
+  if (paused) { 切換暫停(); return; }
+  if (state === 'menu') { for (const b of buttons) if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) { b.act(); return; } return; }
+  if (state === 'toss') { 跳過擲籤(); return; }
+  if (state === 'play') { if (!是電腦(round.turn)) { const i = 哪一格(x, y); if (i >= 0) 下棋(i); } return; }
+  if (state === 'roundEnd') { if (round.t > 0.8) 下一步(); return; }
+  if (state === 'matchEnd') {
+    if (match.endT < 0.8) return;
+    for (const b of buttons) if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) { b.act(); return; }
+    開始對決();
+  }
+}
+function 跳過擲籤() {
+  if (!toss.revealed) toss.t = Math.max(toss.t, SETTINGS.擲籤秒數);
+  else if (toss.t > SETTINGS.擲籤秒數 + 0.3) toss.t = SETTINGS.擲籤秒數 + SETTINGS.擲籤顯示秒數;
+}
+cv.addEventListener('pointermove', e => { const p = 轉座標(e); 滑鼠 = p; hover = 哪一格(p.x, p.y); });
+cv.addEventListener('pointerleave', () => { hover = -1; 滑鼠 = null; });
+cv.addEventListener('pointerdown', e => {
+  取得焦點(); 確保音效();
+  const p = 轉座標(e); 滑鼠 = p; hover = 哪一格(p.x, p.y);
+  點擊(p.x, p.y);
+});
+window.addEventListener('pointerdown', 取得焦點);
+
+// 用 e.code(實體按鍵位置)判斷,才不會被中文輸入法/Caps Lock/Shift 影響
+function 鍵名(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c.indexOf('Digit') === 0) return c.slice(5);
+  if (c.indexOf('Numpad') === 0) { const r = c.slice(6); if (r.length === 1 && r >= '0' && r <= '9') return r; if (r === 'Enter') return 'Enter'; }
+  if (c === 'Space') return ' ';
+  if (c.indexOf('Arrow') === 0) return c;
+  if (c === 'Enter' || c === 'Escape') return c;
+  const k = e.key || '';
+  return k.length === 1 ? k.toLowerCase() : k;
+}
+const 遊戲鍵 = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's', ' ', 'p', 'm', 'Escape', 'Enter', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e);
+  if (遊戲鍵.indexOf(k) < 0) return;
+  e.preventDefault(); 用過鍵盤 = true; 確保音效();
+  if (e.repeat && (k === 'm' || k === 'p' || k === 'Escape')) return;
+  if (k === 'm') { 切換聲音(); return; }
+  if (k === 'p' || k === 'Escape') { 切換暫停(); return; }
+  if (paused) return;
+  if (state === 'menu') { 選單按鍵(k); return; }
+  if (state === 'play') { if (k.length === 1 && k >= '1' && k <= '9' && !是電腦(round.turn)) 下棋(+k - 1); return; }
+  if (k === ' ' || k === 'Enter') {
+    if (state === 'toss') 跳過擲籤();
+    else if (state === 'roundEnd' && round.t > 0.8) 下一步();
+    else if (state === 'matchEnd' && match.endT > 0.8) 開始對決();
+  }
+});
+
+// ===================== 主迴圈 =====================
+let last = 0;
+function loop(ts) {
+  const now = ts || 0; let dt = (now - last) / 1000; last = now;
+  if (!(dt > 0)) dt = 0; dt = Math.min(dt, 0.05);
+  update(dt); draw();
+  requestAnimationFrame(loop);
+}
+讀紀錄();
+背景圖 = 做快取(畫靜態背景);
+棋盤圖 = 做快取(畫棋盤紙);
+更新按鈕(); 取得焦點();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
