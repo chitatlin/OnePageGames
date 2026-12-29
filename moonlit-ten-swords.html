@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>月下十劍</title>
+<meta name="claude:search" content="月下十劍是一款單人 2D 劍戟格鬥遊戲。從十位原創劍士中選三位組隊，戰鬥中可以換人上場，在月夜森林和電腦控制的劍士與鬼怪一對一對打，一場接一場，看能贏幾場。可以攻擊、放特殊招和絕招、閃避，支援鍵盤、滑鼠和觸控。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;padding:8px 0;background:#070d1c;color:#e9e4d4;font:16px/1.5 "PingFang TC","Microsoft JhengHei","Noto Sans TC","Noto Sans CJK TC",sans-serif;text-align:center}
+canvas{display:block;margin:0 auto;width:min(100%,1100px,calc((100vh - 16px)*16/9));min-width:min(100%,560px);aspect-ratio:16/9;touch-action:none;outline:none;user-select:none;-webkit-user-select:none;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="cv" width="960" height="540" tabindex="0" aria-label="月下十劍 遊戲畫面"></canvas>
+<script>
+{
+// ===== 設定（想改遊戲，就改這裡的數字！）=====
+const SETTINGS = {
+  絕招傷害: 30,        // 絕招全部打中，總共扣幾滴血
+  特殊招傷害: 14,      // 特殊招扣幾滴血
+  普攻傷害: 5,         // 普通攻擊一下扣幾滴血
+  特殊招冷卻: 4,       // 特殊招要等幾秒才能再用
+  閃避無敵: 0.3,       // 閃避時，幾秒內打不到你
+  閃避冷卻: 0.9,       // 閃避完要等幾秒
+  硬打倍率: 0.2,       // 對手頭上有 ❗ 時硬打，傷害只剩幾倍（第 2 戰開始）
+  反擊倍率: 2,         // 漂亮閃避後 1.6 秒內，下一擊的傷害變幾倍
+  隊員血量: 0.45,      // 三人一隊，每個人的血是原本的幾倍
+  回血等待: 4,         // 幾秒沒被打到，就開始慢慢補血
+  回血速度: 2,         // 開始補血後，場上的人每秒補幾滴（你和對手都一樣）
+  隊友回血: 0.6,       // 在場邊休息的隊友，每秒補幾滴
+  解鎖場數: 3,         // 連續打贏幾場，全隊就能解鎖新服裝
+  越來越強: 0.08,      // 第 4 場開始，對手每場多強幾倍（0.08 = 多 8%）
+  換人冷卻: 5,         // 換人以後，要等幾秒才能再換
+  命中能量: 10,        // 打中一下得到多少能量（100 就能放絕招）
+  受傷無敵: 0.7,       // 被打到以後，幾秒內不會再被打
+  重力: 1900, 跳躍力: 760,
+  劍士: [
+    { 名:'墨丸', 血:115, 速:270, 攻:1.0, 攻時:.34, 特:'潑墨斬', 絕:'墨龍出巡', 說:'最平均，新手適合', 色:['#0b0d14','#f3efe2','#c8402f','#8f9bb3'] },
+    { 名:'紙鳶', 血:92,  速:340, 攻:1.0, 攻時:.31, 特:'乘風突刺', 絕:'天外飛鳶', 說:'跑得最快',         色:['#d8344a','#ffe9c9','#ff8a5c','#8e1531'] },
+    { 名:'小摺', 血:80,  速:275, 攻:1.0, 攻時:.34, 特:'三鶴齊飛', 絕:'百鶴亂舞', 說:'打得最遠',         色:['#f7a6b8','#fffdf5','#8fd6c9','#d7657f'] },
+    { 名:'星釘', 血:89,  速:280, 攻:1.2, 攻時:.35, 特:'地湧星芒', 絕:'星雨',     說:'攻擊力最高', 色:['#6a5bff','#fff4b8','#ffd34d','#2b2a8f'] },
+    { 名:'阿齒', 血:110, 速:265, 攻:.9,  攻時:.26, 特:'迴旋齒輪', 絕:'輾山巨輪', 說:'連打最快',         色:['#ff9a2e','#fff0cf','#ffcf5c','#a3481a'] },
+  ],
+  新劍士: [
+    { 名:'銅鈴', 血:122, 速:240, 攻:1.1, 攻時:.35, 特:'嗡嗡聲波', 絕:'天降大鐘', 說:'血最多，但是比較慢', 色:['#d08a3c','#ffeec2','#6fd0b4','#6b3416'] },
+    { 名:'阿蕈', 血:106, 速:270, 攻:1.0, 攻時:.34, 特:'蹦蹦菇',   絕:'巨菇森林', 說:'蘑菇從地上冒出來', 色:['#6f7bf0','#e9fbff','#6ff0e0','#34348f'] },
+    { 名:'點點', 血:82,  速:300, 攻:1.0, 攻時:.31, 特:'三連方塊', 絕:'方塊大崩塌', 說:'從像素世界跑出來', 色:['#ff4fa3','#fff7d6','#ffe14a','#7a1f8f'] },
+    { 名:'沙羅', 血:108, 速:285, 攻:1.0, 攻時:.33, 特:'流沙浪',   絕:'沙海巨鯨', 說:'會叫出沙漠大鯨魚', 色:['#e0a94e','#fff3cf','#2fb5a8','#8a5a22'] },
+    { 名:'溜溜', 血:112, 速:300, 攻:.95, 攻時:.29, 特:'回來球',   絕:'超級大滾球', 說:'溜溜球丟出去會回來', 色:['#a6e22e','#fbffe0','#ff5d5d','#2f6b1c'] },
+  ],
+  魔王: { 名:'無燈將軍', 血:180, 速:215, 攻:1, 攻時:.4, 特:'黑影浪', 絕:'滅燈三斬', 說:'', 色:['#4a1fb8','#d6fff6','#38f0cf','#12061f'] },
+  // 元素劍：出戰前選一種，全隊的普通攻擊都會帶著它
+  元素: [
+    { 名:'水', 說:'打中會補一點血',       色:['#27b6e8','#eafcff','#8ff0ff','#1467a8'] },
+    { 名:'火', 說:'打中會讓對手著火',     色:['#ff6a2b','#fff2b0','#ffc23d','#a81f1f'] },
+    { 名:'風', 說:'跑得更快',             色:['#5fcf80','#f3ffe6','#c6f27a','#1f7a55'] },
+    { 名:'雷', 說:'打中能更快放特殊招',   色:['#f2d21f','#ffffff','#b48cff','#6a3fc0'] },
+    { 名:'冰', 說:'打中會讓對手變慢',     色:['#a9d8ff','#ffffff','#d7c9ff','#5a7fd0'] },
+    { 名:'花', 說:'絕招能量集得更快',     色:['#ff8fc0','#fff4fa','#ffd0e4','#b83a7c'] },
+  ],
+  鬼怪: [               // 只會當對手，和劍士輪流出場
+    { 名:'破傘怪', 血:100, 速:285, 攻:1, 攻時:.34, 特:'旋風傘', 絕:'傘傘大雨',   說:'', 色:['#b65ad6','#fff1d6','#ffb23e','#4d1f66'] },
+    { 名:'燈籠怪', 血:100, 速:255, 攻:1, 攻時:.36, 特:'三團鬼火', 絕:'百盞鬼火', 說:'', 色:['#35c9b0','#eafff6','#ffd76a','#0f5a5c'] },
+    { 名:'時鐘怪', 血:100, 速:240, 攻:1, 攻時:.38, 特:'指針突刺', 絕:'午夜十二點', 說:'', 色:['#5a86d8','#fdf6df','#e8b34a','#23386e'] },
+  ],
+  // 傷害：普攻扣你幾滴血｜前搖：出招前的 ❗ 有幾秒｜間隔：多久打一次｜閃避率：會不會躲你｜反擊：爬起來幾秒後反擊
+  關卡: [
+    { 血:120, 傷害:6,  前搖:.70, 間隔:[1.3,2.2], 閃避率:.05, 反擊:.6,  連段:1, 絕招:true },
+    { 血:165, 傷害:9,  前搖:.58, 間隔:[1.0,1.9], 閃避率:.14, 反擊:.3,  連段:1, 絕招:true },
+    { 血:220, 傷害:12, 前搖:.50, 間隔:[.9,1.6],  閃避率:.22, 反擊:.12, 連段:2, 絕招:true },
+  ],
+};
+const W = 960, H = 540, 地 = 428, TAU = Math.PI * 2;
+const 全型 = [...SETTINGS.劍士, SETTINGS.魔王, ...SETTINGS.新劍士, ...SETTINGS.鬼怪], 王型 = 5;   // 5 號是魔王
+const 名冊 = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10];                                          // 可以選的劍士
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const 倍率 = Math.min(2, Math.max(1.25, (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1)));
+cv.width = W * 倍率; cv.height = H * 倍率;
+const 黑體 = '"PingFang TC","Microsoft JhengHei","Noto Sans TC","Noto Sans CJK TC",sans-serif';
+const 楷體 = '"Kaiti TC","BiauKai","DFKai-SB","Noto Serif TC","Noto Serif CJK TC",serif';
+const 亂 = (a, b) => a + Math.random() * (b - a), 夾 = (v, a, b) => v < a ? a : v > b ? b : v;
+const { sin, cos, abs, min, max, PI } = Math;
+
+// 存檔小幫手：能存就存，不能存就只放記憶體
+const safeStorage = (() => {
+  const mem = {}; let ok = false;
+  try { localStorage.setItem('__t', '1'); localStorage.removeItem('__t'); ok = true; } catch (e) {}
+  return {
+    可存檔: ok,
+    讀(k, 預設) { try { const v = ok ? localStorage.getItem(k) : mem[k]; return v == null ? 預設 : JSON.parse(v); } catch (e) { return 預設; } },
+    寫(k, v) { try { const s = JSON.stringify(v); if (ok) localStorage.setItem(k, s); else mem[k] = s; } catch (e) {} }
+  };
+})();
+let 紀錄 = safeStorage.讀('月下五劍', { 通關: {}, 最快: 0 });
+
+// ===== 音效（全部用電腦合成）=====
+let 音 = null, 噪 = null;
+function 響(種) {
+  try {
+    const AC = (typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext);
+    if (!AC) return;
+    if (!音) { 音 = new AC(); 噪 = 音.createBuffer(1, 音.sampleRate, 音.sampleRate); const d = 噪.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    if (音.state === 'suspended') 音.resume();
+    const t = 音.currentTime;
+    const 音符 = (f, f2, 長, 量, 型 = 'triangle', 後 = 0) => { const o = 音.createOscillator(), g = 音.createGain(); o.type = 型; o.frequency.setValueAtTime(f, t + 後); o.frequency.exponentialRampToValueAtTime(f2, t + 後 + 長); g.gain.setValueAtTime(量, t + 後); g.gain.exponentialRampToValueAtTime(.001, t + 後 + 長); o.connect(g).connect(音.destination); o.start(t + 後); o.stop(t + 後 + 長); };
+    const 風 = (f, f2, 長, 量) => { const s = 音.createBufferSource(), b = 音.createBiquadFilter(), g = 音.createGain(); s.buffer = 噪; b.type = 'bandpass'; b.Q.value = 1.2; b.frequency.setValueAtTime(f, t); b.frequency.exponentialRampToValueAtTime(f2, t + 長); g.gain.setValueAtTime(量, t); g.gain.exponentialRampToValueAtTime(.001, t + 長); s.connect(b).connect(g).connect(音.destination); s.start(t); s.stop(t + 長); };
+    if (種 === '揮') 風(900, 3200, .13, .25);
+    if (種 === '中') { 音符(1500, 500, .12, .1, 'square'); 風(2500, 500, .12, .4); }
+    if (種 === '傷') { 音符(240, 70, .22, .25, 'sawtooth'); 風(700, 200, .15, .3); }
+    if (種 === '特') { 風(400, 4000, .4, .4); 音符(300, 900, .3, .12); }
+    if (種 === '絕') { 音符(110, 440, .7, .2, 'sawtooth'); 風(200, 5000, .8, .35); }
+    if (種 === '閃') 風(3000, 900, .16, .2);
+    if (種 === '妙') { 音符(990, 1980, .3, .14, 'sine'); 音符(1320, 2640, .35, .1, 'sine', .06); }
+    if (種 === '警') 音符(1250, 1250, .08, .06, 'square');
+    if (種 === '選') 音符(520, 780, .1, .12);
+    if (種 === '贏') [523, 659, 784, 1047].forEach((f, i) => 音符(f, f, .35, .14, 'triangle', i * .12));
+    if (種 === '輸') [392, 330, 262].forEach((f, i) => 音符(f, f * .97, .45, .14, 'triangle', i * .2));
+  } catch (e) {}
+}
+
+// ===== 輸入 =====
+const keys = {}, 觸 = new Map(), 預 = {};
+let 用過鍵盤 = false;
+const 鈕 = [
+  { 名:'左', 字:'◀', x:52,  y:487, r:33 }, { 名:'右', 字:'▶', x:128, y:487, r:33 }, { 名:'跳', 字:'跳', x:204, y:487, r:33 },
+  { 名:'換', 字:'換人', x:592, y:487, r:35, 鍵:'I' },
+  { 名:'閃', 字:'閃避', x:672, y:487, r:35, 鍵:'空白' }, { 名:'攻', 字:'攻擊', x:752, y:487, r:35, 鍵:'J' },
+  { 名:'特', 字:'特殊', x:832, y:487, r:35, 鍵:'K' }, { 名:'絕', 字:'絕招', x:912, y:487, r:35, 鍵:'L' },
+];
+const 鍵表 = { ArrowLeft:'左', a:'左', ArrowRight:'右', d:'右', ArrowUp:'跳', w:'跳', j:'攻', k:'特', l:'絕', i:'換', ' ':'閃' };
+const 輸入 = { get 左(){ return 按著('左'); }, get 右(){ return 按著('右'); } };
+function 按著(n) { for (const k in 鍵表) if (鍵表[k] === n && keys[k]) return true; for (const v of 觸.values()) if (v === n) return true; return false; }
+function 取得焦點() { try { window.focus(); cv.focus(); } catch (e) {} }
+function 鍵名(e) {   // 用 e.code：開著中文輸入法也能玩
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c === 'Space') return ' ';
+  if (c.indexOf('Arrow') === 0 || c === 'Escape' || c === 'Enter') return c;
+  const k = e.key || ''; return k.length === 1 ? k.toLowerCase() : k;
+}
+const 遊戲鍵 = [...Object.keys(鍵表), 's', 'ArrowDown', 'Escape', 'Enter', 'p', 'e'];
+window.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = 鍵名(e); if (遊戲鍵.indexOf(k) < 0) return;
+  e.preventDefault(); 用過鍵盤 = true;
+  if (keys[k]) return;
+  keys[k] = true;
+  if (鍵表[k]) 預[鍵表[k]] = .16;
+  場景表[場景.目前].按鍵?.(k);
+});
+window.addEventListener('keyup', e => { keys[鍵名(e)] = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; 觸.clear(); if (場景.目前 === 'play') 切場景('pause'); });
+function 位置(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
+function 找鈕(x, y) { let 好 = null, d = 46; for (const b of 鈕) { const q = Math.hypot(x - b.x, y - b.y); if (q < d) { d = q; 好 = b.名; } } return 好; }
+cv.addEventListener('pointerdown', e => {
+  取得焦點(); e.preventDefault?.();
+  const [x, y] = 位置(e);
+  if (場景.目前 === 'play') {
+    if (abs(x - W / 2) < 34 && abs(y - 84) < 24) return 切場景('pause');
+    let n = 找鈕(x, y);
+    if (!n && y < 440) n = '攻';                 // 直接點畫面也會攻擊
+    if (n) { 觸.set(e.pointerId, n); 預[n] = .16; }
+  } else 場景表[場景.目前].點?.(x, y);
+});
+cv.addEventListener('pointermove', e => {
+  if (!觸.has(e.pointerId)) return; const v = 觸.get(e.pointerId);
+  if (v === '左' || v === '右') { const n = 找鈕(...位置(e)); if (n === '左' || n === '右') 觸.set(e.pointerId, n); }
+});
+['pointerup', 'pointercancel'].forEach(n => window.addEventListener(n, e => 觸.delete(e.pointerId)));
+window.addEventListener('pointerdown', 取得焦點);
+
+// ===== 遊戲狀態 =====
+const S = { 我:null, 敵:null, 關:0, 選:0, 元素:0, 隊:[], 友:[], 換冷:0, 倒下:0, 名單:[], 彈:[], 特效:[], 粒子:[], 字:[], 震:0, 停:0, 慢:0, 演:null, 暗:0, 開場:0, 結束:0, 時間:0, t:0 };
+// ===== 新服裝（打贏才能解鎖）=====
+const 新裝 = {
+  0:{ 衣:'#38405e', 衣影:'#232941', 內:'#f3efe2', 褲:'#c8402f', 帶:'#ffd34d' }, 1:{ 衣:'#ffb547', 衣影:'#d9822b', 內:'#fff3cf', 褲:'#3d5a80', 帶:'#fff3cf' },
+  2:{ 衣:'#9be0d0', 衣影:'#5fb3a6', 內:'#fff6e6', 褲:'#6b5fa8', 帶:'#ffd34d' }, 3:{ 衣:'#f5efff', 衣影:'#c3b5e6', 內:'#6a5bff', 褲:'#7a2f6b', 帶:'#ff7bb0' },
+  4:{ 衣:'#2f6f8f', 衣影:'#1d4a63', 內:'#ffe9c0', 褲:'#2b2b38', 帶:'#ff7b2e' }, 6:{ 衣:'#e9dcc0', 衣影:'#bfae8a', 內:'#1f6f63', 褲:'#1f4f4a', 帶:'#d08a3c' },
+  7:{ 衣:'#d9567a', 衣影:'#a33657', 內:'#fff3e0', 褲:'#4a3a6b', 帶:'#6ff0e0' }, 8:{ 衣:'#4ad8ff', 衣影:'#2393c7', 內:'#fff7d6', 褲:'#5a2f8f', 帶:'#ffe14a' },
+  9:{ 衣:'#b8433a', 衣影:'#822a28', 內:'#ffe3a0', 褲:'#2c3f5c', 帶:'#fff3cf' }, 10:{ 衣:'#ff9a3c', 衣影:'#cf6a1c', 內:'#fbffe0', 褲:'#5b2c6f', 帶:'#a6e22e' },
+};
+S.元素 = 紀錄.元素 || 0; 紀錄.解鎖 = 紀錄.解鎖 || {}; 紀錄.穿 = 紀錄.穿 || {};
+function 換服裝() { if (!紀錄.解鎖[S.選]) return; 紀錄.穿[S.選] = !紀錄.穿[S.選]; safeStorage.寫('月下五劍', 紀錄); 響('選'); }
+function 對手強度(關) {       // 第 4 場開始，每贏一場，對手就再強一點點
+  const 底 = SETTINGS.關卡[min(關, 2)], 多 = min(8, max(0, 關 - 2));
+  return { ...底, 血: Math.round(底.血 * (1 + 多 * SETTINGS.越來越強)), 傷害: 底.傷害 * (1 + 多 * SETTINGS.越來越強) };
+}
+function 新角色(型, 電腦, 關) {
+  const d = 全型[型], 難 = 電腦 ? 對手強度(關) : null, 血 = 難 ? 難.血 : d.血;
+  return { 型, d, 電腦, 難, 血, 滿血:血, 白血:血, 能:0, x:電腦 ? 700 : 260, y:0, vx:0, vy:0, 面:電腦 ? -1 : 1, 狀:'站', 時:0, 段:0, 打過:false, 放過:false,
+    無敵:0, 白:0, 特冷:電腦 ? 3 : 0, 閃冷:0, 連中:0, 連中時:0, 反攻:0, 沒被打:0, 補血中:false, 姿:姿勢表.站.slice(), 殘影:[], 等:電腦 ? 1.4 : 0, 下招:'攻', 剩段:0, 意:0, 意時:0, 怒:false, 走相:0,
+    倍: 電腦 ? 1 : d.攻 };
+}
+function 開打(關) {
+  S.關 = 關; S.友 = S.隊.map(型 => { const f = 新角色(型, false, 0); f.血 = f.滿血 = f.白血 = Math.round(f.血 * SETTINGS.隊員血量); return f; });
+  S.我 = S.友[0]; S.換冷 = S.倒下 = 0; S.敵 = 新角色(S.名單[關 % S.名單.length], true, 關);
+  S.彈 = []; S.特效 = []; S.粒子 = []; S.字 = []; S.震 = S.停 = S.慢 = S.結束 = S.暗 = 0; S.演 = null; S.開場 = 1.7;
+  for (const k in 預) 預[k] = 0; 觸.clear();
+  造背景(關 % 3); 切場景('play');
+}
+function 新遊戲() {
+  if (!S.隊.length) S.隊 = [S.選];
+  while (S.隊.length < 3) { const 剩 = 名冊.filter(i => !S.隊.includes(i)); S.隊.push(剩[Math.floor(Math.random() * 剩.length)]); }   // 沒選滿就隨機補
+  const 其他 = 名冊.filter(i => !S.隊.includes(i));
+  for (let i = 其他.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [其他[i], 其他[j]] = [其他[j], 其他[i]]; }
+  const 鬼 = [11, 12, 13].sort(() => Math.random() - .5);
+  S.名單 = [其他[0], 鬼[0], 其他[1], 鬼[1], 其他[2], 鬼[2], ...其他.slice(3)];      // 劍士、鬼怪輪流來
+  S.時間 = 0; 開打(0);
+}
+// ===== 元素劍 =====
+function 元素效果(攻, 守) {
+  const 名 = SETTINGS.元素[S.元素].名;
+  if (名 === '水') 攻.血 = min(攻.滿血, 攻.血 + 1);
+  if (名 === '火') 守.燒 = 2;                          // 著火 2 秒，每秒扣 1.5 滴
+  if (名 === '雷') 攻.特冷 -= .4;
+  if (名 === '冰') 守.凍 = 1.5;                        // 變慢 1.5 秒
+  if (名 === '花') 攻.能 = min(100, 攻.能 + 4);
+}
+function 換元素() { S.元素 = (S.元素 + 1) % SETTINGS.元素.length; 紀錄.元素 = S.元素; safeStorage.寫('月下五劍', 紀錄); 響('選'); }
+function 畫元素(c, x, y, r, 轉, i = S.元素) {            // 每種元素的小圖案
+  const p = SETTINGS.元素[i].色; c.save(); c.translate(x, y); c.rotate(轉);
+  if (i === 0) { 圓(c, 0, 0, r, 'rgba(143,240,255,.45)', p[1], max(1, r * .18)); 圓(c, -r * .35, -r * .35, r * .25, '#fff'); }
+  if (i === 1) { 形(c, [0, -r * 1.3, r * .8, 0, r * .4, r, -r * .4, r, -r * .8, 0], p[0], null); 形(c, [0, -r * .4, r * .4, r * .3, 0, r * .9, -r * .4, r * .3], p[1], null); }
+  if (i === 2) { c.beginPath(); c.moveTo(-r * 1.2, 0); c.quadraticCurveTo(0, -r, r * 1.2, 0); c.quadraticCurveTo(0, r, -r * 1.2, 0); c.fillStyle = p[2]; c.fill(); c.strokeStyle = p[3]; c.lineWidth = max(1, r * .16); c.beginPath(); c.moveTo(-r, 0); c.lineTo(r, 0); c.stroke(); }
+  if (i === 3) 形(c, [r * .2, -r * 1.3, -r * .7, r * .2, -r * .05, r * .1, -r * .3, r * 1.3, r * .75, -r * .3, r * .1, -r * .2], p[1], p[3], max(1, r * .2));
+  if (i === 4) { c.strokeStyle = p[1]; c.lineWidth = max(1.4, r * .22); c.lineCap = 'round'; for (let k = 0; k < 3; k++) { c.rotate(PI / 3); c.beginPath(); c.moveTo(0, -r); c.lineTo(0, r); c.moveTo(-r * .35, -r * .85); c.lineTo(0, -r * .5); c.lineTo(r * .35, -r * .85); c.stroke(); } }
+  if (i === 5) { for (let k = 0; k < 5; k++) { c.rotate(TAU / 5); c.beginPath(); c.ellipse(0, -r * .6, r * .38, r * .6, 0, 0, TAU); c.fillStyle = k % 2 ? p[0] : p[2]; c.fill(); } 圓(c, 0, 0, r * .28, '#ffe27a'); }
+  c.restore();
+}
+// ===== 慢慢補血 =====
+function 補血(f, dt) {
+  f.沒被打 += dt;
+  f.補血中 = f.血 > 0 && f.血 < f.滿血 && f.沒被打 > SETTINGS.回血等待;
+  if (f.補血中) f.血 = min(f.滿血, f.血 + (f === S.我 || f === S.敵 ? SETTINGS.回血速度 : SETTINGS.隊友回血) * dt);
+}
+// ===== 換人上場 =====
+function 換人(倒了) {
+  const 舊 = S.我, i = S.友.indexOf(舊), 新 = [S.友[(i + 1) % 3], S.友[(i + 2) % 3]].find(f => f.血 > 0);
+  if (!新) return false;
+  新.x = 倒了 ? 夾(S.敵.x + (S.敵.x > W / 2 ? -240 : 240), 60, W - 60) : 舊.x; 新.y = 0; 新.vx = 新.vy = 0; 新.面 = S.敵.x >= 新.x ? 1 : -1;
+  新.能 = 舊.能; 新.殘影 = []; 新.白 = 0; 新.拖 = null; 新.連中 = 0; 新.無敵 = 1; 換(新, '特');         // 一上場就送一招特殊招！
+  噴(舊.x, 地 - 60, 14, ['#ffffff', 舊.d.色[0], 新.d.色[2]], 260, 1);
+  for (const b of S.彈) { if (b.守 === 舊) b.守 = 新; if (b.目標 === 舊) b.目標 = 新; }
+  S.我 = 新; S.換冷 = SETTINGS.換人冷卻; 響('選'); return true;
+}
+function 噴(x, y, n, 色, 力 = 260, 形 = 0) {
+  for (let i = 0; i < n && S.粒子.length < 260; i++) { const a = 亂(0, TAU), v = 亂(.2, 1) * 力;
+    S.粒子.push({ x, y, vx: cos(a) * v, vy: sin(a) * v - 60, t:0, 命:亂(.25, .7), 大:亂(2, 5), 色: Array.isArray(色) ? 色[i % 色.length] : 色, 形, 重:形 === 1 ? 120 : 500 }); }
+}
+const 飄字 = (x, y, 字, 色 = '#fff', 大 = 24) => S.字.push({ x, y, 字, 色, 大, t:0 });
+
+// ===== 打中了嗎？ =====
+function 命中(攻, 守, 傷, o = {}) {
+  if (守.血 <= 0 || S.結束) return false;
+  if (守.狀 === '閃' && 守.時 < SETTINGS.閃避無敵) {
+    if (!守.妙) { 守.妙 = true; 守.反攻 = 1.6; 守.無敵 = max(守.無敵, .7); S.慢 = .28; 飄字(守.x, 地 - 守.y - 160, '漂亮閃避！', '#9ff5ff', 26); 響('妙'); }
+    return false;
+  }
+  if (守.無敵 > 0 && !(o.穿 && 守.可穿)) return false;
+  if (守.狀 === '特' && 守.型 === 1 && !守.電腦) return false;
+  if (守.電腦 && S.關 > 0 && 守.狀 === '蓄' && !o.無能) 傷 *= SETTINGS.硬打倍率;       // 對手正要出招：硬打沒用，要先閃
+  if (攻.反攻 > 0 && !攻.電腦) { 傷 *= SETTINGS.反擊倍率; 飄字(守.x, 地 - 守.y - 172, '反擊！', '#9ff5ff', 26); 攻.反攻 = 0; }
+  守.沒被打 = 0; 守.補血中 = false;
+  if (o.元素) 元素效果(攻, 守);
+  守.血 = max(0, 守.血 - 傷); 守.白 = .09; S.震 = max(S.震, o.重 ? 7 : 4); S.停 = max(S.停, o.穿 ? .02 : o.重 ? .09 : .055);
+  if (!o.無能) 攻.能 = min(100, 攻.能 + SETTINGS.命中能量);
+  const hx = 守.x - 攻.面 * 8, hy = 地 - 守.y - 78 + 亂(-14, 14);
+  S.特效.push({ 種:'火花', x:hx, y:hy, 角:亂(-.9, -.3) * 攻.面, t:0, 命:.24, 大:o.重 ? 1.5 : 1 });
+  噴(hx, hy, o.穿 ? 5 : 11, ['#fff3b0', '#ffb03a', 攻.d.色[2]], 340);
+  飄字(守.x + 亂(-20, 20), 地 - 守.y - 140, '-' + Math.round(傷), 守.電腦 ? '#ffe27a' : '#ff8f8f', o.重 ? 30 : 23);
+  響(守.電腦 ? '中' : '傷');
+  if (守.血 <= 0 && !守.電腦 && S.友.some(f => f.血 > 0)) {        // 倒下一位，換隊友上！
+    守.狀 = '倒'; 守.時 = 0; 守.vx = 攻.面 * 260; 守.vy = 380; S.倒下 = .9; S.慢 = .4; S.震 = 9; 飄字(W / 2, 260, `${守.d.名}倒下了，換隊友上！`, '#ffe27a', 32); return true;
+  }
+  if (守.血 <= 0) { 守.狀 = '倒'; 守.時 = 0; 守.vx = 攻.面 * 260; 守.vy = 380; S.結束 = .001; S.慢 = 1; S.震 = 10; return true; }
+  if (守.連中時 <= 0) 守.連中 = 0;
+  守.連中++; 守.連中時 = 1.1;
+  const 霸體 = 守.電腦 && S.關 > 0 && ['蓄', '攻', '特'].includes(守.狀) && !o.重 && !o.穿;   // 出招中的強敵不會被普攻打斷
+  if (守.狀 === '絕') return true;
+  if (霸體) return true;
+  守.面 = -攻.面;
+  const 飛 = 守.連中 >= 3 && !o.穿 || o.重;
+  守.狀 = 飛 ? '飛' : '傷'; 守.時 = 0; 守.vx = 攻.面 * (飛 ? 380 : o.穿 ? 40 : 170); if (飛) { 守.vy = 330; 守.連中 = 0; }
+  守.可穿 = !!o.穿 || !守.電腦;
+  if (!守.電腦) 守.無敵 = SETTINGS.受傷無敵; else if (飛) { 守.無敵 = 1; 守.可穿 = false; }
+  return true;
+}
+
+// ===== 招式 =====
+function 射(攻, o) { S.彈.push(Object.assign({ 攻, 守: 攻 === S.我 ? S.敵 : S.我, x:攻.x + 攻.面 * 50, y:攻.y + 70, vx:0, vy:0, r:30, 傷:0, t:0, 命:1.5, 延:0, 次:1, 隔:0, 下:0, 面:攻.面, 相:亂(0, 6) }, o)); }
+function 放特殊(f) {
+  const 傷 = f.電腦 ? f.難.傷害 * 1.5 : SETTINGS.特殊招傷害 * f.倍, 面 = f.面;
+  響('特'); S.震 = max(S.震, 3);
+  飄字(f.x, 地 - f.y - 168, f.d.特, f.d.色[1], 24);
+  if (f.型 === 0) { S.特效.push({ 種:'月牙', f, x:f.x + 面 * 30, y:地 - 85, 面, t:0, 命:.45, r:150, 式:1 }); 射(f, { 種:'墨浪', vx:面 * 560, r:46, 傷, 命:1.1, 重:1 }); }
+  if (f.型 === 1) { f.vx = 面 * 860; S.特效.push({ 種:'突', f, x:f.x, y:地 - 72, 面, t:0, 命:.5 }); }
+  if (f.型 === 2) for (let i = 0; i < 3; i++) 射(f, { 種:'鶴', vx:面 * 500, vy:(i - 1) * 130, 傷:傷 / 3, r:22, 延:i * .07, 穿:1, 追:1, 無能:i > 0 });
+  if (f.型 === 3) { const g = { 中:0 }; for (let i = 0; i < 5; i++) 射(f, { 種:'星刺', x:f.x + 面 * (85 + i * 74), y:40, r:38, 延:.04 + i * .075, 命:.42, 傷, g, 重:1 }); }
+  if (f.型 === 4) 射(f, { 種:'齒', vx:面 * 760, r:34, 傷:傷 / 2, 次:2, 隔:.35, 命:1.5, 迴:1, 穿:1 });
+  if (f.型 === 11) 射(f, { 種:'傘', vx:面 * 740, r:38, 傷:傷 / 2, 次:2, 隔:.35, 命:1.5, 迴:1, 穿:1 });
+  if (f.型 === 12) for (let i = 0; i < 3; i++) 射(f, { 種:'鬼火', vx:面 * 430, vy:(i - 1) * 140, 傷:傷 / 3, r:22, 延:i * .1, 穿:1, 追:1, 無能:i > 0 });
+  if (f.型 === 13) { const g = { 中:0 }; for (let i = 0; i < 5; i++) 射(f, { 種:'時針', x:f.x + 面 * (85 + i * 74), y:40, r:38, 延:.04 + i * .08, 命:.42, 傷, g, 重:1 }); }
+  if (f.型 === 6) 射(f, { 種:'聲波', vx:面 * 470, r:52, 傷, 命:1.2, 重:1 });
+  if (f.型 === 7) { const g = { 中:0 }; for (let i = 0; i < 5; i++) 射(f, { 種:'菇', x:f.x + 面 * (85 + i * 74), y:40, r:38, 延:.04 + i * .075, 命:.45, 傷, g, 重:1, 高:105 }); }
+  if (f.型 === 8) for (let i = 0; i < 3; i++) 射(f, { 種:'方塊', vx:面 * 540, vy:(i - 1) * 90, 傷:傷 / 3, r:22, 延:i * .08, 穿:1, 追:1, 無能:i > 0 });
+  if (f.型 === 9) { S.特效.push({ 種:'月牙', f, x:f.x + 面 * 30, y:地 - 85, 面, t:0, 命:.45, r:150, 式:1 }); 射(f, { 種:'沙浪', vx:面 * 540, r:46, 傷, 命:1.1, 重:1 }); }
+  if (f.型 === 10) 射(f, { 種:'溜球', vx:面 * 800, r:32, 傷:傷 / 2, 次:2, 隔:.35, 命:1.4, 迴:1, 穿:1 });
+  if (f.型 === 5) { S.特效.push({ 種:'月牙', f, x:f.x + 面 * 30, y:地 - 85, 面, t:0, 命:.5, r:170, 式:1 }); 射(f, { 種:'影浪', y:28, vx:面 * 430, r:34, 傷, 命:2, 重:1 }); }
+}
+function 放絕招(f, 敵) {
+  const 總 = f.電腦 ? 18 : SETTINGS.絕招傷害 * f.倍, 面 = f.面; S.震 = 8;
+  if (f.型 === 0) 射(f, { 種:'龍', 巨:1, x:f.x - 面 * 60, y:74, vx:面 * 620, r:74, 傷:總 / 6, 次:6, 隔:.09, 命:1.9, 穿:1, 拖:1, 無能:1 });
+  if (f.型 === 2) { const g = { 餘:總 }; for (let i = 0; i < 44; i++) 射(f, { 種:'鶴', x:f.x - 面 * 亂(0, 140), y:亂(40, 230), vx:面 * 亂(420, 640), vy:亂(-160, 160), r:24, 傷:總 / 12, 延:i * .025, 穿:1, 追:1, 群:g, 無能:1, 命:1.7 }); }
+  if (f.型 === 3) { const g = { 餘:總 }; for (let i = 0; i < 20; i++) { const tx = 敵.x + 亂(-130, 130) * (i % 3 ? 1 : .3); 射(f, { 種:'落星', x:tx - 面 * 200, y:520, vx:面 * 260, vy:-620, r:34, 傷:總 / 6, 延:i * .055, 命:.9, 穿:1, 群:g, 無能:1, 落:1 }); } }
+  if (f.型 === 4) 射(f, { 種:'巨輪', 巨:1, x:f.x + 面 * 40, y:92, vx:面 * 520, r:92, 傷:總 / 6, 次:6, 隔:.1, 命:2.2, 穿:1, 拖:1, 無能:1 });
+  if (f.型 === 11) { const g = { 餘:總 }; for (let i = 0; i < 18; i++) 射(f, { 種:'傘', x:敵.x + 亂(-150, 150) * (i % 3 ? 1 : .3), y:520, vy:-540, r:36, 傷:總 / 6, 延:i * .06, 命:1.1, 穿:1, 群:g, 無能:1, 落:1 }); }
+  if (f.型 === 12) { const g = { 餘:總 }; for (let i = 0; i < 30; i++) 射(f, { 種:'鬼火', x:f.x - 面 * 亂(0, 130), y:亂(40, 230), vx:面 * 亂(360, 560), vy:亂(-160, 160), r:24, 傷:總 / 10, 延:i * .035, 穿:1, 追:1, 群:g, 無能:1, 命:1.8 }); }
+  if (f.型 === 13) 射(f, { 種:'大時鐘', x:f.x + 面 * 40, y:90, vx:面 * 500, r:90, 傷:總 / 6, 次:6, 隔:.1, 命:2.2, 穿:1, 拖:1, 無能:1, 巨:1 });
+  if (f.型 === 6) 射(f, { 種:'大鐘', x:敵.x, 目標:敵, y:560, vy:-1150, r:98, 傷:總, 延:.2, 命:2, 穿:1, 重:1, 無能:1, 落:1 });
+  if (f.型 === 7) for (let i = 0; i < 6; i++) 射(f, { 種:'菇', x:敵.x, 目標:敵, y:60, r:70, 傷:總 / 6, 延:.05 + i * .15, 命:.55, 穿:1, 無能:1, 高:150 + i * 16 });
+  if (f.型 === 8) { const g = { 餘:總 }; for (let i = 0; i < 24; i++) 射(f, { 種:'落塊', x:敵.x + 亂(-140, 140) * (i % 3 ? 1 : .3), y:520, vy:-720, r:34, 傷:總 / 6, 延:i * .045, 命:.9, 穿:1, 群:g, 無能:1, 落:1 }); }
+  if (f.型 === 9) 射(f, { 種:'鯨', x:f.x - 面 * 80, y:80, vx:面 * 560, r:84, 傷:總 / 6, 次:6, 隔:.1, 命:2.1, 穿:1, 拖:1, 無能:1, 巨:1 });
+  if (f.型 === 10) 射(f, { 種:'大球', x:f.x + 面 * 40, y:88, vx:面 * 560, r:88, 傷:總 / 6, 次:6, 隔:.1, 命:2.1, 穿:1, 拖:1, 無能:1, 巨:1 });
+  if (f.型 === 5) for (let i = 0; i < 3; i++) 射(f, { 種:'滅斬', x:敵.x, 目標:敵, y:80, r:46, 傷:9, 延:i * .62, 命:.85, 無能:1, 穿:1 });
+}
+function 更新彈(b, dt) {
+  if (b.延 > 0) { b.延 -= dt; if (b.延 <= 0 && b.目標) b.x = b.目標.x; return; }
+  b.t += dt; b.下 -= dt; const 守 = b.守;
+  if (b.追 && b.t > .12) { const ty = 守.y + 70; b.vy += 夾((ty - b.y) * 9, -900, 900) * dt; b.vy *= 1 - 2 * dt; }
+  if (b.迴) b.vx -= b.面 * 1250 * dt;
+  b.x += b.vx * dt; b.y += b.vy * dt;
+  if (b.落 && b.y < 14) { if (b.種 === '大鐘') { b.y = 14; b.vy = 0; if (!b.地了) { b.地了 = 1; b.命 = b.t + .5; S.震 = 13; 響('中'); 噴(b.x, 地 - 8, 24, b.攻.d.色, 480); } } else { b.死 = 1; 噴(b.x, 地 - 6, 5, b.攻.d.色, 200); } }
+  if (b.巨) { S.震 = max(S.震, 3); if (Math.random() < .6) 噴(b.x, 地 - 亂(0, 60), 1, [b.攻.d.色[Math.random() < .5 ? 0 : 1]], 260); }
+  if (b.t > b.命 || abs(b.x - W / 2) > W / 2 + 420) b.死 = 1;
+  if (b.種 === '滅斬' && b.t < .55) return;                     // 先預告，再落刀
+  if (b.種 === '滅斬' && !b.響) { b.響 = 1; 響('揮'); S.震 = 6; }
+  if (b.死 || b.次 <= 0 || b.下 > 0 || b.g && b.g.中 || b.群 && b.群.餘 < .5) return;
+  const cy = 夾(b.y, 守.y, 守.y + 128), cx = 夾(b.x, 守.x - 22, 守.x + 22), rr = b.種 === '滅斬' ? 999 : b.r;
+  if (abs(cx - b.x) < b.r && Math.hypot(cx - b.x, cy - b.y) < rr) {
+    if (命中(b.攻, 守, b.傷, { 重:b.重, 穿:b.穿, 無能:b.無能 })) {
+      b.次--; b.下 = b.隔; if (b.g) b.g.中 = 1; if (b.群) b.群.餘 -= b.傷;
+      if (b.拖) 守.拖 = { v:b.vx, t:.14 };
+      if (b.次 <= 0 && ['鶴', '落星', '墨浪', '沙浪', '聲波', '方塊', '落塊'].includes(b.種)) { b.死 = 1; 噴(b.x, 地 - b.y, 7, b.攻.d.色, 240); }
+    } else if (守.狀 === '閃') { if (b.g) b.g.中 = 1; if (!b.群 && b.次 === 1) b.次 = 0; }
+  }
+}
+
+// ===== 角色更新 =====
+function 換(f, 狀) { f.狀 = 狀; f.時 = 0; f.打過 = f.放過 = false; }
+function 開絕招(f) { f.能 = 0; 換(f, '絕'); S.演 = { f, t:0 }; S.停 = 0; 響('絕'); }
+function 更新角色(f, 敵, 意, dt) {
+  f.時 += dt; f.無敵 -= dt; f.白 -= dt; f.特冷 -= dt; f.閃冷 -= dt; f.反攻 -= dt; f.連中時 -= dt;
+  if (f.燒 > 0) { f.燒 -= dt; if (f.血 > 1) f.血 = max(1, f.血 - 1.5 * dt); if (Math.random() < dt * 16) S.粒子.push({ x:f.x + 亂(-22, 22), y:地 - f.y - 亂(5, 110), vx:0, vy:-70, t:0, 命:.5, 大:8, 元:1, 重:-60 }); }
+  if (f.凍 > 0) { f.凍 -= dt; if (Math.random() < dt * 10) S.粒子.push({ x:f.x + 亂(-26, 26), y:地 - f.y - 亂(5, 120), vx:0, vy:14, t:0, 命:.7, 大:7, 元:4, 重:20 }); }
+  f.白血 += (f.血 - f.白血) * min(1, dt * 3);
+  const 地上 = f.y <= 0, 面敵 = 敵.x >= f.x ? 1 : -1;
+  if (f.狀 === '站') {
+    const vx = 意.走 * f.d.速 * (f.怒 ? 1.2 : 1) * (f.凍 > 0 ? .5 : 1) * (!f.電腦 && S.元素 === 2 ? 1.25 : 1); f.vx += (vx - f.vx) * min(1, dt * 18);
+    if (地上) f.面 = 面敵; f.走相 += abs(f.vx) * dt * .036;
+    if (意.跳 && 地上) { f.vy = SETTINGS.跳躍力; f.y = 1; 用掉(意, '跳'); 響('閃'); }
+    if (意.閃 && f.閃冷 <= 0) { 用掉(意, '閃'); 換(f, '閃'); f.妙 = false; f.閃冷 = SETTINGS.閃避冷卻; f.閃向 = 意.走 || -f.面; f.vy = min(f.vy, 0); 響('閃'); 噴(f.x, 地 - 4, 5, '#7e93a8', 120, 1); }
+    else if (意.絕 && f.能 >= 100 && 地上) { 用掉(意, '絕'); f.面 = 面敵; 開絕招(f); }
+    else if (意.特 && f.特冷 <= 0 && 地上) { 用掉(意, '特'); f.特冷 = SETTINGS.特殊招冷卻; f.面 = 面敵; 換(f, '特'); }
+    else if (意.攻) { 用掉(意, '攻'); f.段 = 0; f.面 = 面敵; 換(f, '攻'); }
+  } else if (f.狀 === '蓄') {
+    f.vx *= 1 - min(1, dt * 12);
+    if (f.時 >= f.難.前搖) { f.面 = 面敵; if (f.下招 === '絕') 開絕招(f); else { f.段 = 0; if (f.下招 === '特') f.特冷 = 亂(4, 6); 換(f, f.下招); } }
+  } else if (f.狀 === '攻') {
+    const T = f.d.攻時, k = f.時 / T;
+    if (地上) f.vx = k < .5 ? f.面 * (abs(敵.x - f.x) > 62 ? 210 : 0) : f.vx * (1 - min(1, dt * 14));
+    if (!f.放過 && k > .16) { f.放過 = true; 響('揮'); S.特效.push({ 種:'月牙', f, 跟:1, x:f.x + f.面 * 26, y:地 - f.y - 80, 面:f.面, t:0, 命:.3, 元:f.電腦 ? -1 : S.元素, r:(f.段 === 2 ? 122 : 106) * (f.電腦 ? 1 : 1.12), 式:0, 段:f.段 }); }
+    if (!f.打過 && k > .18 && k < .62) {
+      const dx = (敵.x - f.x) * f.面;
+      if (dx > -26 && dx < 128 && abs(敵.y - f.y) < 105) { const 傷 = f.電腦 ? f.難.傷害 : SETTINGS.普攻傷害 * f.倍; f.打過 = true; 命中(f, 敵, 傷, { 元素:!f.電腦 }); }
+    }
+    if (k > .72 && f.段 < 2 && (f.電腦 ? f.剩段 > 0 : 意.攻)) { f.剩段--; f.段++; if (!f.電腦) 用掉(意, '攻'); f.面 = 面敵; const s = f.段; 換(f, '攻'); f.段 = s; }
+    else if (k >= 1) 收招(f);
+  } else if (f.狀 === '特') {
+    if (!f.放過) f.vx *= 1 - min(1, dt * 12);
+    if (!f.放過 && f.時 > .14) { f.放過 = true; 放特殊(f); }
+    if (f.型 === 1 && f.放過 && f.時 < .44) {
+      f.vx = f.面 * 860; f.殘影.push({ x:f.x, y:f.y, 面:f.面, 姿:f.姿.slice(), t:0 });
+      if (!f.打過 && abs(敵.x - f.x) < 62 && abs(敵.y - f.y) < 100) { f.打過 = true; 命中(f, 敵, f.電腦 ? f.難.傷害 * 1.5 : SETTINGS.特殊招傷害 * f.倍, { 重:1 }); }
+    } else if (f.放過) f.vx *= 1 - min(1, dt * 12);
+    if (f.時 > .56) 收招(f);
+  } else if (f.狀 === '絕') {
+    f.vx = 0; f.無敵 = max(f.無敵, .1); f.可穿 = false;
+    if (f.型 === 1) {        // 紙鳶：飛上天再俯衝
+      if (f.時 < .38) f.y += 1500 * dt;
+      else if (!f.放過) { if (!f.瞄) { f.瞄 = 1; f.x = 夾(敵.x - f.面 * 60, 60, W - 60); f.y = 560; } f.y -= 2300 * dt;
+        f.殘影.push({ x:f.x, y:f.y, 面:f.面, 姿:f.姿.slice(), t:0 });
+        if (f.y <= 0) { f.y = 0; f.放過 = true; f.瞄 = 0; S.震 = 12; S.特效.push({ 種:'落地', f, x:f.x, y:地, t:0, 命:.7 }); 噴(f.x, 地 - 10, 26, f.d.色, 520);
+          if (abs(敵.x - f.x) < 150 && 敵.y < 170) { f.面 = 面敵; 命中(f, 敵, f.電腦 ? 18 : SETTINGS.絕招傷害 * f.倍, { 重:1, 無能:1, 穿:1 }); } 響('中'); } }
+      f.vy = 0; if (f.時 > 1.1) 收招(f);
+    } else { if (!f.放過 && f.時 > .1) { f.放過 = true; 放絕招(f, 敵); } if (f.時 > .95) 收招(f); }
+  } else if (f.狀 === '閃') {
+    f.vx = f.閃向 * 640; if (S.t % .05 < dt) f.殘影.push({ x:f.x, y:f.y, 面:f.面, 姿:f.姿.slice(), t:0 });
+    if (f.時 > .3) { f.vx *= .3; 換(f, '站'); }
+  } else if (f.狀 === '傷') { f.vx *= 1 - min(1, dt * 8); if (f.時 > .3) 收招(f); }
+  else if (f.狀 === '飛') { if (地上) f.vx *= 1 - min(1, dt * 7); if (f.時 > .8) 收招(f); }
+  else if (f.狀 === '倒' || f.狀 === '勝') f.vx *= 1 - min(1, dt * (地上 ? 6 : 1));
+  if (f.拖 && f.拖.t > 0) { f.拖.t -= dt; f.x += f.拖.v * dt * .8; }
+  f.x = 夾(f.x + f.vx * dt, 46, W - 46);
+  if (!(f.狀 === '絕' && f.型 === 1)) { if (f.y > 0 || f.vy > 0) { f.y += f.vy * dt; f.vy -= SETTINGS.重力 * dt; if (f.y <= 0) { f.y = 0; f.vy = 0; } } }
+  for (const a of f.殘影) a.t += dt; f.殘影 = f.殘影.filter(a => a.t < .22).slice(-8);
+  const 目 = 姿勢(f), k = min(1, dt * (['攻', '特', '閃', '傷', '飛'].includes(f.狀) ? 34 : 15)); for (let i = 0; i < 11; i++) f.姿[i] += (目[i] - f.姿[i]) * k;
+}
+function 用掉(意, n) { 意[n] = false; if (意.玩家) 預[n] = 0; }
+function 收招(f) {
+  const 前 = f.狀; 換(f, '站'); if (!f.電腦) return;
+  if (前 === '飛') f.等 = f.難.反擊;                       // 爬起來馬上反擊，所以不能一直亂按
+  else if (前 === '傷') f.等 = min(f.等, f.難.反擊 + .25);
+  else f.等 = 亂(...f.難.間隔) * (f.怒 ? .85 : 1);
+}
+
+// ===== 電腦對手的腦袋 =====
+function 電腦想(f, 敵, dt) {
+  const 意 = { 走:0 }, d = abs(敵.x - f.x), 向 = 敵.x > f.x ? 1 : -1, 難 = f.難;
+  if (f.型 === 王型 && !f.怒 && f.血 < f.滿血 / 2 && f.狀 === '站') { f.怒 = true; S.震 = 10; 飄字(f.x, 地 - 190, '燈……滅了', '#38f0cf', 34); 響('絕'); }
+  if (f.狀 !== '站' || S.結束) return 意;
+  f.等 -= dt; f.意時 -= dt;
+  if (敵.狀 === '攻' && 敵.時 < dt * 1.5 && d < 150 && f.閃冷 <= 0 && Math.random() < 難.閃避率) { 意.閃 = true; 意.走 = Math.random() < .5 ? 向 : -向; return 意; }
+  if (f.意時 <= 0) { f.意時 = 亂(.25, .6); f.意 = f.等 > .5 ? (d < 170 ? -向 * (Math.random() < .6 ? 1 : 0) : d > 330 ? 向 : Math.random() < .4 ? 向 : 0) : 向; }
+  意.走 = f.意 * (f.等 > .5 ? .55 : 1); if (f.等 <= 0) 意.走 = d > 96 ? 向 : 0;
+  if (f.等 <= 0 && 敵.血 > 0) {
+    const 出 = 招 => { 意.走 = 0; f.下招 = 招; f.剩段 = 招 === '攻' ? Math.floor(亂(0, 難.連段)) : 0; f.面 = 向; 換(f, '蓄'); 響('警'); };
+    if (難.絕招 && f.能 >= 100) 出('絕');
+    else if (f.特冷 <= 0 && d > 130 && d < 460) 出('特');
+    else if (d < 112) 出('攻');
+  }
+  return 意;
+}
+
+// ===== 主要更新 =====
+function 更新戰鬥(dt) {
+  S.t += dt;
+  for (const k in 預) 預[k] -= dt;
+  if (S.演) { S.演.t += dt; if (S.演.t > .85) S.演 = null; return; }
+  if (S.停 > 0) { S.停 -= dt; S.震 *= .9; return; }
+  if (S.慢 > 0) { S.慢 -= dt; dt *= .35; }
+  S.換冷 -= dt;
+  if (S.倒下 > 0) { S.倒下 -= dt; if (S.倒下 <= 0) 換人(true); }
+  else if (預.換 > 0 && S.換冷 <= 0 && S.開場 <= 0 && !S.結束 && ['站', '傷'].includes(S.我.狀) && S.我.y <= 0) { 預.換 = 0; 換人(false); }
+  const 我 = S.我, 敵 = S.敵;
+  if (S.開場 > 0) S.開場 -= dt; else if (!S.結束) S.時間 += dt;
+  const 能動 = S.開場 <= 0 && !S.結束;
+  const 意 = { 走:0, 玩家:1 };
+  if (能動) { 意.走 = (輸入.右 ? 1 : 0) - (輸入.左 ? 1 : 0); for (const n of ['跳', '攻', '特', '絕', '閃']) 意[n] = 預[n] > 0; if (按著('攻') && 我.狀 === '攻' && 我.時 > .1) 意.攻 = true; }
+  if (能動) for (const f of [...S.友, 敵]) { 補血(f, dt); if (f.補血中 && (f === 我 || f === 敵) && Math.random() < dt * 7) S.粒子.push({ x:f.x + 亂(-28, 28), y:地 - f.y - 亂(10, 90), vx:0, vy:-50, t:0, 命:.8, 大:4, 色:'#8cf57a', 形:2, 重:-20 }); }
+  更新角色(我, 敵, 意, dt); if (S.演) return;
+  更新角色(敵, 我, 能動 ? 電腦想(敵, 我, dt) : { 走:0 }, dt); if (S.演) return;
+  // 兩個人不能疊在一起（閃避和衝刺可以穿過去）
+  const dx = 敵.x - 我.x;
+  if (abs(dx) < 48 && abs(我.y - 敵.y) < 90 && ![我, 敵].some(f => ['閃', '特', '絕', '倒'].includes(f.狀))) { const p = (48 - abs(dx)) / 2 * (dx >= 0 ? 1 : -1); 我.x = 夾(我.x - p, 46, W - 46); 敵.x = 夾(敵.x + p, 46, W - 46); }
+  for (const b of S.彈) 更新彈(b, dt); S.彈 = S.彈.filter(b => !b.死);
+  S.暗 += ((敵.怒 && 敵.血 > 0 ? .62 : 0) - S.暗) * min(1, dt * 2.5);
+  更新特效(dt);
+  if (S.結束) {
+    S.結束 += dt; if (S.結束 > .5 && 我.血 > 0 && 我.狀 === '站') 換(我, '勝'); if (S.結束 > .5 && 敵.血 > 0 && 敵.狀 === '站') 換(敵, '勝');
+    if (S.結束 > 1.7) {
+      if (我.血 <= 0) 切場景('gameover');
+      else { S.隊.forEach(i => 紀錄.通關[i] = 1); 紀錄.最多 = max(紀錄.最多 || 0, S.關 + 1); if (S.關 + 1 >= SETTINGS.解鎖場數) S.隊.forEach(i => 紀錄.解鎖[i] = 1); safeStorage.寫('月下五劍', 紀錄); 切場景('next'); }
+    }
+  }
+}
+function 更新特效(dt) {
+  S.震 = S.震 < .3 ? 0 : S.震 * (1 - min(1, dt * 9));
+  for (const e of S.特效) { e.t += dt; if (e.跟) { e.x = e.f.x + e.面 * 26; e.y = 地 - e.f.y - 80; } }
+  S.特效 = S.特效.filter(e => e.t < e.命);
+  for (const p of S.粒子) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.重 * dt; if (p.y > 地 + 6) { p.y = 地 + 6; p.vy *= -.3; p.vx *= .6; } }
+  S.粒子 = S.粒子.filter(p => p.t < p.命);
+  for (const z of S.字) z.t += dt; S.字 = S.字.filter(z => z.t < .9);
+}
+
+// ===== 姿勢：[身體傾斜, 前大腿, 前小腿, 後大腿, 後小腿, 前上臂, 前手, 後上臂, 後手, 刀, 頭] 角度 0 = 朝下，+ = 朝前 =====
+const 姿勢表 = {
+  站:[.12, .5, -.12, -.35, -.72, .45, 1.45, .15, 1.25, 1.95, 0], 跳:[.2, 1.25, .1, .2, -1.1, .9, 1.7, -.9, -.3, 2.5, .05],
+  閃:[.95, 1.35, .1, -.75, -1.5, -.7, -.2, -.9, -.6, -1.2, -.4], 傷:[-.45, .55, .1, -.1, -.5, -.6, .2, .8, 1.5, .5, -.35], 飛:[-1.1, 1.1, .5, .7, .2, .9, 1.6, -.5, .3, 1, -.4],
+  勝:[-.03, .18, .02, -.2, -.3, 2.6, 3, .1, .5, 3.25, -.12], 蓄:[-.12, .75, .05, -.55, -1.05, 2.3, 3.2, 1.9, 2.8, 4.1, .1],
+  攻0:[[-.05, .5, 0, -.4, -.8, 2.5, 3.1, 1, 1.5, 3.9, .05], [.42, .95, .05, -.75, -.95, 1.05, 1.15, -.5, .1, .75, -.1]],
+  攻1:[[.35, .8, .1, -.6, -.9, .1, .5, .4, .9, -.3, .1], [-.08, .7, .1, -.55, -.7, 2.1, 2.35, -.3, .4, 2.9, -.05]],
+  攻2:[[.1, .4, -.3, -.5, -1.1, -.5, .8, .6, 1.2, 1.35, .05], [.6, 1.25, .02, -.95, -1.1, 1.45, 1.55, -1.1, -.9, 1.57, -.2]],
+  特:[[-.15, .7, 0, -.5, -1, 2.4, 3, 1.8, 2.7, 4, .1], [.5, 1.1, .05, -.85, -1, 1.2, 1.35, -.8, -.3, 1.3, -.15]],
+  絕:[[.05, .5, .1, -.5, -.7, 1.5, 2.6, 1.4, 2.5, 3.14, .05], [.4, 1, .05, -.8, -.95, 1.5, 1.55, -.8, -.4, 1.6, -.1]],
+};
+function 姿勢(f) {
+  const s = f.狀;
+  if (s === '攻') return 姿勢表['攻' + f.段][f.時 / f.d.攻時 < .17 ? 0 : 1];
+  if (s === '特') return 姿勢表.特[f.時 < .14 ? 0 : 1];
+  if (s === '絕') return f.型 === 1 && f.時 > .38 && !f.放過 ? 姿勢表.攻2[1] : 姿勢表.絕[f.放過 ? 1 : 0];
+  if (s === '倒') return 姿勢表.飛;
+  if (s !== '站') return 姿勢表[s];
+  if (f.y > 0) return 姿勢表.跳;
+  if (abs(f.vx) > 40) { const a = f.走相, 前 = f.vx * f.面 > 0 ? 1 : -1, p = 前 * a, q = abs(f.vx) > 160 ? 1 : .6;
+    return [.12 + .22 * 前 * q, sin(p) * .95 * q, sin(p) * .95 * q - max(0, cos(p)) * 1.2 * q - .1, -sin(p) * .95 * q, -sin(p) * .95 * q - max(0, -cos(p)) * 1.2 * q - .1, .2 - sin(p) * .4, 1.3, sin(p) * .7, sin(p) * .7 + .8, 1.75, 0]; }
+  const 呼 = sin(S.t * 3.2 + f.型) * .04, r = 姿勢表.站.slice(); r[0] += 呼; r[5] += 呼 * 2; r[6] += 呼 * 2; r[9] += 呼 * 2; return r;
+}
+
+// ===== 畫圖小工具 =====
+const 墨線 = '#0d0f1c';
+function 刷(c, cx, cy, rx, ry, a, b, w, 色) {       // 一筆尾巴尖尖的弧線
+  c.fillStyle = 色; c.beginPath(); const n = 20;
+  for (let i = 0; i <= n; i++) { const g = a + (b - a) * i / n, h = w * sin(PI * i / n) / 2; c.lineTo(cx + cos(g) * (rx + h), cy + sin(g) * (ry + h)); }
+  for (let i = n; i >= 0; i--) { const g = a + (b - a) * i / n, h = w * sin(PI * i / n) / 2; c.lineTo(cx + cos(g) * (rx - h), cy + sin(g) * (ry - h)); }
+  c.fill();
+}
+function 形(c, 點, 填, 邊 = 墨線, 寬 = 2) { c.beginPath(); for (let i = 0; i < 點.length; i += 2) c.lineTo(點[i], 點[i + 1]); c.closePath(); if (邊) { c.strokeStyle = 邊; c.lineWidth = 寬; c.lineJoin = 'round'; c.stroke(); } c.fillStyle = 填; c.fill(); }
+function 圓(c, x, y, r, 填, 邊, 寬 = 2) { c.beginPath(); c.arc(x, y, max(0, r), 0, TAU); if (填) { c.fillStyle = 填; c.fill(); } if (邊) { c.strokeStyle = 邊; c.lineWidth = 寬; c.stroke(); } }
+function 星(c, x, y, r, 角, 尖 = 4, 內 = .28) { c.beginPath(); for (let i = 0; i < 尖 * 2; i++) { const q = i % 2 ? r * 內 : r, a = 角 + i * PI / 尖; c.lineTo(x + cos(a) * q, y + sin(a) * q); } c.closePath(); c.fill(); }
+function 齒輪(c, x, y, r, 轉, 齒 = 10, 色 = '#ffb347', 暗 = '#8a3f16') {
+  c.save(); c.translate(x, y); c.rotate(轉); c.beginPath();
+  for (let i = 0; i < 齒; i++) for (const [o, q] of [[-.34, .8], [-.22, 1], [.22, 1], [.34, .8]]) { const a = (i + o) * TAU / 齒; c.lineTo(cos(a) * r * q, sin(a) * r * q); }
+  c.closePath(); c.fillStyle = 色; c.fill(); c.lineWidth = max(1.5, r * .05); c.strokeStyle = '#3a1a10'; c.stroke();
+  圓(c, 0, 0, r * .6, 暗, '#3a1a10', max(1, r * .04)); c.strokeStyle = 色; c.lineWidth = r * .15; for (let i = 0; i < 3; i++) { c.beginPath(); c.moveTo(cos(i * PI / 3) * r * .6, sin(i * PI / 3) * r * .6); c.lineTo(-cos(i * PI / 3) * r * .6, -sin(i * PI / 3) * r * .6); c.stroke(); }
+  圓(c, 0, 0, r * .2, '#fff0cf', '#3a1a10', max(1, r * .04)); c.restore();
+}
+function 紙鶴(c, x, y, s, 面, 拍, 色 = '#fffdf5', 影 = '#f7a6b8') {
+  c.save(); c.translate(x, y); c.scale(s * 面, s); const w = sin(拍) * 9, L = '#a34a63';
+  形(c, [-3, 0, -17, -9, -5, 5], 影, L, 1); 形(c, [2, 0, -4, -15 + w, -11, 3], 影, L, 1); 形(c, [-6, 1, 7, 0, 2, 8], 色, L, 1); 形(c, [5, 2, 13, -10, 20, -8, 14, -7, 8, 5], 色, L, 1); 形(c, [-5, 1, 1, -18 + w, 7, 2], 色, L, 1); c.restore();
+}
+
+// ===== 畫劍士 =====
+function 畫人(c, 型, p, o = {}) {
+  const 末 = (P, 長, a) => [P[0] + sin(a) * 長, P[1] + cos(a) * 長], 王 = 型 === 5;
+  const T = o.t || 0, 飄 = 夾(-(o.vx || 0) * (o.面 || 1) * .05, -20, 24) + sin(T * 4) * 2.5;
+  const 腿 = (大, 小) => { const k = [sin(大) * 32, cos(大) * 32]; return [k, [k[0] + sin(小) * 32, k[1] + cos(小) * 32]]; };
+  const F = 腿(p[1], p[2]), B = 腿(p[3], p[4]), hy = -max(F[1][1], B[1][1]) - 4, 臀 = [0, hy], up = p[0];
+  const 肩 = [sin(up) * 40, hy - cos(up) * 40], 頭 = [肩[0] + sin(up + p[10]) * 20 + 2, 肩[1] - cos(up + p[10]) * 21];
+  const 色 = [
+    { 褲:'#2a2d3b', 襪:'#e8e2d2', 衣:'#f2ecdc', 衣影:'#c9c4bd', 內:'#23252f', 帶:'#c8402f', 膚:'#f8d9bd', 髮:'#1b1c28', 髮光:'#4a4f68', 眼:'#c8402f' },
+    { 褲:'#f3e2c4', 襪:'#8e1531', 衣:'#d9e3ea', 衣影:'#9fb3c4', 內:'#d8344a', 帶:'#8e1531', 膚:'#eebf98', 髮:'#2f7f86', 髮光:'#6cc4c4', 眼:'#1d8f9c' },
+    { 褲:'#fff6e6', 襪:'#d7657f', 衣:'#fff3d6', 衣影:'#f3c9a5', 內:'#8fd6c9', 帶:'#ef7b8f', 膚:'#fde2cf', 髮:'#a795dd', 髮光:'#d8ccff', 眼:'#7a5cd0' },
+    { 褲:'#23264f', 襪:'#c9cbe8', 衣:'#2c3585', 衣影:'#1a1f57', 內:'#e6e4f5', 帶:'#ffd34d', 膚:'#f6dcd0', 髮:'#d9deee', 髮光:'#ffffff', 眼:'#6a5bff' },
+    { 褲:'#5b4636', 襪:'#2e2622', 衣:'#8c4f2a', 衣影:'#5d3119', 內:'#f0dfb8', 帶:'#ffcf5c', 膚:'#dba173', 髮:'#e8622b', 髮光:'#ffa05c', 眼:'#3b9a4a' },
+    { 褲:'#171527', 襪:'#2a2445', 衣:'#221d3d', 衣影:'#120e24', 內:'#3b2f6b', 帶:'#38f0cf', 膚:'#0c0a18', 髮:'#17132b', 髮光:'#4a3d86', 眼:'#38f0cf' },
+    { 褲:'#5a2433', 襪:'#c98a45', 衣:'#8f2f3f', 衣影:'#5f1d2c', 內:'#e8c07a', 帶:'#6fd0b4', 膚:'#a86c43', 髮:'#ece6da', 髮光:'#ffffff', 眼:'#c47a1c' },
+    { 褲:'#6d6a45', 襪:'#e9e2c4', 衣:'#9aa35c', 衣影:'#6b7340', 內:'#f4efdc', 帶:'#6f7bf0', 膚:'#fbe3cd', 髮:'#f0dba8', 髮光:'#fff6d8', 眼:'#2fa79a' },
+    { 褲:'#2b2350', 襪:'#ff4fa3', 衣:'#ffe14a', 衣影:'#d69b22', 內:'#2b2350', 帶:'#4ad8ff', 膚:'#f3c9a4', 髮:'#d93a92', 髮光:'#ff8fcb', 眼:'#2a7fe0' },
+    { 褲:'#f1e3c0', 襪:'#8a5a22', 衣:'#1f8f88', 衣影:'#125f5d', 內:'#fff3cf', 帶:'#e0a94e', 膚:'#c08a5a', 髮:'#4a2b1c', 髮光:'#7a4b30', 眼:'#d9861a' },
+    { 褲:'#2c3a4f', 襪:'#ffffff', 衣:'#ffffff', 衣影:'#c5d3df', 內:'#a6e22e', 帶:'#ff5d5d', 膚:'#f9d7bf', 髮:'#27345c', 髮光:'#4f69a8', 眼:'#e2483f' },
+    { 褲:'#4d1f66', 襪:'#d9c6e6', 衣:'#7b3a99', 衣影:'#53246b', 內:'#ffb23e', 帶:'#fff1d6', 膚:'#cbb0dd', 髮:'#4d1f66', 髮光:'#b65ad6', 眼:'#ffb23e' },
+    { 褲:'#123f45', 襪:'#9adfd0', 衣:'#1d7a78', 衣影:'#0f5355', 內:'#eafff6', 帶:'#ffd76a', 膚:'#8fd9c6', 髮:'#0f5a5c', 髮光:'#35c9b0', 眼:'#ffd76a' },
+    { 褲:'#23386e', 襪:'#c9d5ee', 衣:'#3a5ba6', 衣影:'#253f7c', 內:'#fdf6df', 帶:'#e8b34a', 膚:'#a9bbdd', 髮:'#23386e', 髮光:'#5a86d8', 眼:'#d8463c' },
+  ][型];
+  if (紀錄.穿[型] && 新裝[型]) Object.assign(色, 新裝[型]);
+  c.save(); c.translate(o.x || 0, o.y || 0); c.scale((o.面 || 1) * (o.大 || 1) * (型 === 6 ? 1.16 : 1), o.大 || 1);
+  if (o.倒) { c.translate(0, -8); c.rotate(-o.倒 * 1.1); }
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  const 線 = (a, b, w, 填) => { c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.strokeStyle = 墨線; c.lineWidth = w + 3.5; c.stroke(); c.strokeStyle = 填; c.lineWidth = w; c.stroke(); };
+  const 畫腿 = (L, 暗) => {
+    const k = [L[0][0], L[0][1] + hy], f = [L[1][0], L[1][1] + hy]; const m = [(k[0] + f[0]) / 2, (k[1] + f[1]) / 2];
+    線(k, f, 9, 色.襪); c.beginPath(); c.ellipse(f[0] + 5, f[1] + 1, 11, 5, 0, 0, TAU); c.fillStyle = 王 ? '#0d0b1b' : '#33241f'; c.strokeStyle = 墨線; c.lineWidth = 2; c.stroke(); c.fill();
+    const n = (a, b, w) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / d * w, (b[0] - a[0]) / d * w]; };
+    const n1 = n(臀, k, 9), n2 = n(k, m, 13);
+    形(c, [n1[0], hy + n1[1] - 3, k[0] + n2[0] * .95, k[1] + n2[1] * .95, m[0] + n2[0], m[1] + n2[1], m[0] - n2[0], m[1] - n2[1], k[0] - n2[0] * .95, k[1] - n2[1] * .95, -n1[0], hy - n1[1] - 3], 色.褲);
+    if (暗) { c.fillStyle = 'rgba(10,12,35,.32)'; c.fill(); }
+    if (王) { 形(c, [k[0] - 9, k[1] - 7, k[0] + 9, k[1] - 7, k[0] + 7, k[1] + 9, k[0] - 7, k[1] + 9], '#3b2f6b'); }
+  };
+  const 畫手 = (u, l, 前) => {
+    const s = [肩[0] + (前 ? 3 : -3), 肩[1] + 5], e = 末(s, 21, u), h = 末(e, 20, l);
+    線(e, h, 7, 色.膚); 圓(c, h[0], h[1], 5, 色.膚, 墨線, 1.6);
+    const q = [cos(l), -sin(l)], r = [cos(u), -sin(u)], m = [e[0] + (h[0] - e[0]) * .55, e[1] + (h[1] - e[1]) * .55], w = 型 === 4 ? 8 : 14;   // 寬袖子
+    形(c, [s[0] - r[0] * 8, s[1] - r[1] * 8, e[0] - q[0] * 7, e[1] - q[1] * 7, m[0] - q[0] * 7, m[1] - q[1] * 7, m[0] + q[0] * w - 2, m[1] + q[1] * w + 3, e[0] + q[0] * 9, e[1] + q[1] * 9, s[0] + r[0] * 8, s[1] + r[1] * 8], 前 ? 色.衣 : 色.衣影);
+    if (型 === 0) { c.fillStyle = '#1b1c28'; for (const [a, b, z] of [[.2, 5, 3], [.5, -2, 2], [.45, 9, 2]]) 圓(c, e[0] + (h[0] - e[0]) * a + q[0] * b, e[1] + (h[1] - e[1]) * a + q[1] * b, z, '#1b1c28'); }
+    if (王 && 前) 形(c, [s[0] - 13, s[1] + 9, s[0] - 11, s[1] - 9, s[0] + 6, s[1] - 13, s[0] + 17, s[1] - 2, s[0] + 14, s[1] + 11], '#3b2f6b');
+    return h;
+  };
+  const 衣角 = (dx, dy) => [sin(up) * -dy + dx, hy - cos(up) * -dy];
+  // 背後的東西
+  if (型 === 1) { c.save(); c.translate(肩[0] - 16, 肩[1] + 6); c.rotate(-.5 + up); 形(c, [0, -42, 25, -4, 0, 40, -25, -4], '#d8344a'); 形(c, [0, -42, 25, -4, 0, -4], '#ffb36b', null); 形(c, [0, 40, -25, -4, 0, -4], '#8e1531', null); c.strokeStyle = '#ffe9c9'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, -42); c.lineTo(0, 40); c.moveTo(-25, -4); c.lineTo(25, -4); c.stroke();
+    for (let i = 0; i < 4; i++) { const yy = 46 + i * 11, xx = -i * 5 - 飄 * i * .3 + sin(T * 6 + i) * 3; 形(c, [xx - 7, yy - 4, xx + 7, yy + 4, xx + 7, yy - 4, xx - 7, yy + 4], i % 2 ? '#ffe9c9' : '#d8344a', null); } c.restore(); }
+  if (型 === 2) { const a = 肩, y0 = hy + 30; 形(c, [a[0] + 4, a[1] - 4, a[0] - 14, a[1] + 14, -28 - 飄, hy - 2, -20 - 飄 * 1.2, hy + 10, -34 - 飄 * 1.5, y0, -12 - 飄, y0 - 7, 0, y0 + 2, 6, hy], '#ef7b8f'); 形(c, [a[0] - 14, a[1] + 14, -28 - 飄, hy - 2, -8, hy + 4], '#ffd9c9', null); 形(c, [-20 - 飄 * 1.2, hy + 10, -34 - 飄 * 1.5, y0, -12 - 飄, y0 - 7], '#ffb7b7', null); }
+  if (型 === 3) { const a = 肩; c.beginPath(); c.moveTo(a[0] + 8, a[1] - 5); c.quadraticCurveTo(a[0] - 26, a[1] + 10, -30 - 飄 * 1.3, hy + 44); c.quadraticCurveTo(-14 - 飄, hy + 34, -4, hy + 42); c.lineTo(9, hy); c.closePath(); c.fillStyle = '#1a1f57'; c.strokeStyle = 墨線; c.lineWidth = 2.5; c.stroke(); c.fill(); c.fillStyle = '#ffe9a0'; [[-16, -20, 3], [-21, 6, 2.4], [-10, 16, 3.2], [-25, 28, 2.6], [-6, -4, 2]].forEach(([x, y, r]) => 星(c, x - 飄 * (y + 40) / 80, hy + y, r * 1.5, T)); }
+  if (王) { const a = 肩; 形(c, [a[0] + 6, a[1] - 6, a[0] - 20, a[1] + 8, -32 - 飄, hy + 20, -46 - 飄 * 1.6, hy + 46, -30 - 飄, hy + 38, -24 - 飄, hy + 56, -10 - 飄 * .5, hy + 40, 4, hy + 48, 10, hy], '#12061f'); c.strokeStyle = '#4a1fb8'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(a[0] - 20, a[1] + 8); c.lineTo(-32 - 飄, hy + 20); c.lineTo(-46 - 飄 * 1.6, hy + 46); c.stroke(); }
+  畫手(p[7], p[8], false); 畫腿(B, true); 後髮(); 畫腿(F, false);
+  // 身體
+  const s1 = [肩[0] - 13 * cos(up), 肩[1] - 13 * sin(up)], s2 = [肩[0] + 13 * cos(up), 肩[1] + 13 * sin(up)];
+  形(c, [s1[0], s1[1], s2[0], s2[1], 11, hy + 3, -11, hy + 3], 色.內, 墨線, 2.5);
+  形(c, [s1[0] - 2, s1[1], 肩[0] - 1, 肩[1] - 3, sin(up) * 14 - 2, hy - 14, -1, hy + 6, 2 - 飄 * .4, hy + 25, -17 - 飄, hy + 27, -13, hy], 色.衣, 墨線, 2.2);
+  形(c, [肩[0] + 6, 肩[1] - 2, s2[0] + 1, s2[1], 13, hy + 1, 17 - 飄 * .3, hy + 22, 9 - 飄 * .3, hy + 24, 7, hy - 4], 色.衣, 墨線, 2.2);
+  形(c, [-14 - 飄 * .5, hy + 6, -17 - 飄, hy + 27, 2 - 飄 * .4, hy + 25, -6, hy + 10], 色.衣影, null);
+  if (型 === 0) for (const [x, y, r] of [[-9, 18, 5], [-3, 13, 2.5], [-13, 11, 2], [13, 15, 3], [-6, -8, 2.4]]) 圓(c, x - 飄 * y / 40, hy + y, r, '#1b1c28');
+  if (型 === 4) { c.strokeStyle = '#ffcf5c'; c.lineWidth = 3; c.beginPath(); c.moveTo(s1[0] + 4, s1[1] + 2); c.lineTo(11, hy - 2); c.stroke(); 齒輪(c, 4, hy + 2, 7, T, 8); }
+  else { c.strokeStyle = 色.帶; c.lineWidth = 6; c.beginPath(); c.moveTo(-12, hy - 1); c.lineTo(12, hy - 1); c.stroke(); }
+  if (王) { for (let i = 0; i < 3; i++) { c.strokeStyle = '#4a3d86'; c.lineWidth = 2; c.beginPath(); c.moveTo(-9 + sin(up) * (10 + i * 9), hy - 10 - i * 9); c.lineTo(10 + sin(up) * (10 + i * 9), hy - 10 - i * 9); c.stroke(); } }
+  // 頭
+  c.save(); c.translate(頭[0], 頭[1]); c.rotate((up + p[10]) * .45);
+  if (型 === 1) { c.fillStyle = '#ff5468'; 形(c, [-10, 12, -34 - 飄 * 1.5, 14 + sin(T * 7) * 5, -52 - 飄 * 2, 24 + sin(T * 7 + 1) * 8, -30 - 飄 * 1.4, 26 + sin(T * 7) * 5, -4, 22], '#e63d55'); }
+  if (型 > 10) 怪頭(); else {
+  c.beginPath(); c.moveTo(-14, -4); c.bezierCurveTo(-15, -20, 16, -21, 16, -3); c.bezierCurveTo(17, 7, 12, 13, 6, 16.5); c.bezierCurveTo(-2, 16, -13, 10, -14, -4); c.closePath(); c.strokeStyle = 墨線; c.lineWidth = 2.6; c.stroke(); c.fillStyle = 色.膚; c.fill();
+  if (!王) {
+    if (型 !== 1) { c.fillStyle = 'rgba(190,95,80,.22)'; c.beginPath(); c.ellipse(-9, 6, 4, 6, .2, 0, TAU); c.fill(); }
+    const 閉 = o.閉 || (T % 3.4 < .12), 痛 = o.痛;
+    for (const [ex, w] of [[1, 4.1], [11.5, 3.1]]) {
+      if (閉 || 痛) { c.strokeStyle = 墨線; c.lineWidth = 2; c.beginPath(); c.moveTo(ex - w, 1); c.lineTo(ex, 痛 ? 3.5 : 3); c.lineTo(ex + w, 1); c.stroke(); continue; }
+      c.save(); c.beginPath(); c.moveTo(ex - w, -3); c.lineTo(ex + w, -3.4); c.lineTo(ex + w * .9, 5); c.quadraticCurveTo(ex, 7.4, ex - w * .7, 5); c.closePath(); c.fillStyle = '#fff'; c.fill(); c.clip();
+      c.fillStyle = 色.眼; c.beginPath(); c.ellipse(ex + .9, 1.3, w * .72, 4.9, 0, 0, TAU); c.fill(); c.fillStyle = '#0d0f1c'; c.beginPath(); c.ellipse(ex + 1.1, .7, w * .34, 2.7, 0, 0, TAU); c.fill(); 圓(c, ex + .1, -.6, 1.15, '#fff'); c.restore();
+      c.strokeStyle = 墨線; c.lineWidth = 2.1; c.beginPath(); c.moveTo(ex - w - .8, -1.8); c.quadraticCurveTo(ex - 1, -5, ex + w + .5, -3.2); c.stroke();
+    }
+    c.strokeStyle = 型 === 3 ? '#8d93ad' : 色.髮; c.lineWidth = 2; c.beginPath(); c.moveTo(-3.5, -8.6); c.lineTo(4.5, -6.8); c.moveTo(8.8, -6.8); c.lineTo(14, -8.2); c.stroke();
+    c.strokeStyle = '#8f3f38'; c.lineWidth = 1.5; c.beginPath(); if (o.喊) { c.ellipse(7, 11, 3, 3, 0, 0, TAU); c.fillStyle = '#7e2430'; c.fill(); } else { c.moveTo(4, 10.5); c.quadraticCurveTo(7, 12, 10, 10.2); } c.stroke();
+  } else { c.shadowColor = '#38f0cf'; c.shadowBlur = 14; 形(c, [-3, 0, 6, 2.6, 5, 5, -2, 3.5], '#7dffe9', null); 形(c, [9, 2.8, 16, 0, 15, 3.6, 10, 5], '#7dffe9', null); c.shadowBlur = 0; }
+  前髮(); }
+  c.restore();
+  if (型 === 1) { c.beginPath(); c.ellipse(肩[0] + 2, 肩[1] - 3, 15, 7.5, up * .5, 0, TAU); c.fillStyle = '#ff5468'; c.strokeStyle = 墨線; c.lineWidth = 2; c.stroke(); c.fill(); }
+  // 武器 + 前手
+  const hs = [肩[0] + 3, 肩[1] + 5], he = 末(hs, 21, p[5]), hh = 末(he, 20, p[6]);
+  c.save(); c.translate(hh[0], hh[1]); c.rotate(PI / 2 - p[9]); 武器(); c.restore();
+  畫手(p[5], p[6], true);
+  c.restore();
+
+  function 怪頭() {
+    const 閉 = o.閉 || o.痛 || T % 3 < .12, 嘴 = o.喊;
+    if (型 === 11) {        // 破掉的大雨傘，只有一隻大眼睛
+      形(c, [1, -62, -6, -44, -27, 6, -20, 13, -14, 8, -7, 17, 1, 10, 9, 17, 15, 8, 22, 13, 29, 6, 8, -44], '#b65ad6', 墨線, 2.6); 形(c, [1, -58, -14, 9, -7, 15, 1, 9], '#8f3fb0', null); 形(c, [1, -58, 15, 8, 9, 15, 1, 9], '#ffb23e', null); c.fillStyle = '#5b3a24'; c.fillRect(-1, -68, 4, 9);
+      圓(c, 5, -12, 11.5, '#fff', 墨線, 2.4); if (閉) { c.strokeStyle = 墨線; c.lineWidth = 3; c.beginPath(); c.moveTo(-5, -12); c.lineTo(15, -12); c.stroke(); } else { 圓(c, 8, -12, 6.5, '#ff8a1f'); 圓(c, 9, -12, 3.4, 墨線); 圓(c, 7, -15, 1.8, '#fff'); }
+      形(c, 嘴 ? [-5, 3, 16, 3, 12, 12, 0, 12] : [-4, 4, 15, 3, 9, 8, 1, 8], '#4d1f66'); 形(c, [0, 4, 4, 4, 2, 8], '#fff', null); 形(c, [8, 4, 12, 4, 10, 8], '#fff', null);
+    } else if (型 === 12) {  // 會發光的紙燈籠
+      c.shadowColor = '#7dffe0'; c.shadowBlur = 16; c.beginPath(); c.ellipse(2, -10, 25, 28, 0, 0, TAU); c.fillStyle = '#bff5de'; c.fill(); c.shadowBlur = 0; c.strokeStyle = 墨線; c.lineWidth = 2.6; c.stroke(); c.strokeStyle = '#58bfa8'; c.lineWidth = 1.6; for (const y of [-28, -19, 0, 9]) { const w = 25 * Math.sqrt(max(0, 1 - ((y + 10) / 28) ** 2)); c.beginPath(); c.moveTo(2 - w, y); c.quadraticCurveTo(2, y + 4, 2 + w, y); c.stroke(); }
+      形(c, [-10, -41, 14, -41, 16, -34, -12, -34], '#0f5a5c'); 形(c, [-10, 14, 14, 14, 11, 20, -7, 20], '#0f5a5c'); c.strokeStyle = '#ffd76a'; c.lineWidth = 3; c.beginPath(); c.arc(2, -46, 6, 0, TAU); c.stroke();
+      for (const x of [-2, 14]) { if (閉) { c.fillStyle = 墨線; c.fillRect(x - 5, -13, 10, 3); } else { 圓(c, x, -12, 5.5, '#fff3b0', 墨線, 2); 圓(c, x + 1.5, -12, 2.4, 墨線); } } 形(c, 嘴 ? [-5, -2, 20, -2, 15, 9, 0, 9] : [-5, -1, 20, -1, 14, 4, 0, 4], '#0f5a5c'); 形(c, [1, -1, 6, -1, 3.5, 4], '#fff', null); 形(c, [10, -1, 15, -1, 12.5, 4], '#fff', null);
+    } else {                 // 圓圓的老時鐘
+      形(c, [-13, -30, -25, -42, -12, -45, -2, -34], '#e8b34a'); 形(c, [16, -30, 28, -42, 16, -45, 6, -34], '#e8b34a'); 圓(c, 2, -10, 27, '#e8b34a', 墨線, 2.8); 圓(c, 2, -10, 21.5, '#fdf6df', '#23386e', 2);
+      c.save(); c.translate(2, -10); for (let i = 0; i < 12; i++) { c.save(); c.rotate(i * TAU / 12); c.fillStyle = '#23386e'; c.fillRect(-1, -20, 2, i % 3 ? 3 : 6); c.restore(); } c.restore();
+      for (const x of [-4, 11]) { if (閉) { c.fillStyle = 墨線; c.fillRect(x - 5, -14, 10, 3); } else { 圓(c, x, -13, 5, '#fff', 墨線, 2); 圓(c, x + 1.4, -13, 2.6, '#d8463c'); } }
+      c.strokeStyle = '#23386e'; c.lineWidth = 3; c.beginPath(); c.moveTo(3, -5); c.lineTo(-8 + sin(T * 2) * 2, 0); c.moveTo(3, -5); c.lineTo(15, 0 + sin(T * 2) * 2); c.stroke(); if (嘴) 圓(c, 4, 4, 4, '#23386e');
+    }
+  }
+  function 武器() {
+    if (型 === 11) { 形(c, [-18, -2, 20, -2, 20, 2, -18, 2], '#5b3a24'); 形(c, [18, -9, 44, -7, 82, 0, 44, 7, 18, 9, 23, 0], '#b65ad6'); 形(c, [22, 0, 82, 0, 44, 7, 18, 9], '#ffb23e', null); return; }
+    if (型 === 12) { 形(c, [-18, -2.5, 72, -2.5, 72, 2.5, -18, 2.5], '#3e2c26'); c.shadowColor = '#35c9b0'; c.shadowBlur = 10; const q = sin(T * 12) * 4; 形(c, [66, -9, 80, -13 + q, 98, -5, 86, 0, 100, 7 - q, 80, 12, 66, 9], '#35c9b0', null); 圓(c, 75, 0, 6, '#eafff6'); c.shadowBlur = 0; return; }
+    if (型 === 13) { 形(c, [-14, -2.5, 60, -2.5, 60, -10, 88, 0, 60, 10, 60, 2.5, -14, 2.5], '#e8b34a', '#23386e', 2.4); 圓(c, 8, 0, 8, '#fdf6df', '#23386e', 2.4); return; }
+    if (型 === 6) { 形(c, [-20, -3, 56, -3, 56, 3, -20, 3], '#5b3a24'); c.save(); c.translate(68, 0); 形(c, [-13, -22, -9, -27, 9, -27, 13, -22, 15, 10, 23, 24, -23, 24, -15, 10], '#d08a3c', 墨線, 2.4); 形(c, [-9, -22, -3, -23, -5, 12, -11, 18], '#ffd58a', null); c.strokeStyle = '#6fd0b4'; c.lineWidth = 4; c.beginPath(); c.moveTo(-17, 13); c.lineTo(17, 13); c.stroke(); 圓(c, 0, 28, 5, '#ffeec2', 墨線, 2); c.restore(); return; }
+    if (型 === 7) { 形(c, [-16, -2.4, 66, -3, 66, 3, -16, 2.4], '#f4efdc'); c.beginPath(); c.moveTo(58, -17); c.quadraticCurveTo(92, -14, 94, 0); c.quadraticCurveTo(92, 14, 58, 17); c.quadraticCurveTo(66, 0, 58, -17); c.closePath(); c.fillStyle = '#6f7bf0'; c.strokeStyle = 墨線; c.lineWidth = 2.2; c.stroke(); c.fill(); 圓(c, 73, -6, 3.4, '#8ffbec'); 圓(c, 80, 4, 3, '#8ffbec'); 圓(c, 70, 8, 2, '#8ffbec'); return; }
+    if (型 === 8) { c.fillStyle = 墨線; c.fillRect(-14, -5, 26, 10); c.fillRect(4, -13, 13, 26); for (let i = 0; i < 6; i++) c.fillRect(14 + i * 11, -9 + (i === 5 ? 4 : 0), 14, 18 - (i === 5 ? 8 : 0)); c.fillStyle = '#7a1f8f'; c.fillRect(-12, -3, 16, 6); c.fillStyle = '#ffe14a'; c.fillRect(6, -11, 9, 22); for (let i = 0; i < 6; i++) { c.fillStyle = i % 2 ? '#ff4fa3' : '#ff86c2'; c.fillRect(17 + i * 11, i === 5 ? -3 : -6, 11, i === 5 ? 6 : 12); } c.fillStyle = '#fff7d6'; c.fillRect(17, -6, 55, 3.5); return; }
+    if (型 === 9) { 形(c, [-13, -2.6, 5, -2.6, 5, 2.6, -13, 2.6], '#125f5d'); 形(c, [4, -9, 9, -7, 9, 7, 4, 9], '#e0a94e'); c.beginPath(); c.moveTo(9, -3); c.quadraticCurveTo(52, 10, 88, -20); c.quadraticCurveTo(66, 24, 9, 5); c.closePath(); c.fillStyle = '#f7f1dc'; c.strokeStyle = 墨線; c.lineWidth = 2; c.stroke(); c.fill(); c.strokeStyle = '#e0a94e'; c.lineWidth = 2; c.beginPath(); c.moveTo(14, 3); c.quadraticCurveTo(54, 15, 76, -4); c.stroke(); return; }
+    if (型 === 10) { 形(c, [-12, -2.4, 5, -2.4, 5, 2.4, -12, 2.4], '#2f6b1c'); 形(c, [5, -5, 9, -5, 9, 5, 5, 5], '#ff5d5d'); 形(c, [9, -3.4, 62, -3, 72, 0, 62, 3, 9, 3.4], '#eaffb0', 墨線, 1.8); 形(c, [9, 0, 72, 0, 62, 3, 9, 3.4], '#a6e22e', null); const yy = 26 + sin(T * 5) * 12; c.save(); c.translate(-10, 0); c.rotate(p[9] - PI / 2); c.strokeStyle = '#fbffe0'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(0, 0); c.lineTo(0, yy); c.stroke(); 圓(c, 0, yy + 7, 9, '#ff5d5d', 墨線, 2); 圓(c, 0, yy + 7, 4.5, '#fbffe0'); c.restore(); return; }
+    if (型 === 0) { 形(c, [-16, -2.6, 52, -2.2, 52, 2.2, -16, 2.6], '#a4562f'); 形(c, [49, -4, 56, -4.6, 56, 4.6, 49, 4], '#e7c46a'); c.beginPath(); c.moveTo(56, -4.6); c.bezierCurveTo(66, -11, 78, -7, 96, 1); c.bezierCurveTo(78, 7, 66, 10, 56, 4.6); c.closePath(); c.strokeStyle = 墨線; c.lineWidth = 2; c.stroke(); c.fillStyle = '#f3efe2'; c.fill(); c.beginPath(); c.moveTo(70, -8); c.bezierCurveTo(80, -6, 88, -3, 96, 1); c.bezierCurveTo(84, 6, 76, 7, 68, 7); c.closePath(); c.fillStyle = '#11131c'; c.fill(); }
+    else if (型 === 1) { 形(c, [-13, -2, 4, -2, 4, 2, -13, 2], '#8e1531'); 形(c, [4, -6, 8, -6, 8, 6, 4, 6], '#ffcf7a'); 形(c, [8, -2.4, 74, -3, 86, 2.6, 8, 2.6], '#fff3e2', 墨線, 1.8); 形(c, [8, 0, 80, .8, 86, 2.6, 8, 2.6], '#ff9c8a', null); c.strokeStyle = '#ff5468'; c.lineWidth = 3; c.beginPath(); c.moveTo(-13, 0); c.quadraticCurveTo(-24 - 飄 * .4, 8, -34, 2 + sin(T * 8) * 6); c.stroke(); }
+    else if (型 === 2) { 形(c, [-12, -2, 5, -2, 5, 2, -12, 2], '#8fd6c9'); 形(c, [5, -8, 22, -4, 38, -9, 56, -4, 80, 0, 56, 4, 38, 8, 22, 4, 5, 7], '#fffdf5', '#a34a63', 2); 形(c, [5, 7, 22, 4, 22, -4, 38, 8, 38, -9, 56, 4, 56, -4, 80, 0, 5, 0], '#ffc4d0', null); c.strokeStyle = '#d7657f'; c.lineWidth = 1; c.beginPath(); c.moveTo(5, 0); c.lineTo(80, 0); c.stroke(); }
+    else if (型 === 3) { 形(c, [-14, -2, 6, -2, 6, 2, -14, 2], '#2c3585'); c.shadowColor = '#ffe27a'; c.shadowBlur = 8; 形(c, [8, -3.6, 88, 0, 8, 3.6], '#fff4b8', '#5b4d1c', 1.6); c.shadowBlur = 0; c.fillStyle = '#ffd34d'; 星(c, 9, 0, 13, PI / 4, 4, .35); c.fillStyle = '#6a5bff'; 圓(c, 9, 0, 3, '#6a5bff'); }
+    else if (型 === 4) { 形(c, [-14, -2.6, 6, -2.6, 6, 2.6, -14, 2.6], '#3a2a20'); const a = [10, 5]; for (let i = 0; i < 9; i++) a.push(12 + i * 7, 5, 16 + i * 7, 9.5); a.push(82, 1, 72, -5.5, 10, -5.5); 形(c, a, '#dfe3e6', 墨線, 2); 形(c, [10, -5.5, 72, -5.5, 80, 0, 10, 0], '#f0a24a', null); 齒輪(c, 9, 0, 12, T * 3, 9); }
+    else { 形(c, [-22, -3, 8, -3, 8, 3, -22, 3], '#2a2445'); 形(c, [8, -10, 13, -10, 13, 10, 8, 10], '#38f0cf'); c.shadowColor = '#38f0cf'; c.shadowBlur = o.亮 ? 22 : 7; c.beginPath(); c.moveTo(13, -5); c.quadraticCurveTo(70, -13, 116, -4); c.quadraticCurveTo(72, 0, 13, 6); c.closePath(); c.fillStyle = '#1b1636'; c.strokeStyle = '#38f0cf'; c.lineWidth = 2; c.fill(); c.stroke(); c.shadowBlur = 0; }
+  }
+  function 後髮() {
+    c.save(); c.translate(頭[0], 頭[1]);
+    if (型 === 0) { 形(c, [-6, -14, -20, -26, -34 - 飄 * .4, -24, -46 - 飄 * .7, -10, -52 - 飄, 8 + sin(T * 3) * 3, -38 - 飄 * .8, 0, -26 - 飄 * .3, -8, -12, -4], '#1b1c28'); 形(c, [-43 - 飄 * .7, -8, -52 - 飄, 8 + sin(T * 3) * 3, -38 - 飄 * .8, 0], '#f3efe2', null); }
+    if (型 === 2) for (const [x, y] of [[-14, -13], [9, -19]]) { 圓(c, x, y, 9, 色.髮, 墨線, 2.4); 圓(c, x - 2, y - 2, 4, 色.髮光); }
+    if (型 === 3) 形(c, [2, -18, -16, -10, -20, 8, -26 - 飄 * .6, 30, -34 - 飄, 58, -20 - 飄 * .8, 50, -12 - 飄 * .5, 62, -8, 40, 2, 14], '#b7bdd6');
+    if (型 === 6) { 形(c, [-6, -14, -20, -20, -30 - 飄 * .4, -12, -34 - 飄 * .6, 4, -24, -2, -14, 2], '#ece6da'); 圓(c, -24 - 飄 * .4, -8, 4, '#6fd0b4', 墨線, 2); }
+    if (型 === 7) 形(c, [-4, -8, -19, -4, -21, 14, -15, 22, -4, 18, 6, 4], '#d9c088');
+    if (型 === 9) 形(c, [-8, -10, -20, 0, -30 - 飄, 12, -44 - 飄 * 1.7, 34 + sin(T * 5) * 4, -26 - 飄, 32, -14 - 飄 * .4, 20, -2, 14], '#fff3cf');
+    if (型 === 10) { const q = sin(T * 6) * 3; 形(c, [-10, -14, -24, -30, -42 - 飄 * .5, -26 + q, -52 - 飄, -4 + q, -46 - 飄, 18 + q, -38 - 飄 * .7, 2, -28 - 飄 * .3, -8, -14, -4], '#27345c'); 形(c, [-52 - 飄, -4 + q, -46 - 飄, 18 + q, -39 - 飄 * .7, 2], '#a6e22e', null); 圓(c, -16, -18, 5, '#ff5d5d', 墨線, 2); }
+    if (王) 形(c, [-8, -10, -24, 0, -22 - 飄 * .3, 22, -10, 14, 4, 16], '#17132b');
+    c.restore();
+  }
+  function 前髮() {
+    if (型 === 0) { 形(c, [-15, 7, -18, -6, -14, -18, -2, -24, 10, -21, 18, -11, 17, -3, 13, -9, 11, -4, 6, -11, 2, -5, -4, -11, -8, -2, -10, 1], 色.髮); 形(c, [-11, -13, -2, -20, 8, -18, 0, -15], 色.髮光, null); c.strokeStyle = '#c8402f'; c.lineWidth = 3.4; c.beginPath(); c.moveTo(-14, -17); c.lineTo(-7, -23); c.stroke(); }
+    if (型 === 1) { 形(c, [-13, 13, -21, 5, -18, 0, -23, -8, -17, -11, -18, -21, -8, -20, -3, -28, 4, -21, 14, -23, 15, -14, 20, -8, 16, -1, 13, -9, 7, -4, 5, -11, -3, -3, -5, -9, -9, 0, -9, 7], 色.髮); 形(c, [-13, -12, -5, -19, 8, -17, -2, -13], 色.髮光, null); }
+    if (型 === 2) { 形(c, [-12, 12, -17, 2, -16, -14, -4, -22, 10, -20, 17, -10, 17, 4, 14, -6, 10, -8, 3, -7, -5, -8, -8, -1, -8, 9], 色.髮); 形(c, [-11, -11, -2, -18, 9, -15, 0, -13], 色.髮光, null); c.save(); c.translate(-10, -10); 紙鶴(c, 0, 0, .55, -1, 1); c.restore(); }
+    if (型 === 3) { 形(c, [-13, 18, -18, 4, -17, -13, -5, -23, 9, -21, 18, -10, 16, 10, 13, -5, 8, -12, 5, 3, 1, -9, -6, -6, -9, 3, -8, 15], 色.髮); 形(c, [-13, -9, -4, -19, 6, -18, -6, -11], 色.髮光, null); c.fillStyle = '#ffd34d'; 星(c, -9, -9, 7, .2); }
+    if (型 === 4) { 形(c, [-14, 9, -23, 5, -19, -3, -27, -10, -18, -13, -20, -24, -9, -21, -5, -31, 3, -23, 13, -29, 14, -18, 22, -15, 17, -7, 13, -8, 4, -9, -6, -8, -10, 0], 色.髮); 形(c, [-16, -14, -6, -23, 0, -20, -8, -14], 色.髮光, null); c.strokeStyle = '#3a2a20'; c.lineWidth = 5; c.beginPath(); c.moveTo(-17, -9); c.lineTo(17, -11); c.stroke(); for (const x of [0, 12]) { 圓(c, x, -11.5, 6, '#ffcf5c', 墨線, 2); 圓(c, x, -11.5, 3.8, '#7be0e6'); 圓(c, x - 1.3, -13, 1.2, '#fff'); } c.fillStyle = '#4a2f24'; c.fillRect(6, 6, 5, 2); }
+    if (型 === 6) { 形(c, [-14, 4, -17, -8, -12, -19, 0, -23, 12, -20, 17, -9, 8, -12, -4, -12, -9, -6, -10, 4], '#7d5a48'); 形(c, [-14, -14, -12, -28, -4, -25, 1, -33, 6, -26, 14, -28, 13, -15, 4, -18], '#ece6da'); 圓(c, -11, 10, 4.5, '#d08a3c', 墨線, 1.8); c.strokeStyle = '#6fd0b4'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(10, 5); c.lineTo(15, 5); c.stroke(); }
+    if (型 === 7) { 形(c, [-13, 15, -18, 2, -14, -10, 14, -10, 17, 1, 12, -5, 6, -4, 0, -5, -6, -3, -9, 3, -8, 13], '#f0dba8'); c.beginPath(); c.moveTo(-33, -8); c.bezierCurveTo(-30, -48, 32, -50, 36, -9); c.quadraticCurveTo(2, -2, -33, -8); c.closePath(); c.fillStyle = '#6f7bf0'; c.strokeStyle = 墨線; c.lineWidth = 2.6; c.stroke(); c.fill(); 刷(c, 0, -14, 25, 18, PI + .35, PI + 1.3, 5, '#a9b2ff'); 圓(c, -12, -21, 5, '#8ffbec'); 圓(c, 8, -28, 6, '#8ffbec'); 圓(c, 23, -16, 4, '#8ffbec'); 圓(c, -23, -12, 2.6, '#8ffbec'); }
+    if (型 === 8) { 形(c, [-14, 10, -20, 10, -20, -10, -15, -10, -15, -20, -8, -20, -8, -27, 4, -27, 4, -23, 14, -23, 14, -16, 20, -16, 20, -2, 14, -2, 14, -8, 8, -8, 8, -3, 3, -3, 3, -9, -4, -9, -4, -3, -9, -3, -9, 10], '#d93a92'); c.fillStyle = '#ff8fcb'; c.fillRect(-9, -21, 7, 5); c.fillRect(0, -18, 6, 4); c.fillStyle = '#ffe14a'; c.fillRect(-18, -5, 6, 6); c.fillStyle = '#4ad8ff'; c.fillRect(-7, 7, 4, 4); }
+    if (型 === 9) { 形(c, [-10, 6, -15, -4, 14, -10, 17, -2, 11, -6, 5, -3, 0, -7, -6, -2], '#4a2b1c'); 形(c, [-17, 4, -20, -10, -12, -23, 4, -27, 17, -18, 19, -8, 4, -11, -9, -6], '#fff3cf'); c.strokeStyle = '#d8bd84'; c.lineWidth = 2; c.beginPath(); c.moveTo(-18, -6); c.quadraticCurveTo(0, -20, 18, -13); c.moveTo(-14, -18); c.quadraticCurveTo(2, -22, 16, -18); c.stroke(); 圓(c, 9, -15, 4.5, '#2fb5a8', '#e0a94e', 2.4); }
+    if (型 === 10) { 形(c, [-13, 9, -18, 0, -16, -14, -5, -23, 9, -22, 18, -11, 17, 0, 12, -8, 7, -3, 2, -10, -4, -5, -8, -8, -10, 7], '#27345c'); 形(c, [-10, -14, -2, -20, 8, -18, 0, -15], '#4f69a8', null); 形(c, [-17, -9, -15, -14, 16, -16, 18, -11], '#a6e22e', 墨線, 1.8); }
+    if (王) { 形(c, [-19, 9, -21, -8, -10, -22, 6, -23, 18, -12, 20, 0, 12, -5, 2, -5, -8, -4, -12, 10], '#2a2445'); 形(c, [-6, -20, -20, -34, -26, -50, -10, -38, 2, -23], '#38f0cf', 墨線); 形(c, [6, -22, 16, -36, 30, -46, 24, -28, 14, -17], '#38f0cf', 墨線); 形(c, [-14, 8, 16, 6, 14, 15, 6, 20, -6, 16], '#2a2445'); c.strokeStyle = '#4a3d86'; c.lineWidth = 1.5; for (const x of [-3, 3, 9]) { c.beginPath(); c.moveTo(x, 9); c.lineTo(x + 1, 16); c.stroke(); }
+      圓(c, 4, -15, 6.5, '#120e24', '#38f0cf', 1.6); c.strokeStyle = '#38f0cf'; c.beginPath(); c.moveTo(1, -19); c.lineTo(5, -14); c.lineTo(3, -11); c.stroke(); }
+  }
+}
+// 剪影用的小畫布（閃白、殘影）
+const 影布 = document.createElement('canvas'); 影布.width = 影布.height = 400; const 影 = 影布.getContext('2d');
+function 畫剪影(型, 姿, x, y, 面, 色, 透) {
+  影.setTransform(1, 0, 0, 1, 0, 0); 影.globalCompositeOperation = 'source-over'; 影.clearRect(0, 0, 400, 400);
+  畫人(影, 型, 姿, { x:200, y:300, 面, t:S.t }); 影.globalCompositeOperation = 'source-in'; 影.fillStyle = 色; 影.fillRect(0, 0, 400, 400);
+  ctx.globalAlpha = 透; ctx.drawImage(影布, x - 200, y - 300); ctx.globalAlpha = 1;
+}
+function 畫角色(f) {
+  const y = 地 - f.y;
+  ctx.fillStyle = 'rgba(2,5,18,.45)'; ctx.beginPath(); ctx.ellipse(f.x, 地 + 5, 夾(40 - f.y * .06, 12, 40), 7, 0, 0, TAU); ctx.fill();
+  for (const a of f.殘影) 畫剪影(f.型, a.姿, a.x, 地 - a.y, a.面, f.d.色[0] === '#0b0d14' ? '#aab6cf' : f.d.色[0], .42 * (1 - a.t / .22));
+  if (f.狀 !== '閃' && f.狀 !== '倒' && f.狀 !== '飛' && !f.電腦 && f.無敵 > 0 && S.t % .12 < .05) return;
+  if (f.白 > 0) return 畫剪影(f.型, f.姿, f.x, y, f.面, '#fff', 1);
+  if (f.型 === 5) { const g = ctx.createRadialGradient(f.x, y - 70, 10, f.x, y - 70, 120); g.addColorStop(0, 'rgba(56,240,207,.26)'); g.addColorStop(1, 'rgba(74,31,184,0)'); ctx.fillStyle = g; ctx.fillRect(f.x - 120, y - 190, 240, 200); }
+  畫人(ctx, f.型, f.姿, { x:f.x, y, 面:f.面, t:S.t, vx:f.vx, 倒:f.狀 === '倒' ? min(1, f.時 * 2.5) : 0, 閉:f.狀 === '倒', 痛:f.狀 === '傷' || f.狀 === '飛', 喊:['攻', '特', '絕'].includes(f.狀), 亮:f.狀 === '蓄' });
+  if (f.狀 === '蓄') {        // ❗ 要出招了，快閃！
+    const k = f.時 / f.難.前搖, ey = y - 184, 色 = f.下招 === '攻' ? '#ff4b4b' : '#ffb02e';
+    ctx.save(); ctx.translate(f.x, ey); const s = 1 + max(0, .5 - f.時 * 4) + sin(f.時 * 30) * .06; ctx.scale(s, s); ctx.fillStyle = 色; 星(ctx, 0, 0, 28, S.t, 9, .72); ctx.fillStyle = '#fff'; ctx.fillRect(-3, -14, 6, 17); ctx.fillRect(-3, 7, 6, 6); ctx.restore();
+    ctx.strokeStyle = 色; ctx.lineWidth = 3; ctx.globalAlpha = k * .8; ctx.beginPath(); ctx.arc(f.x, y - 80, 100 - 60 * k, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
+  }
+}
+
+// ===== 背景：月夜森林（每關只畫一次，存起來用）=====
+let 背 = null, 背關 = -1;
+function 造背景(關) {
+  if (背關 === 關) return; 背關 = 關;
+  const 盤 = [['#0a1436', '#23508a', '#7fb4d4', '#10284a', '#0a1a30', '#173a3c', '#f4f0d8'], ['#071f2b', '#1c6470', '#93d0bd', '#0d3540', '#08222b', '#1c4234', '#eaf6d8'], ['#1a1038', '#5b3a82', '#d896a8', '#2b1f52', '#170f32', '#33304a', '#ffe7c9'], ['#0b0616', '#3a1440', '#a83c4c', '#1f0c2c', '#0e0618', '#261c30', '#ff8d6b']][關];
+  const 層 = () => { const k = document.createElement('canvas'); k.width = (W + 80) * 倍率; k.height = H * 倍率; const c = k.getContext('2d'); c.scale(倍率, 倍率); return [k, c]; };
+  let 種 = 關 * 77 + 5; const R = (a = 1, b) => { 種 = (種 * 16807 + 11) % 2147483647; const v = 種 / 2147483647; return b == null ? v * a : a + v * (b - a); };
+  const [A, a] = 層(), [B, b] = 層(), [C, c] = 層(), WW = W + 80;
+  let g = a.createLinearGradient(0, 0, 0, 地); g.addColorStop(0, 盤[0]); g.addColorStop(.6, 盤[1]); g.addColorStop(1, 盤[2]); a.fillStyle = g; a.fillRect(0, 0, WW, H);
+  for (let i = 0; i < 90; i++) { a.globalAlpha = R(.2, .9); 圓(a, R(WW), R(230), R(.5, 1.6), '#fff'); } a.globalAlpha = 1;
+  const mx = 關 === 3 ? 520 : 640, my = 150; g = a.createRadialGradient(mx, my, 20, mx, my, 210); g.addColorStop(0, 盤[6]); g.addColorStop(.25, 盤[6] + '55'); g.addColorStop(1, 盤[6] + '00'); a.fillStyle = g; a.fillRect(0, 0, WW, H);
+  圓(a, mx, my, 54, 盤[6]); a.globalAlpha = .13; 圓(a, mx - 16, my - 10, 12, '#555'); 圓(a, mx + 18, my + 14, 9, '#555'); 圓(a, mx + 8, my - 24, 6, '#555'); a.globalAlpha = 1;
+  const 葉團 = (c, x, y, r, 色) => { c.fillStyle = 色; c.beginPath(); for (let i = 0; i < 26; i++) { const q = i / 26 * TAU, z = r * (i % 2 ? .82 : R(.95, 1.16)); c.lineTo(x + cos(q) * z * 1.35, y + sin(q) * z * .8); } c.closePath(); c.fill(); };
+  const 樹 = (c, x, w, 色, 亮) => { c.fillStyle = 色; c.beginPath(); c.moveTo(x - w * 1.5, 地 + 12); c.quadraticCurveTo(x - w * .5, 地 - 60, x - w * .5, -10); c.lineTo(x + w * .5, -10); c.quadraticCurveTo(x + w * .5, 地 - 60, x + w * 1.6, 地 + 12); c.fill(); if (亮) { c.strokeStyle = 亮; c.lineWidth = 2; c.globalAlpha = .4; for (let i = 0; i < 7; i++) { const yy = R(20, 370), xx = x + R(-.35, .4) * w; c.beginPath(); c.moveTo(xx, yy); c.quadraticCurveTo(xx + R(-3, 3), yy + 14, xx + R(-3, 3), yy + R(20, 48)); c.stroke(); } c.globalAlpha = 1; } };
+  a.globalAlpha = .55; for (let i = 0; i < 22; i++) { const x = R(WW); if (abs(x - mx) > 78) 樹(a, x, R(6, 14), 盤[3]); } for (let i = 0; i < 24; i++) 葉團(a, R(WW), 地 - R(6, 60), R(24, 50), 盤[3]); a.globalAlpha = 1;
+  g = a.createLinearGradient(0, 230, 0, 地); g.addColorStop(0, 盤[2] + '00'); g.addColorStop(1, 盤[2] + '66'); a.fillStyle = g; a.fillRect(0, 230, WW, 地 - 230);
+  for (const x of [70, 210, 395, 790, 905]) 樹(b, x + R(-20, 20), R(20, 34), 盤[3], 盤[2]);
+  for (let i = 0; i < 26; i++) 葉團(b, R(WW), R(-20, 46) + abs(i % 9 - 4) * -5, R(34, 62), i % 3 ? 盤[4] : 盤[3]);
+  for (let i = 0; i < 24; i++) 葉團(b, R(WW), 地 - R(0, 26), R(22, 44), i % 3 ? 盤[3] : 盤[5]);
+  // 地面
+  g = c.createLinearGradient(0, 地 - 16, 0, H); g.addColorStop(0, 盤[5]); g.addColorStop(.35, 盤[4]); g.addColorStop(1, '#04070f'); c.fillStyle = g; c.fillRect(0, 地 - 10, WW, H);
+  c.globalAlpha = .28; c.fillStyle = 盤[2]; for (let i = 0; i < 26; i++) { c.beginPath(); c.ellipse(R(WW), 地 + R(-3, 34), R(20, 70), R(1, 3), 0, 0, TAU); c.fill(); } c.globalAlpha = 1;
+  for (let i = 0; i < 260; i++) { const x = R(WW), y = 地 - 6 + R(6), h = R(6, 20); c.strokeStyle = i % 4 ? 盤[5] : 盤[2]; c.globalAlpha = i % 4 ? 1 : .4; c.lineWidth = 2; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + 2, y - h * .6, x + R(-9, 9), y - h); c.stroke(); } c.globalAlpha = 1;
+  背 = [A, B, C];
+}
+function 畫背景(中) {
+  const s = (W / 2 - 中) * .05; [.2, .7, 1.4].forEach((k, i) => ctx.drawImage(背[i], -40 + 夾(s * k, -38, 38), 0, W + 80, H));
+  for (let i = 0; i < 16; i++) { const x = (i * 137 + sin(S.t * .5 + i) * 46 + 500) % W, y = 250 + (i * 53) % 160 + sin(S.t * .9 + i * 2) * 18, 亮 = .5 + .5 * sin(S.t * 2 + i * 1.7); ctx.globalAlpha = 亮 * .25; 圓(ctx, x, y, 7, '#d9ff9c'); ctx.globalAlpha = 亮; 圓(ctx, x, y, 2, '#f4ffd0'); } ctx.globalAlpha = 1;
+}
+
+// ===== 招式特效 =====
+function 畫月牙(e) {
+  const k = e.t / e.命, 出 = min(1, k * 2.4), 收 = max(0, k * 1.5 - .5), 有元 = e.元 >= 0, p = 有元 ? SETTINGS.元素[e.元].色 : e.f.d.色, c = ctx, r = e.r, 大 = e.式 === 1;
+  c.save(); c.translate(e.x, e.y); c.scale(e.面, 1);
+  let a = -2.5, b = 1.15, ry = .86; if (e.段 === 1) { a = 1.35; b = -2.2; } if (e.段 === 2) { a = -.95; b = .75; ry = .5; c.translate(18, 0); }
+  if (大) c.rotate(-.12);
+  const A = a + (b - a) * 收, B = a + (b - a) * 出, w = r * (大 ? .5 : .38); c.globalAlpha = 1 - max(0, k - .6) * 2.2;
+  刷(c, 0, 0, r * .86, r * .86 * ry, A, B, w * 1.18, p[1]); 刷(c, 0, 0, r * .85, r * .85 * ry, A, B, w, p[0]);
+  刷(c, 0, 0, r * .8, r * .8 * ry, A, B, w * .5, p[3]);
+  for (let i = 0; i < (大 ? 9 : 6); i++) { const q = .66 + i * (大 ? .045 : .062), z = (i * 7 % 5) * .07; 刷(c, 0, 0, r * q, r * q * ry, A + (B - A) * z, B - (B - A) * (.12 - z * .3), i % 3 ? 3 : 5, i % 2 ? p[1] : p[2]); }
+  刷(c, 0, 0, r * 1.04, r * 1.04 * ry, A + (B - A) * .1, B, 6, '#fff');
+  for (let i = 0; i < (大 ? 16 : 8); i++) { const g = A + (B - A) * ((i * .37) % 1), q = r * (1.04 + (i * .13) % .2 + k * .15); const X = cos(g) * q, Y = sin(g) * q * ry; if (有元) 畫元素(c, X * (1 + k * .12), Y * (1 + k * .12), (9 + i % 3 * 4) * (1 - k * .5), i + k * 2, e.元); else if (e.f.型 === 3) { c.fillStyle = p[2]; 星(c, X, Y, 7 - k * 5, i); } else if (e.f.型 === 2) 形(c, [X, Y, X + 8, Y - 3, X + 3, Y + 7], i % 2 ? p[1] : p[0], null); else 圓(c, X, Y, (2 + i % 4) * (1 - k), i % 2 ? p[1] : p[0]); }
+  c.restore(); c.globalAlpha = 1;
+}
+function 畫特效(e) {
+  const k = e.t / e.命, c = ctx;
+  if (e.種 === '月牙') 畫月牙(e);
+  if (e.種 === '火花') { c.save(); c.translate(e.x, e.y); c.scale(e.大, e.大); c.globalAlpha = 1 - k; c.rotate(e.角); const L = 170 * (.4 + k); 形(c, [-L, 0, 0, -5 * (1 - k), L, 0, 0, 5 * (1 - k)], '#ffd36b', null); 形(c, [-L * .8, 0, 0, -2, L * .8, 0, 0, 2], '#fff', null); c.fillStyle = '#ffab2e'; 星(c, 0, 0, 46 * (1 - k * .4), .4, 8, .35); c.fillStyle = '#fffbe0'; 星(c, 0, 0, 28 * (1 - k), .1, 8, .45); c.restore(); }
+  if (e.種 === '突') { const x2 = e.f.x, p = e.f.d.色; c.globalAlpha = 1 - k; for (let i = 0; i < 7; i++) { const y = e.y + (i - 3) * 11, z = sin(e.t * 20 + i) * 6; c.beginPath(); c.moveTo(e.x, y + z); c.quadraticCurveTo((e.x + x2) / 2, y - z * 3, x2 + e.面 * 40, e.y + (i - 3) * 3); c.lineWidth = (7 - abs(i - 3) * 1.5) * (1 - k) + 1; c.strokeStyle = [p[3], p[0], p[2], '#fff', p[2], p[0], p[3]][i]; c.stroke(); } c.globalAlpha = 1; }
+  if (e.種 === '落地') { const p = e.f.d.色; c.globalAlpha = 1 - k; for (let i = 0; i < 5; i++) { c.save(); c.translate(e.x, e.y); const r = (90 + i * 26) * min(1, k * 3 + .2); 刷(c, 0, 0, r, r * (.95 - i * .1), PI + .1, TAU - .1, 30 - i * 5, [p[1], p[0], p[2], p[3], '#fff'][i]); c.restore(); } 形(c, [e.x - 9 * (1 - k), 0, e.x + 9 * (1 - k), 0, e.x + 30 * (1 - k), 地, e.x - 30 * (1 - k), 地], '#ffe9c9', null); c.globalAlpha = 1; }
+}
+function 畫彈(b) {
+  if (b.延 > 0) return; const c = ctx, x = b.x, y = 地 - b.y, p = b.攻.d.色, 出 = min(1, b.t * 7), 沒 = min(1, (b.命 - b.t) * 5);
+  c.globalAlpha = max(0, 沒);
+  if (b.種 === '鶴') 紙鶴(c, x, y, 1.45, b.面, b.t * 24 + b.相, b.相 > 3 ? '#fffdf5' : '#c8f2e8', b.相 > 3 ? '#f7a6b8' : '#7cc9bb');
+  if (b.種 === '墨浪' || b.種 === '影浪' || b.種 === '沙浪') { const 影 = b.種 === '影浪', 沙 = b.種 === '沙浪', h = (影 ? 60 : 120) * 出; c.save(); c.translate(x, 地 + 4); c.scale(b.面, 1);
+    for (let j = 0; j < 3; j++) { c.beginPath(); const m = j === 0 ? 5 : j === 1 ? 0 : -12; c.moveTo(-130 - m, 0); c.quadraticCurveTo(-60, -h * .3 - m, -10 - m, -h - m); c.quadraticCurveTo(26 + m, -h * 1.12 - m, 40 + m, -h * .62); c.quadraticCurveTo(16, -h * .78 + m, 18 + m, -h * .4); c.quadraticCurveTo(24 + m, -h * .14, 48 + m, 0); c.closePath(); c.fillStyle = 沙 ? ['#fff3cf', '#c98a34', '#e8b85e'][j] : 影 ? ['#38f0cf', '#1a0b3d', '#4a1fb8'][j] : ['#f3efe2', '#0b0d14', '#353a4e'][j]; c.fill(); }
+    for (let i = 0; i < 6; i++) { c.beginPath(); c.moveTo(-100 + i * 14, -4); c.quadraticCurveTo(-46 + i * 8, -h * .3, -12 + i * 5, -h * (.88 - i * .1)); c.strokeStyle = 沙 ? (i % 2 ? '#fff3cf' : '#8a5a22') : 影 ? '#7dffe9' : i === 2 ? '#c8402f' : '#f3efe2'; c.lineWidth = 2; c.stroke(); } for (let i = 0; i < 9; i++) 圓(c, -20 + sin(b.t * 14 + i * 2) * 60, -h * (.5 + (i * .17) % .8), 1.5 + i % 4, 沙 ? '#ffe3a0' : 影 ? '#38f0cf' : i % 2 ? '#0b0d14' : '#f3efe2'); c.restore(); }
+  if (b.種 === '星刺') { const h = 150 * min(1, b.t * 12) * 沒; c.shadowColor = '#8f83ff'; c.shadowBlur = 14; 形(c, [x - 24, 地 + 4, x - 5, 地 - h * .7, x + 2, 地 - h, x + 8, 地 - h * .7, x + 24, 地 + 4], '#6a5bff', null); 形(c, [x - 15, 地 + 4, x + 2, 地 - h * .92, x + 14, 地 + 4], '#fff4b8', null); 形(c, [x - 36, 地 + 4, x - 32, 地 - h * .42, x - 14, 地 + 4], '#8f83ff', null); 形(c, [x + 36, 地 + 4, x + 32, 地 - h * .5, x + 14, 地 + 4], '#8f83ff', null); c.fillStyle = '#ffd34d'; 星(c, x + 2, 地 - h, 17, b.t * 5); c.shadowBlur = 0; }
+  if (b.種 === '落星') { const n = Math.hypot(b.vx, b.vy), ux = b.vx / n, uy = -b.vy / n; 形(c, [x + uy * 11, y - ux * 11, x - ux * 130, y - uy * 130, x - uy * 11, y + ux * 11], '#6a5bff', null); 形(c, [x + uy * 5, y - ux * 5, x - ux * 95, y - uy * 95, x - uy * 5, y + ux * 5], '#fff4b8', null); c.fillStyle = '#ffd34d'; 星(c, x, y, 26, b.t * 9, 5, .45); c.fillStyle = '#fff'; 星(c, x, y, 14, b.t * 9, 5, .45); }
+  if (b.種 === '齒' || b.種 === '巨輪') { c.fillStyle = 'rgba(255,154,46,.3)'; for (let i = 0; i < 4; i++) 刷(c, x, y, b.r * (1.08 + i * .1), b.r * (1.08 + i * .1), b.t * 16 + i * 1.6, b.t * 16 + i * 1.6 + 2, 6, i % 2 ? '#ff7b2e' : '#ffcf5c'); 齒輪(c, x, y, b.r * 出, b.t * (b.種 === '齒' ? 22 : 9) * b.面, b.種 === '齒' ? 10 : 14, '#ffb347', '#8a3f16'); }
+  if (b.種 === '傘') { c.save(); c.translate(x, y); c.rotate(b.落 ? sin(b.t * 9 + b.相) * .3 : b.t * 20); c.lineJoin = 'round'; const R = b.r * 1.15; c.strokeStyle = '#5b3a24'; c.lineWidth = 4; c.beginPath(); c.moveTo(0, -R * .4); c.lineTo(0, R * .8); c.arc(-6, R * .8, 6, 0, PI); c.stroke(); for (let i = 0; i < 4; i++) { c.beginPath(); c.moveTo(0, -R * .75); c.lineTo(-R + i * R / 2, R * .12); c.quadraticCurveTo(-R * .75 + i * R / 2, -R * .06, -R / 2 + i * R / 2, R * .12); c.closePath(); c.fillStyle = i % 2 ? '#ffb23e' : '#b65ad6'; c.fill(); c.strokeStyle = 墨線; c.lineWidth = 2; c.stroke(); } c.restore(); }
+  if (b.種 === '鬼火') { c.save(); c.translate(x, y); c.scale(b.面, 1); c.shadowColor = '#35c9b0'; c.shadowBlur = 12; const q = sin(b.t * 22 + b.相) * 5; 形(c, [15, -4, 7, -15, -8, -12, -34, -20 + q, -21, -5, -42, 3 - q, -20, 6, -28, 18 + q, -4, 15, 11, 11], '#35c9b0', null); 圓(c, 1, 0, 10, '#eafff6'); c.shadowBlur = 0; c.fillStyle = '#0f5a5c'; c.fillRect(1, -4, 3, 5); c.fillRect(7, -4, 3, 5); c.restore(); }
+  if (b.種 === '時針') { const h = 145 * min(1, b.t * 12) * 沒; c.save(); c.translate(x, 地 + 4); c.rotate(b.面 * .12); 形(c, [-5, 0, -5, -h * .55, -19, -h * .62, 0, -h, 19, -h * .62, 5, -h * .55, 5, 0], '#e8b34a', '#23386e', 3); 圓(c, 0, -h * .32, 10, '#fdf6df', '#23386e', 3); c.restore(); }
+  if (b.種 === '大時鐘') { const R = b.r * 出; 圓(c, x, y, R, '#e8b34a', '#23386e', 5); 圓(c, x, y, R * .84, '#fdf6df', '#23386e', 3); c.save(); c.translate(x, y); c.rotate(b.t * 6 * b.面); for (let i = 0; i < 12; i++) { c.save(); c.rotate(i * TAU / 12); c.fillStyle = '#23386e'; c.fillRect(-3, -R * .78, 6, i % 3 ? 9 : 18); c.restore(); } c.restore(); c.save(); c.translate(x, y); c.lineCap = 'round'; c.strokeStyle = '#23386e'; for (const [v, L, w] of [[14, .62, 6], [4, .42, 9]]) { c.lineWidth = w; c.beginPath(); c.moveTo(0, 0); c.lineTo(sin(b.t * v) * R * L, -cos(b.t * v) * R * L); c.stroke(); } 圓(c, 0, 0, 8, '#d8463c', '#23386e', 2); c.restore(); }
+  if (b.種 === '聲波') { c.save(); c.translate(x, y); c.scale(b.面, 1); for (let i = 0; i < 5; i++) { const q = (30 + i * 15) * 出 + sin(b.t * 30 + i) * 3; 刷(c, -46 + i * 9, 0, q * .8, q * 1.15, -1.25, 1.25, 13 - i, i % 2 ? '#ffeec2' : '#d08a3c'); 刷(c, -42 + i * 9, 0, q * .8, q * 1.15, -1.1, 1.1, 3, '#6fd0b4'); } c.restore(); }
+  if (b.種 === '菇') { const k = min(1, b.t * 11), h = (b.高 || 100) * k * (1 + sin(b.t * 26) * .05), w = h * .62; 形(c, [x - h * .1, 地 + 5, x - h * .075, 地 - h * .6, x + h * .075, 地 - h * .6, x + h * .1, 地 + 5], '#f4efdc', 墨線, 2.5);
+    c.beginPath(); c.moveTo(x - w, 地 - h * .5); c.bezierCurveTo(x - w, 地 - h * 1.12, x + w, 地 - h * 1.12, x + w, 地 - h * .5); c.quadraticCurveTo(x, 地 - h * .38, x - w, 地 - h * .5); c.closePath(); c.fillStyle = '#5660e0'; c.strokeStyle = 墨線; c.lineWidth = 3; c.fill(); c.stroke(); 刷(c, x, 地 - h * .58, w * .8, h * .3, PI + .4, PI + 1.5, h * .07, '#9aa6ff');
+    c.shadowColor = '#6ff0e0'; c.shadowBlur = 10; for (const [a, q, z] of [[-.55, .62, .07], [-.1, .82, .09], [.42, .7, .075], [.72, .56, .045]]) 圓(c, x + w * a, 地 - h * q, h * z, '#8ffbec'); c.shadowBlur = 0; }
+  if (b.種 === '方塊' || b.種 === '落塊') { const q = b.種 === '方塊' ? 15 : 22, 色 = ['#ff4fa3', '#ffe14a', '#4ad8ff', '#8cff5a'][Math.floor(b.相) % 4]; for (let i = 3; i > 0; i--) { c.globalAlpha = .18 * (4 - i); c.fillStyle = 色; c.fillRect(x - q - (b.種 === '方塊' ? b.面 * i * 20 : 0), y - q - (b.種 === '落塊' ? i * 26 : 0), q * 2, q * 2); } c.globalAlpha = 1; c.fillStyle = 墨線; c.fillRect(x - q - 3, y - q - 3, q * 2 + 6, q * 2 + 6); c.fillStyle = 色; c.fillRect(x - q, y - q, q * 2, q * 2); c.fillStyle = 'rgba(255,255,255,.75)'; c.fillRect(x - q, y - q, q * 2, q * .45); c.fillRect(x - q, y - q, q * .45, q * 2); c.fillStyle = 'rgba(20,0,50,.35)'; c.fillRect(x - q, y + q * .6, q * 2, q * .4); }
+  if (b.種 === '大鐘') { c.save(); c.translate(x, 地 + 6 - (b.y - 14)); const g = c.createLinearGradient(-90, 0, 90, 0); g.addColorStop(0, '#6b3416'); g.addColorStop(.35, '#ffd58a'); g.addColorStop(.6, '#d08a3c'); g.addColorStop(1, '#5a2a12'); c.beginPath(); c.moveTo(-98, 0); c.quadraticCurveTo(-76, -30, -70, -110); c.quadraticCurveTo(-62, -186, 0, -190); c.quadraticCurveTo(62, -186, 70, -110); c.quadraticCurveTo(76, -30, 98, 0); c.closePath(); c.fillStyle = g; c.strokeStyle = '#2c120a'; c.lineWidth = 5; c.fill(); c.stroke();
+    c.lineWidth = 8; c.strokeStyle = '#6fd0b4'; c.beginPath(); c.moveTo(-78, -34); c.lineTo(78, -34); c.moveTo(-68, -128); c.lineTo(68, -128); c.stroke(); c.beginPath(); c.arc(0, -202, 15, 0, TAU); c.strokeStyle = '#8a4a20'; c.lineWidth = 9; c.stroke(); c.fillStyle = '#ffeec2'; 星(c, 0, -80, 26, PI / 4, 8, .55); c.restore(); if (b.地了) for (let i = 0; i < 3; i++) { const q = (1 - (b.命 - b.t) / .5) * 190 + i * 34; c.strokeStyle = '#ffeec2'; c.lineWidth = 6 - i * 1.5; c.beginPath(); c.ellipse(x, 地 + 4, max(1, q), max(1, q * .16), 0, 0, TAU); c.stroke(); } }
+  if (b.種 === '溜球' || b.種 === '大球') { const R = b.r * 出; if (b.種 === '溜球') { c.strokeStyle = '#fbffe0'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(b.攻.x + b.攻.面 * 34, 地 - b.攻.y - 82); c.quadraticCurveTo((b.攻.x + x) / 2, y + 24, x, y); c.stroke(); } for (let i = 0; i < 4; i++) 刷(c, x, y, R * (1.1 + i * .1), R * (1.1 + i * .1), b.t * 18 + i * 1.6, b.t * 18 + i * 1.6 + 2, 6, i % 2 ? '#a6e22e' : '#ff5d5d'); 圓(c, x, y, R, '#ff5d5d', '#3a0f1a', max(2, R * .06)); c.save(); c.translate(x, y); c.rotate(b.t * 13 * b.面); for (let i = 0; i < 6; i++) { c.fillStyle = i % 2 ? '#fbffe0' : '#a6e22e'; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, R * .78, i * TAU / 6, (i + 1) * TAU / 6); c.fill(); } 圓(c, 0, 0, R * .3, '#ff5d5d', '#3a0f1a', max(1.5, R * .04)); c.fillStyle = '#fff'; 星(c, 0, 0, R * .2, 0, 5, .5); c.restore(); }
+  if (b.種 === '鯨') { const q = sin(b.t * 7), 尾 = sin(b.t * 9) * 24; c.save(); c.translate(x, y - 6 + q * 12); c.scale(b.面, 1); c.rotate(cos(b.t * 7) * .07); c.lineJoin = 'round';
+    形(c, [-190, 尾 * .6, -262, -56 + 尾, -246, -8 + 尾, -266, 34 + 尾, -188, 20 + 尾 * .5], '#b87a2e', '#5b3512', 4); c.beginPath(); c.moveTo(-200, 4 + 尾 * .6); c.bezierCurveTo(-130, -46, -70, -104, 20, -98); c.bezierCurveTo(100, -92, 124, -40, 116, 4); c.bezierCurveTo(108, 60, 20, 78, -60, 60); c.bezierCurveTo(-120, 48, -160, 26, -200, 18 + 尾 * .6); c.closePath(); c.fillStyle = '#d99a40'; c.strokeStyle = '#5b3512'; c.lineWidth = 4; c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(114, 14); c.bezierCurveTo(60, 24, 0, 24, -70, 56); c.bezierCurveTo(20, 80, 104, 58, 114, 14); c.fillStyle = '#fff3cf'; c.fill(); c.stroke(); c.lineWidth = 2; for (let i = 0; i < 6; i++) { c.beginPath(); c.moveTo(98 - i * 22, 22 + i * 2); c.quadraticCurveTo(84 - i * 24, 44, 60 - i * 22, 60); c.stroke(); } 圓(c, 72, -14, 8, '#1c1208'); 圓(c, 75, -17, 2.8, '#fff'); 形(c, [-20, 28, -64, 88, -14, 74, 14, 36], '#b87a2e', '#5b3512', 3.5);
+    for (const [a, d2, z] of [[-10, -62, 9], [24, -72, 6], [-60, -38, 7], [-100, -14, 5], [40, -48, 4]]) { c.fillStyle = '#2fb5a8'; 星(c, a, d2, z * 1.6, b.t, 4, .4); } for (let i = 0; i < 12; i++) 圓(c, 10 + sin(i * 2 + b.t * 9) * (12 + i * 5), -104 - i * 8, 7 - i * .4, i % 2 ? '#fff3cf' : '#e8b85e'); c.restore(); }
+  if (b.種 === '龍') {
+    const 節 = []; for (let i = 0; i < 34; i++) { const q = b.t * 9 - i * .3; 節.push([x - b.面 * i * 13, y - 8 + sin(q) * (12 + i * 1.1), 34 * (1 - i / 36) * (i < 3 ? .8 : 1)]); }
+    for (let i = 33; i >= 0; i--) 圓(c, 節[i][0], 節[i][1], 節[i][2] + 4, '#f3efe2');
+    for (let i = 32; i >= 1; i -= 2) { const [X, Y, R] = 節[i]; 形(c, [X - 10, Y - R * .7, X - b.面 * 16, Y - R * 1.65, X + 10, Y - R * .7], '#c8402f', '#f3efe2', 1.5); }
+    for (let i = 33; i >= 0; i--) 圓(c, 節[i][0], 節[i][1], 節[i][2], '#0b0d14');
+    c.strokeStyle = '#8f9bb3'; c.lineWidth = 2; for (let i = 3; i < 32; i++) { const [X, Y, R] = 節[i]; c.beginPath(); c.arc(X, Y, R * .7, b.面 > 0 ? -.8 : PI - .8, b.面 > 0 ? .8 : PI + .8); c.stroke(); }
+    c.save(); c.translate(x + b.面 * 12, 節[0][1]); c.scale(b.面 * 1.45, 1.45); 形(c, [-20, -22, -44, -46, -30, -44, -8, -28], '#f3efe2'); 形(c, [-8, -24, -22, -54, -8, -46, 4, -24], '#f3efe2'); 形(c, [-26, 16, -4, 20, 40, 25 + sin(b.t * 12) * 3, 34, 14, 6, 6], '#0b0d14', '#f3efe2', 2.5); 形(c, [-30, 8, -28, -18, -8, -27, 14, -20, 34, -18, 54, -8, 52, 4, 30, 7, 10, 6], '#0b0d14', '#f3efe2', 2.5); for (const q of [18, 28, 38, 47]) 形(c, [q, 5, q + 3, 14, q + 6, 4], '#fff', null); 形(c, [4, -13, 18, -9, 8, -5], '#ff5a3c', null); 圓(c, 11, -9, 1.8, '#fff'); c.strokeStyle = '#f3efe2'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(48, -9); c.bezierCurveTo(66, -36, 34, -46, 14 + sin(b.t * 8) * 12, -58); c.moveTo(48, 2); c.bezierCurveTo(70, 18, 50, 40, 24 + sin(b.t * 9) * 10, 44); c.stroke(); c.restore();
+  }
+  if (b.種 === '滅斬') { if (b.t < .55) { c.globalAlpha = .25 + .5 * (b.t / .55); c.fillStyle = '#ff3b5c'; c.beginPath(); c.ellipse(x, 地 + 4, 52, 10, 0, 0, TAU); c.fill(); c.fillRect(x - 1.5, 0, 3, 地); } else { const k = (b.t - .55) / .3; c.globalAlpha = 1 - k; 形(c, [x - 34 * (1 - k), 0, x + 34 * (1 - k), 0, x + 10, 地 + 6, x - 10, 地 + 6], '#4a1fb8', null); 形(c, [x - 16 * (1 - k), 0, x + 16 * (1 - k), 0, x + 3, 地 + 6, x - 3, 地 + 6], '#d6fff6', null); } }
+  c.globalAlpha = 1;
+}
+
+// ===== 文字與介面 =====
+function 寫(字, x, y, 大, 色 = '#fff', o = {}) { const c = ctx; c.font = `${o.粗 || 700} ${大}px ${o.楷 ? 楷體 : 黑體}`; c.textAlign = o.齊 || 'center'; c.textBaseline = 'middle'; if (o.邊 !== 0) { c.lineJoin = 'round'; c.lineWidth = o.邊 || max(3, 大 * .16); c.strokeStyle = o.邊色 || '#070b1a'; c.strokeText(字, x, y); } c.fillStyle = 色; c.fillText(字, x, y); }
+function 大按鈕(x, y, w, h, 字, 色 = '#c8402f') { 形(ctx, [x - w / 2 + 12, y - h / 2, x + w / 2 + 12, y - h / 2, x + w / 2 - 12, y + h / 2, x - w / 2 - 12, y + h / 2], 色, '#ffe9c9', 5); 寫(字, x, y + 1, h * .44, '#fff', { 邊:0 }); }
+function 頭像(型, x, y, r, 面) { const c = ctx; c.save(); 圓(c, x, y, r + 3, '#e9d9a8'); c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = 型 === 5 ? '#4a1fb8' : 型 === 0 ? '#8f9bb3' : 全型[型].色[2]; c.fill(); c.clip(); 畫人(c, 型, 姿勢表.勝.map((v, i) => i > 4 && i < 10 ? 0 : v), { x:x - 面 * r * .05, y:y + r * 4.95, 面, 大:r / 26, t:1 }); c.restore(); }
+function 血條(f, 左) {
+  const c = ctx, x0 = 左 ? 84 : W - 84, d = 左 ? 1 : -1, w = 326, 條 = (y, h, k, 色, 偏 = 0) => { c.beginPath(); c.moveTo(x0 + 偏 * d, y); c.lineTo(x0 + (w * k + 偏) * d, y); c.lineTo(x0 + (w * k + 偏 - h * .6) * d, y + h); c.lineTo(x0 + (偏 - h * .6) * d, y + h); c.closePath(); c.fillStyle = 色; c.fill(); };
+  c.save(); c.shadowColor = '#000'; c.shadowBlur = 6; 條(24, 24, 1.018, '#e9d9a8', -3); c.restore(); 條(27, 18, 1, '#1a1020');
+  條(27, 18, f.白血 / f.滿血, '#fff3d0'); const g = c.createLinearGradient(0, 27, 0, 45), 危 = f.血 / f.滿血 < .3; g.addColorStop(0, 危 ? '#ff9a6b' : '#d9f58a'); g.addColorStop(1, 危 ? '#d92f3a' : '#4fa83a'); 條(27, 18, f.血 / f.滿血, g);
+  if (f.補血中) { c.globalAlpha = .35 + .35 * sin(S.t * 7); 條(27, 18, f.血 / f.滿血, '#eaffd8'); c.globalAlpha = 1; 寫('補血中', x0 + d * 280, 60, 15, '#a8ff94'); }
+  條(51, 9, .62, '#1a1020', -14); 條(51, 9, .62 * f.能 / 100, f.能 >= 100 ? (S.t % .3 < .15 ? '#fff' : '#ffd34d') : '#4bb8f0', -14);
+  頭像(f.型, 左 ? 44 : W - 44, 44, 31, d);
+  寫(f.d.名, x0 + d * 6, 72, 17, '#fff', { 齊:左 ? 'left' : 'right' }); if (f.能 >= 100) 寫('絕招好了！', x0 + d * 150, 73, 15, '#ffd34d');
+  寫(Math.ceil(f.血), x0 + d * 300, 36, 15, '#fff');
+}
+function 畫鈕() {
+  const c = ctx, 我 = S.我;
+  for (const b of 鈕) {
+    const 按 = 按著(b.名), 滿 = b.名 === '絕' && 我.能 >= 100; c.globalAlpha = .85;
+    圓(c, b.x, b.y, b.r, 滿 ? (S.t % .4 < .2 ? '#ffd34d' : '#ff8a3c') : 按 ? '#5c7fb8' : 'rgba(14,24,52,.8)', 滿 ? '#fff' : '#b9c8e6', 2.5);
+    const 冷 = b.名 === '特' ? 我.特冷 / SETTINGS.特殊招冷卻 : b.名 === '閃' ? 我.閃冷 / SETTINGS.閃避冷卻 : b.名 === '絕' ? 1 - 我.能 / 100 : b.名 === '換' ? (S.友.some(f => f !== 我 && f.血 > 0) ? S.換冷 / SETTINGS.換人冷卻 : 1) : 0;
+    if (冷 > 0) { c.fillStyle = 'rgba(0,0,0,.55)'; c.beginPath(); c.moveTo(b.x, b.y); c.arc(b.x, b.y, b.r - 1, -PI / 2, -PI / 2 + TAU * min(1, 冷)); c.fill(); }
+    c.globalAlpha = 1; 寫(b.字, b.x, b.y - (b.鍵 ? 6 : 0), b.鍵 ? 18 : 21, 滿 ? '#4a1500' : '#fff', { 邊:0 }); if (b.鍵) 寫(b.鍵, b.x, b.y + 15, 13, 滿 ? '#4a1500' : '#a9c0ea', { 邊:0 });
+  }
+  寫(S.關 === 0 && !S.結束 ? '看到紅色 ❗ 就按「閃避」！' : S.關 === 3 ? '換隊友上場，會送一招特殊招！' : S.關 === 2 ? '4 秒沒被打到，就會慢慢補血！' : S.敵.型 > 10 ? '鬼怪出現了！小心牠的大招！' : '看到 ❗ 先閃，閃完再反擊！', 396, 474, 17, '#ffe9a0');
+  寫(用過鍵盤 ? '←→ 移動　↑ 跳' : '鍵盤沒反應？先點一下畫面，或直接按按鈕', 396, 501, 14, '#c4d2ec');
+}
+function 畫戰鬥() {
+  const c = ctx, 我 = S.我, 敵 = S.敵;
+  c.save(); if (S.震 > 0) c.translate(亂(-1, 1) * S.震, 亂(-1, 1) * S.震);
+  畫背景((我.x + 敵.x) / 2);
+  if (S.暗 > .01) { c.fillStyle = `rgba(4,2,14,${S.暗})`; c.fillRect(-20, -20, W + 40, H + 40); const g = c.createRadialGradient(我.x, 地 - 60, 10, 我.x, 地 - 60, 170); g.addColorStop(0, `rgba(255,214,140,${S.暗 * .4})`); g.addColorStop(1, 'rgba(255,214,140,0)'); c.fillStyle = g; c.fillRect(我.x - 170, 地 - 230, 340, 300); }
+  for (const b of S.彈) if (b.巨) 畫彈(b);
+  const 先 = 我.狀 === '攻' || 我.狀 === '特' || 我.狀 === '絕' ? 敵 : 我; 畫角色(先); 畫角色(先 === 我 ? 敵 : 我);
+  for (const b of S.彈) if (!b.巨) 畫彈(b);
+  for (const e of S.特效) 畫特效(e);
+  for (const p of S.粒子) { c.globalAlpha = 1 - p.t / p.命; c.fillStyle = p.色; if (p.元 != null) 畫元素(c, p.x, p.y, p.大, 0, p.元); else if (p.形 === 2) { c.fillRect(p.x - 6, p.y - 2, 12, 4); c.fillRect(p.x - 2, p.y - 6, 4, 12); } else if (p.形) { c.beginPath(); c.arc(p.x, p.y, p.大 * 1.6, 0, TAU); c.fill(); } else { c.save(); c.translate(p.x, p.y); c.rotate(Math.atan2(p.vy, p.vx)); c.fillRect(-p.大 * 1.6, -p.大 / 2, p.大 * 3.2, p.大); c.restore(); } } c.globalAlpha = 1;
+  for (const z of S.字) { c.globalAlpha = min(1, (.9 - z.t) * 3); 寫(z.字, 夾(z.x, 80, W - 80), max(110, z.y - z.t * 50), z.大 * (1 + max(0, .12 - z.t) * 4), z.色, { 粗:900 }); } c.globalAlpha = 1;
+  c.restore();
+  if (S.演) 畫絕招演出();
+  血條(我, true); 血條(敵, false);
+  S.友.filter(f => f !== 我).forEach((f, i) => { const y = 112 + i * 50; c.globalAlpha = f.血 > 0 ? 1 : .35; 頭像(f.型, 32, y, 18, 1); c.fillStyle = '#1a1020'; c.fillRect(58, y - 1, 84, 9); c.fillStyle = f.補血中 && S.t % .5 < .25 ? '#d6ffc4' : f.血 / f.滿血 < .3 ? '#d92f3a' : '#7cc653'; c.fillRect(59, y, 82 * f.血 / f.滿血, 7); 寫(f.血 > 0 ? f.d.名 : f.d.名 + ' 倒下', 58, y - 11, 14, '#fff', { 齊:'left' }); c.globalAlpha = 1; });
+  寫(`第 ${S.關 + 1} 戰`, W / 2, 34, 22, '#ffe9a0', { 楷:1 }); c.fillStyle = 'rgba(14,24,52,.75)'; c.fillRect(W / 2 - 18, 66, 36, 34); c.fillStyle = '#fff'; c.fillRect(W / 2 - 8, 75, 5, 16); c.fillRect(W / 2 + 3, 75, 5, 16);
+  畫鈕();
+  if (S.開場 > 0) { const t = 1.7 - S.開場; if (t < 1.1) { c.globalAlpha = min(1, t * 5, (1.1 - t) * 6); 形(c, [0, 200, W, 170, W, 270, 0, 300], 'rgba(7,11,26,.85)', '#e9d9a8', 3); 寫(`${S.友.map(f => f.d.名).join('・')}  對  ${敵.d.名}`, W / 2, 236, 42, '#fff', { 楷:1, 粗:900 }); c.globalAlpha = 1; } else 寫('開打！', W / 2, 230, 90 + max(0, 1.3 - t) * 200, '#ffd34d', { 楷:1, 粗:900, 邊色:'#8e1531' }); }
+  if (S.結束 > .3) 寫(我.血 > 0 ? '勝負已分！' : '被打倒了……', W / 2, 220, 70, 我.血 > 0 ? '#ffd34d' : '#c4d2ec', { 楷:1, 粗:900, 邊色:'#24102f' });
+}
+function 畫絕招演出() {
+  const { f, t } = S.演, c = ctx, p = f.d.色, 進 = min(1, t * 6), 出 = 夾((t - .7) * 7, 0, 1), d = f.電腦 ? -1 : 1;
+  c.fillStyle = `rgba(4,6,18,${.55 * 進 * (1 - 出)})`; c.fillRect(0, 0, W, H);
+  c.save(); const h = 210 * 進 * (1 - 出), cy = 258; c.beginPath(); c.moveTo(0, cy - h / 2 + 24); c.lineTo(W, cy - h / 2 - 24); c.lineTo(W, cy + h / 2 - 24); c.lineTo(0, cy + h / 2 + 24); c.closePath(); c.fillStyle = f.型 === 0 ? '#5b6478' : p[3]; c.fill(); c.clip();
+  for (let i = 0; i < 26; i++) { const y = 130 + (i * 71) % 260, x = ((i * 191 + t * 2600 * d) % 1300 + 1300) % 1300 - 170; c.globalAlpha = .55; c.fillStyle = i % 3 ? p[0] : p[2]; c.fillRect(x, y, 210, 3 + i % 4 * 3); } c.globalAlpha = 1;
+  畫人(c, f.型, 姿勢表.絕[0], { x:W / 2 - d * (250 - t * 40), y:cy + 400, 面:d, 大:3.4, t:1, 喊:1 }); c.restore();
+  c.globalAlpha = 進 * (1 - 出); 寫(f.d.絕, W / 2 + d * 170, cy, 76, '#fff', { 楷:1, 粗:900, 邊:14, 邊色:f.型 === 0 ? '#0b0d14' : '#1a0a20' }); c.globalAlpha = 1;
+}
+
+// ===== 場景 =====
+const 場景 = { 目前:'title' };
+let 場時 = 0;
+const 確定 = k => k === ' ' || k === 'Enter' || k === 'j';
+function 蓋板(標, 色, 行, 鈕字, 鈕色) { ctx.fillStyle = 'rgba(5,8,22,.72)'; ctx.fillRect(0, 0, W, H); 寫(標, W / 2, 150, 72, 色, { 楷:1, 粗:900 }); 行.forEach((s, i) => 寫(s, W / 2, 238 + i * 36, 21, '#e9e4d4', { 粗:500 })); if (鈕字) 大按鈕(W / 2, 390, 260, 58, 鈕字, 鈕色); }
+function 選隊員(型) { const i = S.隊.indexOf(型); if (i >= 0) S.隊.splice(i, 1); else { if (S.隊.length >= 3) S.隊.pop(); S.隊.push(型); } 響('選'); }
+const 可跳 = () => 場時 > .5;
+const 場景表 = {
+  title: {
+    進入() { 造背景(0); },
+    更新(dt) { S.t += dt; },
+    畫() {
+      畫背景(W / 2 + sin(S.t * .3) * 300); const c = ctx;
+      畫人(c, 3, 姿勢表.攻1[1], { x:825, y:地 + 4, 面:-1, 大:1.25, t:S.t }); 畫人(c, 0, 姿勢表.站.map((v, i) => i === 9 ? 2.75 : v), { x:215, y:地 + 6, 面:1, 大:1.7, t:S.t });
+      畫人(c, 1, 姿勢表.站, { x:725, y:地 + 8, 面:-1, 大:1.25, t:S.t + 1 }); 畫人(c, 4, 姿勢表.蓄, { x:900, y:地 + 8, 面:-1, 大:1.2, t:S.t + 2 }); 畫人(c, 2, 姿勢表.站, { x:80, y:地 + 6, 面:1, 大:1.2, t:S.t + 1.4 });
+      畫月牙({ f:{ d:全型[0], 型:0 }, x:480, y:150, 面:1, t:.3, 命:.7, r:200, 式:1, 段:0 });
+      寫('月下十劍', W / 2, 140, 104, '#fff', { 楷:1, 粗:900, 邊:16, 邊色:'#10142a' });
+      大按鈕(W / 2, 300, 260, 62, '開始遊戲');
+      寫('選好劍士，打敗其他劍士和鬼怪！', W / 2, 372, 20, '#ffe9a0');
+      寫('← → 移動　↑ 跳　J 攻擊　K 特殊招　L 絕招　I 換人　空白鍵 閃避', W / 2, 478, 18, '#fff');
+      寫('也可以用滑鼠或手指按畫面上的按鈕　（按任何鍵開始）', W / 2, 508, 15, '#c4d2ec');
+    },
+    按鍵() { 切場景('select'); }, 點() { 切場景('select'); }
+  },
+  select: {
+    進入() { 響('選'); 造背景(0); }, 更新(dt) { S.t += dt; },
+    畫() {
+      const c = ctx; 畫背景(W / 2); c.fillStyle = 'rgba(5,9,26,.55)'; c.fillRect(0, 0, W, H); 寫(`選 3 位劍士組隊（${S.隊.length} / 3）`, W / 2, 38, 36, '#ffe9a0', { 楷:1, 粗:900 });
+      名冊.forEach((型, i) => {
+        const d = 全型[型], x = 24 + i % 5 * 184, y = 62 + Math.floor(i / 5) * 172, 選 = 型 === S.選, 底 = 型 === 0 ? '#aab3c6' : d.色[2];
+        c.save(); c.beginPath(); c.rect(x, y, 176, 164); c.fillStyle = 選 ? 底 : '#24325e'; c.fill(); c.clip();
+        c.fillStyle = 選 ? '#e9e0c8' : '#1a2547'; c.beginPath(); c.moveTo(x, y + 128); c.lineTo(x + 176, y + 96); c.lineTo(x + 176, y + 164); c.lineTo(x, y + 164); c.fill();
+        畫人(c, 型, 姿勢表.站, { x:x + 66, y:y + 172, 面:1, 大:1.02, t:選 ? S.t : 1 + i }); c.fillStyle = 選 ? '#e9e0c8' : '#1a2547'; c.fillRect(x, y + 130, 176, 34); c.restore();
+        c.strokeStyle = 選 ? '#fff' : '#51659c'; c.lineWidth = 選 ? 5 : 2; c.strokeRect(x, y, 176, 164);
+        寫(d.名, x + 88, y + 148, 24, 選 ? '#1a1c2e' : '#dfe6f7', { 邊:0, 楷:1, 粗:900 });
+        const 位 = S.隊.indexOf(型); if (位 >= 0) { c.strokeStyle = '#ffd34d'; c.lineWidth = 5; c.strokeRect(x, y, 176, 164); 圓(c, x + 22, y + 22, 17, '#ffd34d', '#4a1500', 2.5); 寫(位 + 1, x + 22, y + 23, 22, '#4a1500', { 邊:0, 粗:900 }); }
+        if (紀錄.通關[型]) { 圓(c, x + 156, y + 20, 14, '#c8402f', '#fff', 2); c.fillStyle = '#ffd34d'; 星(c, x + 156, y + 20, 9, -PI / 2, 5, .45); }
+      });
+      const 我 = 全型[S.選]; 寫(`${我.名}：${我.說}　　K ${我.特}　　L ${我.絕}`, W / 2, 421, 19, '#fff');
+      大按鈕(W / 2, 468, 240, 48, '出戰！'); if (紀錄.解鎖[S.選]) 大按鈕(180, 468, 210, 44, 紀錄.穿[S.選] ? '換回原本' : '換新服裝 K', '#2f6f8f'); else 寫(`連贏 ${SETTINGS.解鎖場數} 場解鎖新服裝`, 180, 468, 16, '#c4d2ec');
+      const 元 = SETTINGS.元素[S.元素]; 大按鈕(790, 468, 250, 44, '', 元.色[3]); 畫元素(c, 694, 468, 13, 0); 寫(`元素劍：${元.名}　換 E`, 802, 469, 19, '#fff', { 邊:0 }); 寫(元.說, 790, 502, 15, '#ffe9a0');
+      寫('方向鍵移動，空白鍵選人，Enter 出戰；也可以直接點　（沒選滿會隨機補）', W / 2 - 110, 514, 15, '#c4d2ec');
+    },
+    按鍵(k) {
+      const i = 名冊.indexOf(S.選), 走 = 鍵表[k] === '左' ? 9 : 鍵表[k] === '右' ? 1 : 鍵表[k] === '跳' || k === 's' || k === 'ArrowDown' ? 5 : 0;
+      if (走) { S.選 = 名冊[(i + 走) % 10]; 響('選'); } else if (k === 'k') 換服裝(); else if (k === 'e') 換元素(); else if (k === 'Enter' && 場時 > .15) 新遊戲(); else if ((k === ' ' || k === 'j') && 場時 > .15) 選隊員(S.選); else if (k === 'Escape') 切場景('title');
+    },
+    點(x, y) { if (y > 438) { if (abs(x - W / 2) < 150) 新遊戲(); else if (abs(x - 180) < 115) 換服裝(); else if (abs(x - 790) < 135) 換元素(); return; } const i = Math.floor((x - 24) / 184), j = Math.floor((y - 62) / 172); if (i >= 0 && i < 5 && j >= 0 && j < 2) { S.選 = 名冊[j * 5 + i]; 選隊員(S.選); } }
+  },
+  play: { 更新(dt) { 更新戰鬥(dt); }, 畫() { 畫戰鬥(); }, 按鍵(k) { if (k === 'Escape' || k === 'p') 切場景('pause'); } },
+  pause: { 更新() {}, 畫() { 畫戰鬥(); 蓋板('暫停', '#fff', ['J 攻擊　K 特殊招　L 絕招　I 換人　空白鍵 閃避', '看到 ❗ 快閃！漂亮閃避後，下一擊傷害變兩倍'], '繼續'); 寫('回到選人畫面', W / 2, 452, 18, '#ffe9a0'); },
+    按鍵(k) { if (k === 'Escape' || k === 'p' || 確定(k)) 切場景('play'); }, 點(x, y) { if (y > 430) 切場景('select'); else 切場景('play'); } },
+  next: { 進入() { 響('贏'); }, 更新(dt) { S.t += dt; 更新特效(dt); }, 畫() { 畫戰鬥(); 蓋板('勝利！', '#ffd34d', [`你贏了 ${S.關 + 1} 場！　最多贏過 ${紀錄.最多 || S.關 + 1} 場`, '下一個對手：' + 全型[S.名單[(S.關 + 1) % S.名單.length]].名, S.關 + 1 < SETTINGS.解鎖場數 ? `再贏 ${SETTINGS.解鎖場數 - S.關 - 1} 場，全隊解鎖新服裝！` : '全隊的新服裝解鎖了！到選人畫面換上吧'], '再打一場'); 寫('換隊伍', W / 2, 452, 18, '#ffe9a0'); }, 按鍵(k) { if (!可跳()) return; if (確定(k)) 開打(S.關 + 1); else if (k === 'Escape') 切場景('select'); }, 點(x, y) { if (可跳()) y > 430 ? 切場景('select') : 開打(S.關 + 1); } },
+  gameover: { 進入() { 響('輸'); }, 更新(dt) { S.t += dt; 更新特效(dt); }, 畫() { 畫戰鬥(); 蓋板('再試一次！', '#c4d2ec', [`對手只剩 ${Math.ceil(S.敵.血)} 滴血`, '小祕訣：看到 ❗ 先閃，漂亮閃避後的下一擊會變兩倍！'], '再打一場'); 寫('換隊伍', W / 2, 452, 18, '#ffe9a0'); }, 按鍵(k) { if (!可跳()) return; if (確定(k)) 開打(S.關); else if (k === 'Escape') 切場景('select'); }, 點(x, y) { if (可跳()) y > 430 ? 切場景('select') : 開打(S.關); } },
+};
+function 切場景(名) { 場景.目前 = 名; 場時 = 0; 場景表[名].進入?.(); }
+const 開始或重玩 = 新遊戲;
+
+// ===== 主迴圈 =====
+function 更新一幀(dt) { 場時 += dt; 場景表[場景.目前].更新(dt); }
+function 畫面() { ctx.setTransform(倍率, 0, 0, 倍率, 0, 0); 場景表[場景.目前].畫(); }
+let 上次 = performance.now();
+function 迴圈(now) { const dt = 夾((now - 上次) / 1000, 0, .05); 上次 = now; 更新一幀(dt); 畫面(); requestAnimationFrame(迴圈); }
+切場景('title'); 取得焦點(); requestAnimationFrame(迴圈);
+globalThis.__GAME = { 紀錄, SETTINGS, S, 場景, 更新一幀, 畫面, keys, 輸入, 預, 鈕, 開始或重玩, 開打, 切場景, safeStorage };
+}
+</script>
+</body>
+</html>

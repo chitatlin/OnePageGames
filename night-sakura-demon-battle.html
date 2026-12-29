@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>夜櫻鬼戰</title>
+<meta name="claude:search" content="3D 方塊動作遊戲：選擇當劍士或當鬼，跟師傅練功三天，晚上出門戰鬥，從 10 級升到 1 級，最後和隊員一起用大絕招打倒假扮成普通人的最強敵人。A blocky 3D action game with day and night,ranks,elemental powers and a disguised final boss.">
+<style>
+:root{color-scheme:light;--夜:#1b2148;--紙:#f8efdc;--墨:#262035;--朱:#d23f31;--櫻:#f7a9c6;--金:#f3c04b}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--夜);color:var(--墨);font:700 16px/1.5 "PingFang TC","Microsoft JhengHei","Noto Sans TC","Noto Sans CJK TC",sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block;outline:0;touch-action:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--金);outline-offset:2px}
+[hidden]{display:none!important}
+#hud{position:fixed;inset:0;pointer-events:none;color:#fff;text-shadow:0 2px 0 #0008}
+#左上{position:absolute;left:12px;top:10px;width:min(230px,44vw)}
+.條{height:16px;background:#0007;border:2px solid #fff;margin:3px 0 5px;overflow:hidden}
+.條 i{display:block;height:100%;width:100%;background:#5fd06b}
+#進條 i{background:var(--金)}#進條{height:10px}
+#階{font-size:20px;line-height:1.2}
+#右上{position:absolute;right:12px;top:10px;text-align:right}
+#天{font-size:22px;line-height:1.2}
+#右上 button{pointer-events:auto;background:#0007;color:#fff;min-width:44px;height:44px;margin:6px 0 0 6px;font-size:18px}
+#目標{position:absolute;top:104px;left:50%;transform:translateX(-50%);background:var(--紙);color:var(--墨);text-shadow:none;padding:5px 14px;max-width:92vw;text-align:center;border-bottom:4px solid var(--朱)}
+#王條{position:absolute;top:154px;left:50%;transform:translateX(-50%);width:min(380px,70vw);text-align:center}
+#王條 i{background:var(--朱)}
+#大字{position:absolute;top:62%;left:0;right:0;text-align:center;font-size:clamp(26px,5.5vw,46px);line-height:1.2;font-weight:900;padding:0 12px}
+#鈕{position:absolute;right:14px;bottom:44px;display:flex;gap:10px;align-items:flex-end}
+#鈕 button{pointer-events:auto;width:84px;height:84px;background:var(--朱);color:#fff;font-size:18px;line-height:1.2;border-bottom:6px solid #8c241b}
+#鈕 button:active{transform:translateY(3px);border-bottom-width:3px}
+#鈕 #鈕絕{background:#3857b8;border-color:#223878}#鈕 #鈕動{background:var(--金);color:var(--墨);border-color:#a87c17}
+#鈕 button.灰{filter:grayscale(1) brightness(.7)}
+#圖框{position:absolute;right:12px;top:128px;width:150px;pointer-events:auto;background:#141a3f;padding:4px;border:2px solid #fff;color:#fff;text-align:center;font-size:13px;line-height:1.3}
+#圖{display:block;width:100%}
+#圖框.大{position:fixed;inset:0;margin:auto;width:min(86vw,calc(100vh - 90px),600px);height:max-content;padding:10px;font-size:16px;z-index:3;box-shadow:0 0 0 200vmax #121636b0}
+#向{position:absolute;left:14px;bottom:44px;display:grid;grid-template-columns:repeat(3,58px);gap:5px}
+#向 button{pointer-events:auto;height:58px;background:#fff3;border:2px solid #fffb;color:#fff;font-size:24px;touch-action:none}
+#向 button.按{background:var(--金);color:var(--墨)}#上{grid-column:2}#左{grid-column:1}
+#提示{position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:14px}
+.飄{position:absolute;left:0;top:0;font-size:20px;white-space:nowrap;font-weight:900}
+.話{background:#fff;color:var(--墨);text-shadow:none;padding:2px 10px;font-size:15px}
+#板{position:fixed;inset:0;overflow:auto;display:flex;background:#12163699;padding:14px}
+#板 .盒{margin:auto;width:min(680px,100%);background:var(--紙);padding:20px;border-top:10px solid var(--朱)}
+#板.標{background:linear-gradient(90deg,#141a3fd9,#141a3f99 38%,#141a3f00 62%)}
+#板.標 .盒{background:none;border:0;color:#fff;text-shadow:0 2px 0 #0009;margin:auto auto auto clamp(0px,4vw,70px);width:min(500px,100%)}
+.選.多{grid-template-columns:repeat(3,minmax(0,1fr))}
+#板 h1{font-size:clamp(46px,11vw,92px);line-height:1.05;font-weight:900;color:#fff;text-shadow:0 5px 0 var(--朱),0 9px 0 #0006}
+#板 h2{font-size:28px;line-height:1.25;font-weight:900;margin-bottom:8px}
+#板 p{margin:8px 0}
+.選{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+.選 button{background:#fff;color:var(--墨);text-shadow:none;padding:12px 10px;min-height:64px;border-bottom:6px solid var(--c,#8b7fa8);text-align:left}
+.選 button:hover{background:#fff7d8}
+.選 b{display:block;font-size:20px}.選 small{font-size:14px;font-weight:500}
+#板 table{border-collapse:collapse;margin-top:12px;font-size:15px}#板 td{padding:3px 14px 3px 0}
+@media(max-width:600px){#圖框{width:100px;top:214px}#向{grid-template-columns:repeat(3,48px)}#向 button{height:48px}#鈕 #鈕動{position:absolute;right:0;bottom:82px}#鈕 button{width:70px;height:70px;font-size:16px}#目標{font-size:14px;top:126px;width:max-content}#王條{top:172px}#提示{font-size:13px}}
+</style>
+</head>
+<body>
+<canvas id="cv" tabindex="0" aria-label="遊戲畫面"></canvas>
+<div id="hud" hidden>
+  <div id="左上"><div id="階"></div><div id="命"></div><div class="條"><i id="血"></i></div><div id="進字" style="font-size:14px"></div><div class="條" id="進條"><i id="進"></i></div></div>
+  <div id="右上"><div id="天"></div><div id="鐘"></div><button id="鈕視" aria-label="換視角">📷</button><button id="鈕音" aria-label="聲音">🔊</button><button id="鈕停" aria-label="暫停">⏸</button></div>
+  <div id="目標"></div>
+  <div id="王條" hidden><span id="王名"></span><div class="條"><i id="王血"></i></div></div>
+  <div id="大字"></div>
+  <div id="鈕"><button id="鈕動" hidden></button><button id="鈕絕">大絕招</button><button id="鈕揮">⚔️<br>攻擊</button></div>
+  <div id="向"><button id="上" aria-label="往上">▲</button><button id="左" aria-label="往左">◀</button><button id="下" aria-label="往下">▼</button><button id="右" aria-label="往右">▶</button></div>
+  <button id="圖框" aria-label="地圖"><canvas id="圖" width="600" height="600"></canvas><span id="圖字"></span></button>
+  <div id="提示"></div>
+  <div id="飄層"></div>
+</div>
+<div id="板" class="標"><div class="盒"><h1>夜櫻鬼戰</h1><p>載入中…</p></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+// ===== 設定(想改遊戲,先改這裡!)=====
+const SETTINGS = {
+  白天秒數: 30,          // 白天有多長
+  晚上秒數: 60,          // 晚上有多長
+  命: 3,                 // 有幾條命
+  玩家血: 100,           // 你的血量
+  玩家速度: 5,           // 你走多快
+  基本攻擊: 10,          // 10 級時砍一下的傷害
+  每級加攻擊: 2,         // 每升一級多多少傷害
+  揮刀間隔: 0.5,         // 1 秒可以砍 2 下
+  揮刀距離: 2.7,         // 砍得到多遠
+  受傷無敵: 0.7,         // 被打到後幾秒不會再受傷
+  第一次升級隻數: 5,     // 10 級升 9 級要打幾隻
+  每級多幾隻: 3,         // 越後面越難升
+  首次高級跳級: 5,       // 第一次打倒高級的，直接升 5 級
+  絕招階級: 6,           // 升到 6 級學會大絕招
+  絕招次數: 3,           // 每場戰鬥（每晚）最多用 3 次
+  絕招傷害: 40,          // 大絕招 = 40 + 攻擊力的 2 倍
+  練功天數: 3,           // 師傅保護你幾天
+  高級出現天: 10,        // 第幾天開始有高級
+  第十天加血: 20,        // 小獎勵
+  練功最多幾隻: 3,       // 練功時同時最多幾隻
+  晚上最多幾隻: 10,      // 平常同時最多 10 隻
+  同時攻擊數: 2,         // 超低級同一時間最多 2 隻打你
+  出現間隔: 2.6,         // 幾秒冒出一隻超低級
+  光球加攻擊: 3,         // 幾顆力量光球讓攻擊 +1
+  花保護秒數: 10,        // 每棵櫻花一個晚上可以保護幾秒
+  每晚變強: 0.1,         // 練功結束後，敵人每晚血量和傷害多 10%（最多多 6 次）
+  王連招: 4,             // 最強敵人連續出幾招才會累
+  王要中幾次: 2,         // 合體大絕招打中幾次就贏
+  王累秒數: 2.4,         // 最強敵人出招後會累幾秒（這時放絕招！）
+  超低: { 血: 20, 傷: 5, 速: 3, 算: 1 },
+  低:   { 血: 120, 傷: 12, 速: 4, 算: 3, 招冷: 1.8 },
+  高:   { 血: 400, 傷: 20, 速: 4.8, 算: 5, 招冷: 1.3 },
+  王:   { 傷: 20, 速: 4.2, 招冷: 1 }
+};
+
+const 力量表 = {
+  火: { 圖: '🔥', 色: 0xff6a2b, 名: '火海', 說: '砍到會繼續燒' },
+  水: { 圖: '🌊', 色: 0x3aa0ff, 名: '大海嘯', 說: '砍到會補一點血' },
+  風: { 圖: '🌪️', 色: 0x8ff0c0, 名: '龍捲風', 說: '砍得比較遠' },
+  雷: { 圖: '⚡', 色: 0xffe14a, 名: '連續閃電', 說: '會電到旁邊的' },
+  地: { 圖: '✊', 色: 0xb9814a, 名: '地面大手', 說: '砍到會暈一下' },
+  金: { 圖: '🛡️', 色: 0xffc93a, 名: '黃金劍雨', 說: '身體變硬，少受傷' },
+  冰: { 圖: '❄️', 色: 0xa8ecff, 名: '冰雪風暴', 說: '砍到會變慢' }
+};
+const 陣營表 = {
+  人: { 力量: ['火', '水', '風', '雷', '地'], 師傅: '松爺爺', 隊員: ['小楓', '阿湛', '金穗'], 敵: '鬼', 超低: '超低級鬼', 低: '低級鬼', 高: '高級鬼', 王: '無名鬼',
+    低名: ['衝衝', '石丸', '蹦蹦', '霧影', '招招', '轉轉'], 高名: ['炎獄', '深潮', '嵐牙', '雷骨', '岩掌', '霜淚'] },
+  鬼: { 力量: ['火', '水', '風', '地', '金', '冰'], 師傅: '月婆婆', 隊員: ['紅角', '藍爪', '黃尾'], 敵: '劍士', 超低: '見習劍士', 低: '低級劍士', 高: '高級劍士', 王: '無名劍士',
+    低名: ['阿猛', '石太', '小躍', '影子', '阿號', '旋旋'], 高名: ['焰心', '海月', '青嵐', '鳴電', '山岳', '白雪'] }
+};
+// 每一隻會的招式
+const 低招 = ['衝刺', '丟', '跳砸', '瞬移', '召喚', '旋轉'];
+const 高招 = [['三連丟', '連環圈'], ['跳砸', '三連丟'], ['衝刺', '瞬移'], ['連環圈', '衝刺'], ['跳砸', '召喚'], ['三連丟', '旋轉']];
+const 高力 = ['火', '水', '風', '雷', '地', '冰'];
+const 低色 = [0xc23b4e, 0x7c6a58, 0x3f8f5f, 0x5b5f9a, 0xb5832c, 0x2f8c98];
+
+// ===== 地圖 =====
+const 半 = 30;
+const 屋 = { x: -19, z: -9, w: 5, d: 4 };
+const 殿 = { x: 0, z: -23, w: 8, d: 4.5 };
+const 村 = { x: 17, z: 13 };
+const 花位 = [{ x: 17, z: 13 }, { x: -11, z: 3 }, { x: 1, z: 1 }, { x: -15, z: 17 }, { x: 14, z: -9 }];
+const 木樁 = [{ x: -21, z: -1.5 }, { x: -18.5, z: -1 }, { x: -16, z: -1.5 }];
+const 隊位 = [{ x: 6, z: 5, 天: 4 }, { x: 9, z: -14, 天: 6 }, { x: -7, z: 15, 天: 8 }];
+const 村屋 = [{ x: 9.5, z: 20 }, { x: 25, z: 7 }, { x: 25, z: 20 }];
+const 障 = [];  // 走不過去的方塊
+function 加障(x, z, hw, hd) { 障.push({ x, z, hw, hd }); }
+加障(屋.x, 屋.z - 屋.d, 屋.w, .3); 加障(屋.x - 屋.w, 屋.z, .3, 屋.d); 加障(屋.x + 屋.w, 屋.z, .3, 屋.d);
+加障(殿.x, 殿.z - 殿.d, 殿.w, .3); 加障(殿.x - 殿.w, 殿.z, .3, 殿.d); 加障(殿.x + 殿.w, 殿.z, .3, 殿.d);
+村屋.forEach(h => 加障(h.x, h.z, 2.2, 1.8));
+花位.forEach(f => 加障(f.x, f.z, .4, .4));
+木樁.forEach(f => 加障(f.x, f.z, .3, .3));
+const 樹 = [];
+{ let 種 = 7; const r = () => (種 = (種 * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 400 && 樹.length < 34; i++) {
+    const x = r() * 58 - 29, z = r() * 58 - 29;
+    const 近 = (p, d) => Math.hypot(p.x - x, p.z - z) < d;
+    if (近(屋, 10) || 近(殿, 11) || 近(村, 13) || 花位.some(f => 近(f, 5)) || 近({ x: 3, z: 8 }, 9) || 隊位.some(f => 近(f, 3)) || 樹.some(t => 近(t, 4)) || Math.abs(x) < 4 || Math.abs(z - 1) < 3) continue;
+    樹.push({ x, z, 高: 1.1 + r() * .8, 色: r() }); 加障(x, z, .45, .45);
+  } }
+
+// ===== 存檔小幫手 =====
+const safeStorage = (() => {
+  const mem = {}; let ok = false;
+  try { localStorage.setItem('__t', '1'); localStorage.removeItem('__t'); ok = true; } catch (e) {}
+  return {
+    可存檔: ok,
+    讀(k, 預設) { try { const v = ok ? localStorage.getItem(k) : mem[k]; return v == null ? 預設 : JSON.parse(v); } catch (e) { return 預設; } },
+    寫(k, v) { try { const s = JSON.stringify(v); if (ok) localStorage.setItem(k, s); else mem[k] = s; } catch (e) {} }
+  };
+})();
+const 存檔名 = '夜櫻鬼戰_進度', 紀錄名 = '夜櫻鬼戰_紀錄';
+
+// ===== 音效(用電腦算出來的聲音)=====
+let ac = null, 靜音 = false;
+function 音(種) {
+  try {
+    if (靜音 || typeof window === 'undefined') return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    ac = ac || new AC();
+    if (ac.state === 'suspended') ac.resume();
+    const 譜 = { 揮: [[520, .05, 'triangle', .04]], 中: [[240, .07, 'square', .06]], 倒: [[330, .07, 'square', .06], [520, .1, 'square', .06]], 傷: [[130, .2, 'sawtooth', .09]],
+      升: [[523, .1, 'triangle', .1], [659, .1, 'triangle', .1], [784, .1, 'triangle', .1], [1047, .25, 'triangle', .1]], 絕: [[90, .5, 'sawtooth', .12], [180, .4, 'square', .06]],
+      球: [[880, .06, 'sine', .08], [1175, .1, 'sine', .08]], 夜: [[220, .3, 'triangle', .09], [165, .5, 'triangle', .09]], 朝: [[392, .15, 'triangle', .08], [587, .3, 'triangle', .08]], 沒: [[200, .06, 'square', .04]] }[種];
+    let t = ac.currentTime;
+    for (const [f, d, w, v] of 譜) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = w; o.frequency.setValueAtTime(f, t); if (種 === '揮' || 種 === '絕') o.frequency.exponentialRampToValueAtTime(f / 2, t + d);
+      g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+      o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d); t += d * .8;
+    }
+  } catch (e) {}
+}
+
+// ===== 小工具 =====
+const 亂 = (a, b) => a + Math.random() * (b - a);
+const 夾 = (v, a, b) => Math.max(a, Math.min(b, v));
+const 距 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const 角差 = (a, b) => { let d = (a - b) % 6.28318; if (d > 3.14159) d -= 6.28318; if (d < -3.14159) d += 6.28318; return Math.abs(d); };
+const 向 = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
+const 在屋 = p => Math.abs(p.x - 屋.x) < 屋.w + .8 && Math.abs(p.z - 屋.z) < 屋.d + 1.2;
+const 在殿 = p => Math.abs(p.x - 殿.x) < 殿.w && Math.abs(p.z - 殿.z) < 殿.d + 1.5;
+function 推開(p, r) {
+  for (const b of 障) {
+    const dx = p.x - b.x, dz = p.z - b.z, ox = b.hw + r - Math.abs(dx), oz = b.hd + r - Math.abs(dz);
+    if (ox > 0 && oz > 0) { if (ox < oz) p.x += dx < 0 ? -ox : ox; else p.z += dz < 0 ? -oz : oz; }
+  }
+  p.x = 夾(p.x, -半 + 1, 半 - 1); p.z = 夾(p.z, -半 + 1, 半 - 1);
+}
+
+// 滑鼠走路會自己繞過牆壁:先看直走通不通,不通就在格子地圖上找路
+const 撞牆 = (x, z, r = .46) => 障.some(b => Math.abs(x - b.x) < b.hw + r && Math.abs(z - b.z) < b.hd + r);
+function 直通(a, b) { const d = 距(a, b), n = Math.ceil(d / .3); for (let i = 1; i < n; i++) { if ((n - i) * .3 < .9) break; if (撞牆(a.x + (b.x - a.x) * i / n, a.z + (b.z - a.z) * i / n)) return false; } return true; }
+let 牆格 = null;
+function 找路(a, b) {
+  if (直通(a, b)) return b;
+  const N = 半 * 2 + 1, 號 = (i, j) => j * N + i, 格 = v => 夾(Math.round(v) + 半, 0, N - 1);
+  if (!牆格) { 牆格 = new Uint8Array(N * N); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) 牆格[號(i, j)] = 撞牆(i - 半, j - 半, .5) || i < 1 || j < 1 || i > N - 2 || j > N - 2 ? 1 : 0; }
+  // 從目的地往回找，直到遇到自己
+  const 起 = 號(格(a.x), 格(a.z)), 下 = new Int32Array(N * N).fill(-1), 排 = [號(格(b.x), 格(b.z))]; 下[排[0]] = 排[0];
+  for (let h = 0; h < 排.length && 下[起] < 0; h++) { const c = 排[h]; for (const o of [1, -1, N, -N]) { const q = c + o; if (q < 0 || q >= N * N || 下[q] >= 0 || (牆格[q] && q !== 起)) continue; 下[q] = c; 排.push(q); } }
+  if (下[起] < 0) return b;
+  let c = 起, 好 = null; for (let i = 0; i < 9; i++) { c = 下[c]; const q = { x: c % N - 半, z: Math.floor(c / N) - 半 }; if (i && !直通2(a, q)) break; 好 = q; } return 好 || b;
+}
+function 直通2(a, b) { const d = 距(a, b), n = Math.ceil(d / .25); for (let i = 1; i <= n; i++) if (撞牆(a.x + (b.x - a.x) * i / n, a.z + (b.z - a.z) * i / n)) return false; return true; }
+
+// ===== 遊戲狀態 =====
+let S = null;
+const 輸入 = { 點: null, 敵: null, 人: null, 揮: false, 絕: false, 動: false, 睡: false };
+const keys = {};
+function 新狀態(陣營) {
+  return {
+    陣營, 天: 1, 相: '日', 時: 0, 階: 10, 進度: 0, 總打倒: 0, 命: SETTINGS.命, 力量: null, 球數: 0, 絕剩: 3, 絕冷: 0,
+    玩家: { x: 屋.x + 3, z: 屋.z + 8, 面: 0, 血: SETTINGS.玩家血, 滿血: SETTINGS.玩家血, 揮: 0, 揮冷: 0, 無敵: 0, 步: 0, 走: false, 緩: 0, 白: 0 },
+    師傅: { x: 屋.x, z: 屋.z, 面: 0, 冷: 0, 步: 0, 走: false, 揮: 0 }, 見過師傅: false, 樁打: 0, 樁今日: 0,
+    隊員: [], 敵: [], 彈: [], 圈: [], 特效: [], 粒子: [], 球: [], 飄字: [], 花: 花位.map(() => SETTINGS.花保護秒數),
+    村民: Array.from({ length: 6 }, (_, i) => ({ x: 村.x + Math.cos(i) * 6, z: 村.z + Math.sin(i) * 6, 面: 0, 等: i * .6, 去: null, 步: 0, 走: false, 款: i, 真身: false, 話: 0 })),
+    低倒: [], 高倒: [], 首高: false, 找王: false, 王: null, 王中: 0, 出時: 0, 低出: 0, 高出: 0, 球時: 5,
+    震: 0, 大字: '', 大字時: 0, 問: null, 停: 0, 總時: 0, 小教: 0
+  };
+}
+const 詞 = () => 陣營表[S.陣營];
+const 需要 = () => SETTINGS.第一次升級隻數 + (10 - S.階) * SETTINGS.每級多幾隻;
+const 攻擊力 = () => SETTINGS.基本攻擊 + (10 - S.階) * SETTINGS.每級加攻擊 + Math.min(10, Math.floor(S.球數 / SETTINGS.光球加攻擊));
+const 練功中 = () => S.天 <= SETTINGS.練功天數;
+function 喊(字, 秒 = 2) { S.大字 = 字; S.大字時 = 秒; }
+function 飄(x, z, 字, 色 = '#fff', y = 2.4) { if (S.飄字.length < 24) S.飄字.push({ x, y, z, 字, 色, t: 0, 長: .9 }); }
+function 說(p, 字) { S.飄字 = S.飄字.filter(f => f.誰 !== p); S.飄字.push({ 誰: p, x: p.x, y: 2.7, z: p.z, 字, 色: '', t: 0, 長: 2.6, 話: true }); }
+function 噴(x, z, 色, n = 10, y = 1) {
+  for (let i = 0; i < n && S.粒子.length < 220; i++) S.粒子.push({ x, y, z, vx: 亂(-4, 4), vy: 亂(2, 6), vz: 亂(-4, 4), t: 0, 長: 亂(.4, .8), 色, 大: 亂(.12, .28) });
+}
+function 問(標題, 內文, 選項) { S.問 = { 標題, 內文, 選項 }; 畫板(); }
+function 回答(i) { if (!S || !S.問 || !S.問.選項[i]) return; const o = S.問.選項[i]; S.問 = null; 清輸入(); o.做(); 畫板(); }
+function 清輸入() { for (const k in keys) keys[k] = false; Object.assign(輸入, { 點: null, 敵: null, 人: null, 揮: false, 絕: false, 動: false, 睡: false }); }
+
+// ===== 日夜 =====
+function 存進度() {
+  const { 陣營, 天, 階, 進度, 總打倒, 命, 力量, 球數, 低倒, 高倒, 首高, 找王, 王中, 見過師傅 } = S;
+  safeStorage.寫(存檔名, { 陣營, 天, 階, 進度, 總打倒, 命, 力量, 球數, 低倒, 高倒, 首高, 找王, 王中, 見過師傅, 滿血: S.玩家.滿血, 隊: S.隊員.map(m => m.號) });
+  const r = safeStorage.讀(紀錄名, {}); if (!(r.天 >= 天)) { r.天 = 天; safeStorage.寫(紀錄名, r); }
+}
+function 天亮(新天 = true) {
+  if (新天) S.天++;
+  S.相 = '日'; S.時 = 0; S.樁今日 = 0; S.彈 = []; S.圈 = []; S.球 = []; S.花 = S.花.map(() => SETTINGS.花保護秒數);
+  if (S.王) { S.王 = null; S.敵 = S.敵.filter(e => e.級 !== '王'); 換真身(); 喊('牠又躲回人群裡了！'); }
+  else 喊('☀️ 第 ' + S.天 + ' 天');
+  S.敵.forEach(e => { e.退 = 2; });
+  音('朝');
+  if (S.天 === SETTINGS.高級出現天 && !S.十天獎) { S.十天獎 = true; S.玩家.滿血 += SETTINGS.第十天加血; S.玩家.血 = S.玩家.滿血; 喊('🎁 撐過 10 天！血量 +' + SETTINGS.第十天加血, 3); }
+  檢查找王();
+  存進度();
+  if (S.天 > SETTINGS.練功天數 && !S.力量) 選力量();
+}
+function 選力量() {
+  const 人 = S.陣營 === '人';
+  問(人 ? '🗡️ 你得到自己的刀了！' : '👹 你的爪子變強了！', 詞().師傅 + '說：「練功結束了。選一個屬於你自己的力量吧！」',
+    詞().力量.map(n => ({ 字: 力量表[n].圖 + ' ' + n, 小: '絕招：' + 力量表[n].名 + '。' + 力量表[n].說, 色: 力量表[n].色, 做() { S.力量 = n; 存進度(); 喊(力量表[n].圖 + ' ' + n + '的力量！'); 音('升'); } })));
+}
+function 入夜() {
+  問('🌙 天黑了，要睡覺嗎？', 練功中() ? 詞().師傅 + '會保護你，不用怕！' : (S.陣營 === '人' ? '外面有鬼，可是也有力量光球。' : '劍士會來找你，可是外面有力量光球。'), [
+    { 字: '⚔️ 不睡，出去戰鬥', 小: '可以變強，但是危險', 色: 0xd23f31, 做: 開始夜晚 },
+    { 字: '😴 睡覺', 小: '很安全，血會補滿', 色: 0x3857b8, 做() { 睡覺(); } }]);
+}
+function 開始夜晚() {
+  S.相 = '夜'; S.時 = 0; S.絕剩 = SETTINGS.絕招次數; S.出時 = 1; S.球時 = 4; S.敵 = [];
+  S.低出 = S.天 > SETTINGS.練功天數 ? S.天 >= 7 ? 3 : 2 : 0;
+  S.高出 = S.天 >= SETTINGS.高級出現天 && S.低倒.length > 0 ? 1 : 0;
+  喊('🌙 第 ' + S.天 + ' 個晚上'); 音('夜');
+}
+function 睡覺() {
+  S.玩家.血 = S.玩家.滿血; S.玩家.x = 屋.x + 1.5; S.玩家.z = 屋.z + 1; S.隊員.forEach(m => { m.x = 屋.x - 2 + m.號 * 1.5; m.z = 屋.z + 5; });
+  S.敵 = []; 天亮();
+}
+function 睡到下一段() { if (S.相 === '日') { S.玩家.血 = S.玩家.滿血; 入夜(); } else 睡覺(); }
+
+// ===== 升級 =====
+function 升一級() { S.階--; S.玩家.血 = S.玩家.滿血; 音('升'); 噴(S.玩家.x, S.玩家.z, 0xf3c04b, 16, 1.5);
+  if (S.階 === SETTINGS.絕招階級) S.學絕 = 1; }
+function 試升級() {
+  if (S.階 <= 1 || S.進度 < 需要()) return;
+  while (S.階 > 1 && S.進度 >= 需要()) { S.進度 -= 需要(); 升一級(); }
+  升級公告();
+}
+function 升級公告() {
+  喊('🏯 升到 ' + S.階 + ' 級！' + (S.學絕 || S.階 <= SETTINGS.絕招階級 && !S.教過絕 ? ' 學會大絕招了！' : ''), 3);
+  if (S.階 <= SETTINGS.絕招階級) S.教過絕 = true; S.學絕 = 0; 檢查找王();
+}
+function 檢查找王() { if (S.階 === 1 && S.高倒.length && !S.找王 && !S.王 && S.力量) { S.找王 = true; 換真身(); 喊('最強的' + 詞().敵 + '混進村子了！', 3.5); } }
+function 換真身() {
+  const n = Math.floor(Math.random() * S.村民.length); S.村民.forEach((v, i) => { v.真身 = i === n; v.去 = null; });
+  S.找王 = true;
+  const v = S.村民[n]; if (真身避花() && 距(v, 村) < 5) { v.x = 村.x - 6; v.z = 村.z; }
+}
+const 真身避花 = () => S.陣營 === '人';   // 鬼怕花;假扮成小鬼的劍士不怕花
+
+// ===== 敵人 =====
+function 找空位(近, 遠) {
+  for (let i = 0; i < 40; i++) {
+    const a = 亂(0, 6.28), r = 亂(近, 遠), p = { x: S.玩家.x + Math.sin(a) * r, z: S.玩家.z + Math.cos(a) * r };
+    if (Math.abs(p.x) > 半 - 2 || Math.abs(p.z) > 半 - 2 || 距(p, 屋) < 9 || 在殿(p) || 花位.some(f => 距(p, f) < 4.5)) continue;
+    推開(p, .5); return p;
+  }
+  return { x: 夾(-S.玩家.x, -20, 20), z: 夾(-S.玩家.z, -14, 20) };
+}
+function 生敵(級, 號, p) {
+  const c = SETTINGS[級], 強 = 1 + 夾(S.天 - 4, 0, 6) * SETTINGS.每晚變強; p = p || 找空位(級 === '超低' ? 8 : 10, 級 === '超低' ? 14 : 14);
+  const e = { 級, 號, x: p.x, z: p.z, 面: 0, 血: (c.血 || 1) * 強, 滿: (c.血 || 1) * 強, 傷: c.傷 * 強, 速: c.速 * (級 === '超低' ? 亂(.9, 1.1) : 1), 態: '走', 時: 0, 冷: 1, 招冷: 1.5, 步: 亂(0, 6), 走: true, 白: 0, 緩: 0, 暈: 0, 燒: 0, 隱: 0, 生: .5,
+    招: 級 === '低' ? [低招[號]] : 級 === '高' ? 高招[號] : 級 === '王' ? ['衝刺', '三連丟', '連環圈', '旋轉'] : [], 招序: 0 };
+  S.敵.push(e); return e;
+}
+function 敵名(e) { const w = 詞(); return e.級 === '低' ? w.低 + ' ' + w.低名[e.號] : e.級 === '高' ? w.高 + ' ' + w.高名[e.號] : e.級 === '王' ? w.王 : w.超低; }
+function 打敵(e, 傷, 來, 絕招 = false) {
+  if (e.死 || e.退) return;
+  if (e.級 === '王') { if (!絕招 && 來 === S.玩家) { 飄(e.x, e.z, '打不死！', '#cfd3ff'); 音('沒'); } return; }
+  e.血 -= 傷; e.白 = .1; 飄(e.x, e.z, String(Math.round(傷)), 絕招 ? '#ffe14a' : '#fff');
+  if (e.級 === '超低' && 來) { const a = 向(來, e); e.x += Math.sin(a) * .7; e.z += Math.cos(a) * .7; e.態 = '走'; e.時 = 0; e.冷 = Math.max(e.冷, .5); }
+  if (e.血 <= 0) 打倒(e);
+}
+function 打倒(e) {
+  e.死 = true; const n = SETTINGS[e.級].算; 音('倒');
+  噴(e.x, e.z, e.級 === '高' ? 力量表[高力[e.號]].色 : e.級 === '低' ? 低色[e.號] : 0xb9b3d6, 12); S.震 = Math.max(S.震, e.級 === '超低' ? .08 : .25);
+  S.總打倒++; if (S.階 > 1) S.進度 += n; 飄(e.x, e.z, '+' + n, '#f3c04b', 3);
+  if (S.陣營 === '鬼') S.玩家.血 = Math.min(S.玩家.滿血, S.玩家.血 + 2);   // 鬼打贏會恢復一點點
+  if (e.級 === '低' && !S.低倒.includes(e.號)) S.低倒.push(e.號);
+  if (e.級 === '高') {
+    if (!S.高倒.includes(e.號)) S.高倒.push(e.號);
+    if (!S.首高) { S.首高 = true; const 前 = S.階; for (let i = 0; i < SETTINGS.首次高級跳級 && S.階 > 1; i++) 升一級(); if (前 !== S.階) { S.進度 = 0; 升級公告(); } else 喊('打倒高級了！'); 檢查找王(); }
+  }
+  if (e.級 !== '超低') { S.球.push({ x: e.x, z: e.z, t: 0 }, { x: e.x + 1, z: e.z, t: 0 }); }
+}
+function 受傷(傷, 來) {
+  const p = S.玩家; if (p.無敵 > 0 || S.問 || S.合中 > 0) return false;
+  if (S.力量 === '金') 傷 *= .75;
+  p.血 -= 傷; p.無敵 = SETTINGS.受傷無敵; p.白 = .12; S.震 = .15; 音('傷'); 飄(p.x, p.z, '-' + Math.round(傷), '#ff8a7a');
+  if (練功中() && p.血 < 25) { p.血 = 25; if (S.小教 <= 0) { S.小教 = 4; 說(S.師傅, '有我在，別怕！'); S.敵.forEach(e => { if (距(e, p) < 6) 打敵(e, 20, S.師傅); }); } }
+  if (p.血 <= 0) {
+    S.命--; 噴(p.x, p.z, 0xffffff, 16);
+    if (S.命 <= 0) { 切場景('gameover'); return true; }
+    睡覺(); 喊('昏倒了…' + 詞().師傅 + '把你救回小屋', 3);
+  }
+  return true;
+}
+const 有保護 = p => 在屋(p) || (S.陣營 === '人' && 花位.some((f, i) => S.花[i] > 0 && 距(p, f) < 3.6));
+
+function 更新敵(e, dt) {
+  const p = S.玩家, c = SETTINGS[e.級];
+  e.白 -= dt; e.生 -= dt; e.步 += dt * 8;
+  if (e.退) { e.退 -= dt; if (e.退 <= 0) e.死 = true; e.走 = true; const a = 向(p, e); e.面 = a; e.x += Math.sin(a) * 3 * dt; e.z += Math.cos(a) * 3 * dt; if (S.陣營 === '人' && Math.random() < dt * 12) 噴(e.x, e.z, 0xff9a3a, 1, 1.5); return; }
+  if (e.燒 > 0) { e.燒 -= dt; e.血 -= 4 * dt; if (e.血 <= 0) { 打倒(e); return; } }
+  if (e.緩 > 0) e.緩 -= dt;
+  if (e.暈 > 0) { e.暈 -= dt; return; }
+  if (e.隱 > 0) { e.隱 -= dt; if (e.隱 <= 0) { const a = 亂(0, 6.28); e.x = p.x + Math.sin(a) * 3.4; e.z = p.z + Math.cos(a) * 3.4; 推開(e, .5); 噴(e.x, e.z, 0x8a7fd0, 8); e.冷 = .5; } return; }
+  const 速 = e.速 * (e.緩 > 0 ? .5 : 1), d = 距(e, p), 保 = 有保護(p);
+  e.冷 -= dt; e.招冷 -= dt; e.時 -= dt; e.走 = false;
+  if (e.態 === '蓄') {                       // 舉手準備打（看到就快跑！）
+    if (e.時 <= 0) { e.態 = '走'; e.冷 = 1.4; if (d < 2 && !保) 受傷(e.傷, e); }
+    return;
+  }
+  if (e.態 === '衝備') { if (e.時 <= 0) { e.態 = '衝'; e.時 = .55; } return; }
+  if (e.態 === '衝') {
+    e.x += Math.sin(e.面) * 13 * dt; e.z += Math.cos(e.面) * 13 * dt; 推開(e, .5); e.走 = true;
+    if (d < 1.3) 受傷(e.傷, e);
+    if (e.時 <= 0) 累(e); return;
+  }
+  if (e.態 === '丟備') {
+    if (e.時 <= 0) {
+      const 角 = e.招名 === '三連丟' ? [-.42, 0, .42] : [0];
+      角.forEach(a => S.彈.push({ x: e.x, z: e.z, vx: Math.sin(e.面 + a) * 8, vz: Math.cos(e.面 + a) * 8, t: 0, 傷: e.傷, 色: e.級 === '高' ? 力量表[高力[e.號]].色 : e.級 === '王' ? 0xe04fc0 : 0x9a8468, 冰: e.級 === '高' && e.號 === 5 }));
+      累(e);
+    } return;
+  }
+  if (e.態 === '圈備') { if (e.時 <= 0) 累(e); return; }
+  if (e.態 === '累') { if (e.時 <= 0) { e.態 = '走'; e.招冷 = c.招冷; } return; }
+  // 出招
+  if (e.招.length && e.招冷 <= 0 && d < 10 && !保) { 出招(e); return; }
+  // 走向玩家
+  if (保) { const a = Math.sin(S.總時 * .5 + e.步 * .02) * 3; e.面 = 向(e, p) + 1.6 + a * .3; e.x += Math.sin(e.面) * 速 * .4 * dt; e.z += Math.cos(e.面) * 速 * .4 * dt; e.走 = true; }
+  else if (d > 1.5) { e.面 = 向(e, p); e.x += Math.sin(e.面) * 速 * dt; e.z += Math.cos(e.面) * 速 * dt; e.走 = true; }
+  else if (e.冷 <= 0 && (e.級 !== '超低' || S.敵.filter(o => o.級 === '超低' && o.態 === '蓄').length < SETTINGS.同時攻擊數)) { e.態 = '蓄'; e.時 = e.級 === '超低' ? .6 : .55; e.面 = 向(e, p); }
+  // 不要疊在一起
+  for (const o of S.敵) if (o !== e && !o.死) { const dd = 距(e, o); if (dd < 1 && dd > .01) { e.x += (e.x - o.x) / dd * dt * 2.5; e.z += (e.z - o.z) / dd * dt * 2.5; } }
+  // 小屋和櫻花的保護
+  if (距(e, 屋) < 8) { const a = 向(屋, e); e.x = 屋.x + Math.sin(a) * 8; e.z = 屋.z + Math.cos(a) * 8; }
+  if (S.陣營 === '人') 花位.forEach((f, i) => { if (S.花[i] > 0 && 距(e, f) < 5.6) { const a = 向(f, e); e.x += Math.sin(a) * 6 * dt; e.z += Math.cos(a) * 6 * dt; } });
+  推開(e, .5);
+}
+function 累(e) {
+  const 連 = e.級 === '王' ? SETTINGS.王連招 : e.級 === '高' ? 2 : 1; e.連 = (e.連 || 0) + 1;
+  if (e.連 < 連) { e.態 = '走'; e.招冷 = .35; return; } e.連 = 0;
+  e.態 = '累'; e.時 = e.級 === '王' ? SETTINGS.王累秒數 : e.級 === '高' ? 1.1 : 1.2; }
+function 加圈(x, z, r, 延, 傷, 色) { if (S.圈.length < 30) S.圈.push({ x, z, r, 延, 長: 延, 傷, 色 }); }
+function 出招(e) {
+  const p = S.玩家, 名 = e.招[e.招序++ % e.招.length], 色 = e.級 === '高' ? 力量表[高力[e.號]].色 : 0xe5483a; e.招名 = 名; e.面 = 向(e, p);
+  if (名 === '衝刺') { e.態 = '衝備'; e.時 = .7; }
+  else if (名 === '丟' || 名 === '三連丟') { e.態 = '丟備'; e.時 = .6; }
+  else if (名 === '跳砸') { 加圈(p.x, p.z, 2.4, 1, e.傷, 色); e.態 = '圈備'; e.時 = 1; }
+  else if (名 === '旋轉') { 加圈(e.x, e.z, 3.4, .9, e.傷, 色); e.態 = '圈備'; e.時 = .9; }
+  else if (名 === '連環圈') { 加圈(p.x, p.z, 2, .95, e.傷, 色); for (let i = 1; i < 4; i++) { const a = 亂(0, 6.28); 加圈(p.x + Math.sin(a) * 3.8, p.z + Math.cos(a) * 3.8, 1.8, .95 + i * .25, e.傷, 色); } e.態 = '圈備'; e.時 = 1.1; }
+  else if (名 === '瞬移') { 噴(e.x, e.z, 0x8a7fd0, 8); e.隱 = .8; e.招冷 = SETTINGS[e.級].招冷; }
+  else if (名 === '召喚') { for (let i = 0; i < 2; i++) if (S.敵.filter(o => o.級 === '超低').length < SETTINGS.晚上最多幾隻) 生敵('超低', Math.floor(亂(0, 10)), { x: e.x + (i ? 1.5 : -1.5), z: e.z }); 說(e, '來幫忙！'); 累(e); }
+}
+
+// ===== 玩家攻擊 =====
+function 最近敵(範圍, 從 = S.玩家) { let 好 = null, dd = 範圍; for (const e of S.敵) { if (e.死 || e.退 || e.隱 > 0) continue; const d = 距(e, 從); if (d < dd) { dd = d; 好 = e; } } return 好; }
+function 揮刀() {
+  const p = S.玩家; if (p.揮冷 > 0) return;
+  p.揮冷 = SETTINGS.揮刀間隔; p.揮 = .25; 音('揮');
+  const 遠 = SETTINGS.揮刀距離 + (S.力量 === '風' ? .8 : 0), 近敵 = 最近敵(遠 + .8);
+  if (近敵) p.面 = 向(p, 近敵);
+  let 中 = 0;
+  for (const e of S.敵) {
+    if (e.死 || e.退 || e.隱 > 0 || 距(e, p) > 遠 || 角差(向(p, e), p.面) > 1.2) continue;
+    中++; 打敵(e, 攻擊力(), p);
+    if (S.力量 === '火') e.燒 = 2; if (S.力量 === '冰') e.緩 = 2; if (S.力量 === '地' && Math.random() < .3 && e.級 !== '王') e.暈 = .7;
+  }
+  if (中) {
+    S.停 = .03; S.震 = Math.max(S.震, .06); 音('中');
+    if (S.力量 === '水') p.血 = Math.min(p.滿血, p.血 + 1);
+    if (S.力量 === '雷' && 近敵) { let n = 0; for (const e of S.敵) if (e !== 近敵 && !e.死 && !e.退 && 距(e, 近敵) < 4.5 && n < 2) { n++; 打敵(e, 攻擊力() * .5, null); 噴(e.x, e.z, 0xffe14a, 3); } }
+  } else 木樁.forEach(w => {
+    if (距(w, p) < 2.4) {
+      p.面 = 向(p, w); S.樁打++; 噴(w.x, w.z, 0xd9b27a, 4, 1.2); 音('中');
+      if (S.樁打 % 10 === 0) { if (S.樁今日 < 2) { S.樁今日++; 拿球('練功 +1'); } else 飄(p.x, p.z, '今天練夠了！'); } else 飄(w.x, w.z, S.樁打 % 10 + '/10');
+    }
+  });
+}
+function 拿球(字) { S.球數++; 音('球'); const p = S.玩家; p.血 = Math.min(p.滿血, p.血 + 8); 飄(p.x, p.z, S.球數 % SETTINGS.光球加攻擊 === 0 && S.球數 <= 30 ? '攻擊力 +1!' : 字 || '力量 +1', '#9fe8ff'); }
+function 放絕招() {
+  const p = S.玩家; if (S.絕冷 > 0) return;
+  if (!S.力量 || S.階 > SETTINGS.絕招階級) { S.絕冷 = .8; 飄(p.x, p.z, '升到 ' + SETTINGS.絕招階級 + ' 級才會'); return; }
+  if (S.絕剩 <= 0) { S.絕冷 = .8; 飄(p.x, p.z, '今晚用完了！'); return; }
+  if (S.相 === '日') { S.絕冷 = .8; 飄(p.x, p.z, '留到晚上用！'); return; }
+  const t = S.王 && 距(S.王, p) < 13 ? S.王 : 最近敵(13); if (!t) { S.絕冷 = .8; 飄(p.x, p.z, '附近沒有' + 詞().敵); return; }
+  S.絕剩--; S.絕冷 = 1.8; p.面 = 向(p, t); p.揮 = .4; p.無敵 = Math.max(p.無敵, 1); S.震 = .4; 音('絕');
+  喊(力量表[S.力量].圖 + ' ' + 力量表[S.力量].名 + '！', 1.2);
+  const 加 = (n, x, z) => S.特效.push({ 種: n, x, z, 面: Math.atan2(t.x - x, t.z - z), 目x: t.x, 目z: t.z, t: 0, 長: 1.5, 傷: n === S.力量 ? SETTINGS.絕招傷害 + 攻擊力() * 2 : 0, 中過: [] });
+  加(S.力量, p.x, p.z);
+  if (S.王) {
+    if (S.隊員.length < 3) { 喊('隊員不夠！要找齊 3 個人', 2.5); return; }
+    const 其他 = 詞().力量.filter(n => n !== S.力量); S.隊員.forEach((m, i) => { m.揮 = .4; 加(其他[i], m.x, m.z); });
+    if (t === S.王) {
+      if (t.態 === '累') { t.時 = 3; t.白 = .6; S.王中++; S.合中 = 1; 喊('🌟 合體大絕招！打中了！', 2.2); }
+      else { 喊('牠閃掉了！等牠累了再放', 2.2); 噴(t.x, t.z, 0xe04fc0, 10); const a = 亂(0, 6.28); t.x = p.x + Math.sin(a) * 8; t.z = p.z + Math.cos(a) * 8; 推開(t, .5); }
+    }
+  }
+}
+function 更新特效(f, dt) {
+  f.t += dt; if (!f.傷) return;
+  const 定點 = f.種 === '地' || f.種 === '雷' || f.種 === '冰' || f.種 === '金';
+  for (const e of S.敵) {
+    if (e.死 || e.退 || f.中過.includes(e)) continue;
+    let 中 = false;
+    if (定點) 中 = f.t > .45 && Math.hypot(e.x - f.目x, e.z - f.目z) < 5.5;
+    else { const dx = e.x - f.x, dz = e.z - f.z, 前 = dx * Math.sin(f.面) + dz * Math.cos(f.面), 側 = Math.abs(dx * Math.cos(f.面) - dz * Math.sin(f.面)); 中 = 側 < 4.8 && 前 > -1 && 前 < f.t * 13; }
+    if (中) { f.中過.push(e); 打敵(e, f.傷, null, true); if (!e.死 && e.級 !== '王') e.暈 = 1; }
+  }
+}
+
+// ===== 隊員、師傅、村民 =====
+function 走去(m, 去, 速, dt, 停 = .6) { const d = 距(m, 去); m.走 = d > 停; if (!m.走) return true; m.面 = 向(m, 去); const s = Math.min(速 * dt, d); m.x += Math.sin(m.面) * s; m.z += Math.cos(m.面) * s; m.步 += dt * 9; 推開(m, .4); return false; }
+function 夥伴(m, i, 傷, dt) {
+  const p = S.玩家; m.冷 -= dt; m.揮 -= dt; if (距(m, p) > 14) { m.x = p.x - 1; m.z = p.z + 1; 推開(m, .4); }
+  // 高空視角跟在後面；其他視角站兩旁，才不會擋住你
+  const a = 視角 ? p.面 + (i === 0 ? 1.4 : -1.4) : p.面 + 3.14 + (i - 1) * .9, 遠 = 視角 ? (i === 2 ? 4.2 : 2.7) : 2.4, 位 = { x: p.x + Math.sin(a) * 遠, z: p.z + Math.cos(a) * 遠 };
+  const e = S.相 === '夜' && 距(m, p) < 9 ? 最近敵(6, m) : null;
+  if (e && e.級 !== '王') { if (距(m, e) > 1.8) 走去(m, e, 5.2, dt, 1.5); else { m.走 = false; m.面 = 向(m, e); if (m.冷 <= 0) { m.冷 = .9; m.揮 = .25; 打敵(e, 傷, m); } } }
+  else 走去(m, 位, 距(m, 位) > 6 ? 8 : 5.2, dt, .7);
+}
+function 更新村民(v, dt) {
+  v.話 -= dt; v.等 -= dt;
+  const 怕花 = (S.陣營 === '人') === v.真身;      // 人的村子：只有假扮的怕花。鬼的村子：只有假扮的不怕花
+  if (!v.去) { v.走 = false; if (v.等 <= 0) { const 近花 = !怕花 && Math.random() < .55, a = 亂(0, 6.28), r = 近花 ? 1.4 : 亂(怕花 ? 4.6 : 3, 7); v.去 = { x: 村.x + Math.sin(a) * r, z: 村.z + Math.cos(a) * r, 限: 5 }; } return; }
+  v.去.限 -= dt;
+  if (走去(v, v.去, 1.9, dt, .3) || v.去.限 <= 0) { v.去 = null; v.等 = 亂(.5, 2); }
+  if (怕花 && 距(v, 村) < 4) { const a = 向(村, v); v.x = 村.x + Math.sin(a) * 4; v.z = 村.z + Math.cos(a) * 4; v.去 = null; v.等 = .4; if (Math.random() < .5) 飄(v.x, v.z, '💦'); }
+}
+const 村民在 = () => S.相 === '日' || S.找王;
+function 可互動() {
+  const p = S.玩家;
+  if (S.王) return null;
+  if (S.找王) { let 好 = null, d = 2.3; S.村民.forEach(v => { const q = 距(v, p); if (q < d) { d = q; 好 = v; } }); if (好) return { 種: '問', v: 好, 字: '👉<br>就是你！' }; }
+  if (在屋(p)) return { 種: '睡', 字: S.相 === '日' ? '😴<br>睡到晚上' : '😴<br>睡覺' };
+  return null;
+}
+function 互動() {
+  const w = 可互動(); if (!w) return;
+  if (w.種 === '睡') return 睡到下一段();
+  const v = w.v;
+  if (v.真身) { 開王戰(v); return; }
+  if (v.話 > 0) return; v.話 = 5;
+  說(v, S.陣營 === '人' ? '我是人啦！櫻花好香~' : '我是小鬼啦！我怕花！');
+  喊('猜錯了！有村民被變成' + 詞().敵 + '了！', 2.4);
+  for (let i = 0; i < 2 && S.敵.filter(e => e.級 === '超低').length < SETTINGS.晚上最多幾隻; i++) { const e = 生敵('超低', Math.floor(亂(0, 10)), 找空位(6, 9)); e.白天也在 = true; }
+}
+function 開王戰(v) {
+  S.相 = '夜'; S.時 = 0; S.絕剩 = SETTINGS.絕招次數; S.敵 = []; S.彈 = []; S.圈 = []; S.低出 = S.高出 = 0; S.出時 = 6; S.找王 = false;
+  S.王 = 生敵('王', 0, { x: v.x, z: v.z }); S.王.招冷 = 2.5; v.真身 = false; S.玩家.血 = S.玩家.滿血;
+  噴(v.x, v.z, 0xe04fc0, 24); S.震 = .5; 音('夜'); 喊('找到了！' + 詞().王 + '現出真面目！', 3);
+  if (S.隊員.length < 3) S.飄字.push({ x: v.x, y: 3.4, z: v.z, 字: '要找齊 3 個隊員才打得贏', 色: '#fff', t: 0, 長: 3 });
+}
+
+// ===== 現在要做什麼(目標)=====
+function 目標() {
+  const w = 詞(), 夜 = S.相 === '夜', 隊 = 隊位.map((q, i) => ({ ...q, i })).find(q => S.天 >= q.天 && !S.隊員.some(m => m.號 === q.i));
+  if (S.王) return S.隊員.length < 3 ? { 字: '隊員不夠，撐到天亮！' } : { 字: S.王.態 === '累' ? '就是現在！按 1 放大絕招！' : '閃開攻擊，等牠累了 💫 再放大絕招', 去: S.王 };
+  if (S.階 > 1 && S.進度 >= 需要()) return { 字: '🏯 去大宮殿升級！', 去: { x: 殿.x, z: 殿.z + 2 } };
+  if (!S.見過師傅) return { 字: '去小屋找' + w.師傅, 去: 屋 };
+  if (隊) return { 字: '🤝 ' + w.隊員[隊.i] + '在等你，去找他當隊員', 去: 隊 };
+  if (S.找王) return { 字: S.陣營 === '人' ? '去村子找出假扮的鬼：誰一直躲開櫻花？' : '去村子找出假扮的劍士：誰不怕櫻花？', 去: 距(S.玩家, 村) > 9 ? 村 : null };
+  if (S.階 === 1 && !S.高倒.length && !夜) return { 字: '下一步：' + (S.天 < SETTINGS.高級出現天 ? '等到第 10 天，' : '晚上') + '打倒一個' + w.高, 去: 在屋(S.玩家) ? null : 屋 };
+  if (夜) { const 強 = S.敵.find(e => e.級 !== '超低' && !e.退); return 強 ? { 字: '⚠️ ' + 敵名(強) + '出現了！', 去: 強 } : { 字: '打倒' + w.敵 + '，撿藍色的力量光球' }; }
+  if (S.陣營 === '鬼' && !在屋(S.玩家) && !在殿(S.玩家)) return { 字: '☀️ 太陽好燙！快躲進小屋', 去: 屋 };
+  if (S.樁今日 < 2 && S.陣營 === '人') return { 字: '🪵 打木樁練功 ' + S.樁打 % 10 + '/10', 去: 木樁[1] };
+  return { 字: '在小屋裡可以睡到晚上', 去: 在屋(S.玩家) ? null : 屋 };
+}
+
+// ===== 每一幀更新 =====
+function 更新遊戲(dt) {
+  if (S.問 || 大圖) return;
+  if (S.停 > 0) { S.停 -= dt; return; }
+  const p = S.玩家; S.總時 += dt; S.大字時 -= dt; S.震 = Math.max(0, S.震 - dt); S.絕冷 -= dt; S.小教 -= dt;
+  p.揮 -= dt; p.揮冷 -= dt; p.無敵 -= dt; p.白 -= dt; p.緩 -= dt;
+  // 時間
+  S.時 += dt;
+  if (S.相 === '日' && S.時 >= SETTINGS.白天秒數) { 入夜(); return; }
+  if (S.相 === '夜' && S.時 >= SETTINGS.晚上秒數 && !(S.合中 > 0)) { 天亮(); if (S.問) return; }
+  // 走路
+  let dx = 0, dz = 0;
+  if (keys.a || keys.ArrowLeft) dx--; if (keys.d || keys.ArrowRight) dx++; if (keys.w || keys.ArrowUp) dz--; if (keys.s || keys.ArrowDown) dz++;
+  let 倒退 = false;
+  if (視角) {                              // 背後和第一人稱：左右是轉彎，上下是前進後退
+    if (dx) { 轉角 -= dx * 2.6 * dt; 輸入.點 = 輸入.敵 = 輸入.人 = null; }
+    倒退 = dz > 0; const f = -dz; dx = Math.sin(轉角) * f; dz = Math.cos(轉角) * f;
+    if (p.揮 > 0) 轉角 = 角追(轉角, p.面, Math.min(1, dt * 6));
+  }
+  let 要揮 = keys[' '] || 輸入.揮;
+  if (dx || dz) { 輸入.點 = 輸入.敵 = 輸入.人 = null; }
+  else if (輸入.敵) { const e = 輸入.敵; if (e.死 || e.退) 輸入.敵 = null; else if (距(e, p) > 2.1) { dx = e.x - p.x; dz = e.z - p.z; } else 要揮 = true; }
+  else if (輸入.人) { if (距(輸入.人, p) > 1.9) { dx = 輸入.人.x - p.x; dz = 輸入.人.z - p.z; } else { 輸入.人 = null; 輸入.動 = true; } }
+  else if (輸入.點) { if (距(輸入.點, p) > .25) { dx = 輸入.點.x - p.x; dz = 輸入.點.z - p.z; } else 輸入.點 = null; }
+  if ((dx || dz) && (輸入.點 || 輸入.敵 || 輸入.人)) {
+    p.路時 = (p.路時 || 0) - dt; const 去 = { x: p.x + dx, z: p.z + dz };
+    if (p.路時 <= 0 || !p.路 || 距(p.路, p) < .3) { p.路時 = .15; p.路 = 找路(p, 去); }
+    dx = p.路.x - p.x; dz = p.路.z - p.z;
+  } else p.路 = null;
+  const 長 = Math.hypot(dx, dz); p.走 = 長 > 0;
+  if (長) { const v = SETTINGS.玩家速度 * (p.緩 > 0 ? .6 : 1) * dt; p.x += dx / 長 * v; p.z += dz / 長 * v; if (p.揮 <= 0) p.面 = Math.atan2(dx, dz) + (倒退 ? Math.PI : 0); if (視角 && (輸入.點 || 輸入.敵 || 輸入.人)) 轉角 = 角追(轉角, p.面, Math.min(1, dt * 3)); p.步 += dt * 10; }
+  else if (視角 && p.揮 <= 0) p.面 = 角追(p.面, 轉角, Math.min(1, dt * 10));
+  推開(p, .45);
+  if (要揮) 揮刀();
+  if (輸入.絕) { 輸入.絕 = false; 放絕招(); }
+  if (輸入.動) { 輸入.動 = false; 互動(); if (S.問) return; }
+  if (輸入.睡) { 輸入.睡 = false; if (在屋(p) && !S.王) { 睡到下一段(); return; } }
+  // 地方效果
+  if (!S.見過師傅 && 距(p, S.師傅) < 3) { S.見過師傅 = true; 說(S.師傅, '歡迎！先去打木樁吧！'); }
+  if (在殿(p)) 試升級();
+  隊位.forEach((q, i) => { if (S.天 >= q.天 && !S.隊員.some(m => m.號 === i) && 距(p, q) < 2.6) { S.隊員.push(新隊員(i, q)); 喊('🤝 ' + 詞().隊員[i] + '加入隊伍！', 2.4); 音('升'); } });
+  const 補 = r => { p.血 = Math.min(p.滿血, p.血 + r * dt); };
+  if (在屋(p)) 補(S.相 === '日' ? 6 : 3);
+  if (S.陣營 === '人') { if (S.相 === '日') 補(2); 花位.forEach((f, i) => { if (距(p, f) < 3.6 && S.花[i] > 0) { 補(4); if (S.相 === '夜') { S.花[i] -= dt; if (S.花[i] <= 0) 飄(f.x, f.z, '花瓣掉光了，明天再開', '#f7a9c6', 3.5); } } }); }
+  else {
+    if (S.相 === '日' && !在屋(p) && !在殿(p)) { p.血 = Math.max(Math.min(15, p.血), p.血 - 3 * dt); if (Math.random() < dt * 8) 噴(p.x, p.z, 0xff9a3a, 1, 1.5); }
+    if (花位.some(f => 距(p, f) < 2.6)) { p.血 = Math.max(Math.min(15, p.血), p.血 - 5 * dt); if (S.小教 <= 0) { S.小教 = 3; 飄(p.x, p.z, '櫻花好刺！', '#f7a9c6'); } }
+  }
+  // 冒出敵人
+  if (S.相 === '夜') {
+    S.出時 -= dt; const 超低數 = S.敵.filter(e => e.級 === '超低').length, 上限 = S.王 ? 3 : 練功中() ? SETTINGS.練功最多幾隻 : SETTINGS.晚上最多幾隻;
+    if (S.出時 <= 0) { S.出時 = S.王 ? 7 : 練功中() ? 4.5 : SETTINGS.出現間隔; if (超低數 < 上限) 生敵('超低', Math.floor(亂(0, 10))); }
+    const 強數 = S.敵.filter(e => e.級 === '低' || e.級 === '高').length;
+    if (S.低出 > 0 && S.時 > [0, 38, 22, 7][S.低出] && !強數) { S.低出--; const 剩 = [0, 1, 2, 3, 4, 5].filter(i => !S.低倒.includes(i)); const n = 剩.length ? 剩[Math.floor(亂(0, 剩.length))] : Math.floor(亂(0, 6)); const e = 生敵('低', n); 喊('⚠️ ' + 敵名(e) + '出現了！', 1.8); 音('夜'); }
+    if (S.高出 > 0 && S.時 > 20 && !強數) { S.高出--; const 剩 = [0, 1, 2, 3, 4, 5].filter(i => !S.高倒.includes(i)); const n = 剩.length ? 剩[Math.floor(亂(0, 剩.length))] : Math.floor(亂(0, 6)); const e = 生敵('高', n); 喊('🔥 ' + 敵名(e) + '出現了！要逃，還是要拼？', 2.6); 音('夜'); }
+    S.球時 -= dt; if (S.球時 <= 0) { S.球時 = 9; if (S.球.length < 5) { const q = 找空位(5, 11); S.球.push({ x: q.x, z: q.z, t: 0 }); } }
+  } else S.敵.forEach(e => { if (!e.退 && !e.白天也在) e.退 = 2; });
+  S.敵.slice().forEach(e => { if (S && !e.死) 更新敵(e, dt); });
+  if (場景.目前 !== 'play' || S.問) return;
+  S.敵 = S.敵.filter(e => !e.死);
+  if (輸入.敵 && 輸入.敵.死) 輸入.敵 = null;
+  // 子彈、危險圈
+  for (const b of S.彈) { b.t += dt; b.x += b.vx * dt; b.z += b.vz * dt; if (距(b, p) < .8 && !有保護(p)) { if (受傷(b.傷)) { b.t = 9; if (b.冰) p.緩 = 1.5; } } if (場景.目前 !== 'play') return; }
+  S.彈 = S.彈.filter(b => b.t < 2.2 && Math.abs(b.x) < 半 && Math.abs(b.z) < 半);
+  for (const c of S.圈) { c.延 -= dt; if (c.延 <= 0) { 噴(c.x, c.z, c.色, 8, .3); S.震 = Math.max(S.震, .1); if (距(c, p) < c.r && !在屋(p)) 受傷(c.傷); if (場景.目前 !== 'play') return; } }
+  S.圈 = S.圈.filter(c => c.延 > 0);
+  S.特效.forEach(f => 更新特效(f, dt)); S.特效 = S.特效.filter(f => f.t < f.長); S.敵 = S.敵.filter(e => !e.死);
+  if (S.合中 > 0) { S.合中 -= dt; if (S.合中 <= 0 && S.王中 >= SETTINGS.王要中幾次) { 噴(S.王.x, S.王.z, 0xffffff, 40); 贏了(); return; } }
+  S.球.forEach(b => { b.t += dt; if (距(b, p) < 1.3) { b.拿 = true; 拿球(); } }); S.球 = S.球.filter(b => !b.拿);
+  // 夥伴
+  if (練功中() && S.相 === '夜' && !在屋(p)) { 夥伴(S.師傅, 1, 10, dt); }
+  else { S.師傅.揮 = 0; 走去(S.師傅, { x: 屋.x, z: 屋.z }, 6, dt, .5) && (S.師傅.面 = 0); }
+  S.隊員.forEach((m, i) => 夥伴(m, i, 3 + (10 - S.階) * .3, dt));
+  if (村民在()) S.村民.forEach(v => 更新村民(v, dt));
+  // 粒子、飄字
+  S.粒子.forEach(q => { q.t += dt; q.vy -= 14 * dt; q.x += q.vx * dt; q.y = Math.max(.1, q.y + q.vy * dt); q.z += q.vz * dt; }); S.粒子 = S.粒子.filter(q => q.t < q.長);
+  S.飄字.forEach(f => { f.t += dt; if (f.誰) { f.x = f.誰.x; f.z = f.誰.z; } }); S.飄字 = S.飄字.filter(f => f.t < f.長);
+}
+function 新隊員(i, q) { return { 號: i, x: q.x, z: q.z, 面: 0, 冷: 0, 步: 0, 走: false, 揮: 0 }; }
+function 贏了() {
+  const r = safeStorage.讀(紀錄名, {}); r.贏 = (r.贏 || 0) + 1; if (!r.最快 || S.天 < r.最快) r.最快 = S.天; safeStorage.寫(紀錄名, r); safeStorage.寫(存檔名, null); 音('升'); 切場景('win');
+}
+
+// ===== 場景 =====
+const 場景 = { 目前: 'title' };
+const 場景表 = {
+  title: { 進入() { S = null; }, 更新() {}, 按鍵(k) { if (k === '1' || k === ' ' || k === 'Enter') 開始或重玩('人'); else if (k === '2') 開始或重玩('鬼'); else if (k === '3') 繼續(); } },
+  play: { 更新: 更新遊戲, 按鍵(k) {
+    if (S.問) { const n = +k - 1; if (n >= 0) 回答(n); return; }
+    if (大圖) { if (k === 'm' || k === 'Escape' || k === ' ' || k === 'Enter') 開關地圖(false); return; }
+    if (k === '1') 輸入.絕 = true; else if (k === 'e' || k === 'Enter') 輸入.動 = true; else if (k === 'z') 輸入.睡 = true; else if (k === 'v') 換視角(); else if (k === 'm') 開關地圖(); else if (k === 'Escape' || k === 'p') 切場景('pause');
+  } },
+  pause: { 更新() {}, 按鍵(k) { if (k === 'Escape' || k === 'p' || k === ' ' || k === 'Enter') 切場景('play'); } },
+  gameover: { 進入() { safeStorage.寫(存檔名, null); }, 更新() {}, 按鍵(k) { if (k === ' ' || k === 'Enter') 開始或重玩(S.陣營); } },
+  win: { 更新() {}, 按鍵(k) { if (k === ' ' || k === 'Enter') 開始或重玩(S.陣營); } }
+};
+function 切場景(名) { 場景.目前 = 名; 開關地圖(false); 清輸入(); 場景表[名].進入?.(); 畫板(); }
+function 開始或重玩(陣營 = '人') { S = 新狀態(陣營); G.S = S; 切場景('play'); 喊('第 1 天：去找師傅！', 2.5); }
+function 繼續() {
+  const d = safeStorage.讀(存檔名, null); if (!d || !陣營表[d.陣營]) return;
+  S = 新狀態(d.陣營); G.S = S;
+  for (const k of ['天', '階', '進度', '總打倒', '命', '力量', '球數', '低倒', '高倒', '首高', '王中', '見過師傅']) if (d[k] !== undefined) S[k] = d[k];
+  S.玩家.滿血 = S.玩家.血 = d.滿血 || SETTINGS.玩家血; S.十天獎 = S.天 >= SETTINGS.高級出現天; S.教過絕 = S.階 <= SETTINGS.絕招階級;
+  (d.隊 || []).forEach(i => S.隊員.push(新隊員(i, { x: 屋.x + i, z: 屋.z + 6 }))); if (d.找王) 換真身();
+  切場景('play'); 喊('☀️ 第 ' + S.天 + ' 天', 2); if (S.天 > SETTINGS.練功天數 && !S.力量) 選力量();
+}
+
+// ===== 視角（按 V 或 📷 換）=====
+const 視角名 = ['🦅 高空視角', '🏃 背後視角', '👀 第一人稱'];
+let 視角 = 夾(safeStorage.讀('夜櫻鬼戰_視角', 0) | 0, 0, 2), 轉角 = Math.PI;   // 轉角 = 鏡頭看向哪邊
+function 換視角() { 視角 = (視角 + 1) % 3; if (視角 && S) 轉角 = S.玩家.面; 輸入.點 = 輸入.敵 = 輸入.人 = null; safeStorage.寫('夜櫻鬼戰_視角', 視角); if (S) 喊(視角名[視角], 1.4); }
+const 角追 = (a, b, k) => { let d = (b - a) % 6.28318; if (d > 3.14159) d -= 6.28318; if (d < -3.14159) d += 6.28318; return a + d * k; };
+
+// ===== 地圖（按 M 或點小地圖放大，放大時遊戲會暫停）=====
+let 大圖 = false, 圖時 = 0;
+function 開關地圖(開 = !大圖) { 大圖 = 開; $('圖框').className = 開 ? '大' : ''; 圖時 = 0; 清輸入(); }
+function 畫地圖() {
+  const g = $('圖').getContext('2d'), N = 600, 倍 = N / 60, X = x => (x + 半) * 倍, Z = z => (z + 半) * 倍, 大 = 大圖 ? 1 : 1.9, T = performance.now() / 1000;
+  const 方 = (x, z, w, d, 色) => { g.fillStyle = 色; g.fillRect(X(x - w), Z(z - d), w * 2 * 倍, d * 2 * 倍); };
+  const 點 = (x, z, r, 色, 邊) => { g.beginPath(); g.arc(X(x), Z(z), r * 大, 0, 6.284); if (邊) { g.lineWidth = 3 * 大; g.strokeStyle = 邊; g.stroke(); } g.fillStyle = 色; g.fill(); };
+  g.fillStyle = S.相 === '夜' ? '#2c5a45' : '#5fae5c'; g.fillRect(0, 0, N, N);
+  g.strokeStyle = S.相 === '夜' ? '#8b7860' : '#e6c58f'; g.lineWidth = 32; g.lineCap = g.lineJoin = 'round'; g.beginPath(); [[屋.x, 屋.z + 4], [-15, 4], [0, 4], [0, 殿.z + 4]].forEach(([x, z], i) => g[i ? 'lineTo' : 'moveTo'](X(x), Z(z))); g.moveTo(X(0), Z(4)); g.lineTo(X(村.x), Z(村.z)); g.stroke();
+  點(村.x, 村.z, 75 / 大, g.strokeStyle);
+  樹.forEach(q => 點(q.x, q.z, 11 / 大, S.相 === '夜' ? '#1d4234' : '#3f7f45'));
+  方(屋.x, 屋.z, 屋.w, 屋.d, '#39425e'); 方(屋.x, 屋.z, 屋.w - 1, 屋.d - 1, '#c9cf8b'); 方(殿.x, 殿.z, 殿.w, 殿.d, '#d9a63a'); 方(殿.x, 殿.z, 殿.w - 1, 殿.d - 1, '#b52d22'); 村屋.forEach(h => 方(h.x, h.z, 2.2, 1.8, '#7d4a35'));
+  木樁.forEach(q => 方(q.x, q.z, .5, .5, '#a8763f'));
+  花位.forEach((q, i) => 點(q.x, q.z, 20 / Math.sqrt(大), S.花[i] > 0 ? '#ffa9cb' : '#8d7f8a'));
+  S.球.forEach(b => 點(b.x, b.z, 7, '#6fdcff', '#fff'));
+  if (村民在()) S.村民.forEach(v => 點(v.x, v.z, 7, '#fff', '#5a4a40'));
+  隊位.forEach((q, i) => { if (S.天 >= q.天 && !S.隊員.some(m => m.號 === i)) 點(q.x, q.z, 10, '#ffe14a', '#5a4a40'); });
+  S.隊員.forEach(m => 點(m.x, m.z, 7, 十六(隊色[m.號]), '#fff'));
+  S.敵.forEach(e => { if (!e.退 && !(e.隱 > 0)) e.級 === '超低' ? 點(e.x, e.z, 7, '#ff4a3a', '#3a0f14') : 點(e.x, e.z, e.級 === '低' ? 11 : 14, e.級 === '低' ? '#ff9a2a' : '#c04ff0', '#fff'); });
+  const 目 = 目標().去; if (目) { g.beginPath(); g.arc(X(目.x), Z(目.z), (17 + Math.sin(T * 6) * 5) * 大, 0, 6.284); g.lineWidth = 5 * 大; g.strokeStyle = '#ffe14a'; g.stroke(); }
+  const p = S.玩家, a = 視角 ? 轉角 : p.面, s = Math.sin(a), c = Math.cos(a), r = 17 * 大, 尖 = (前, 側) => [X(p.x) + (s * 前 + c * 側) * r, Z(p.z) + (c * 前 - s * 側) * r];
+  g.beginPath(); g.moveTo(...尖(1.2, 0)); g.lineTo(...尖(-.8, .8)); g.lineTo(...尖(-.4, 0)); g.lineTo(...尖(-.8, -.8)); g.closePath(); g.lineWidth = 4 * 大; g.strokeStyle = '#1b2148'; g.stroke(); g.fillStyle = '#fff'; g.fill();
+  if (大圖) { g.font = '900 24px "PingFang TC","Microsoft JhengHei","Noto Sans CJK TC",sans-serif'; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = '#141a3f'; [['師傅的小屋', 屋.x, 屋.z - 4.6], ['大宮殿', 殿.x, 殿.z + 7.4], ['村子', 村.x, 村.z + 10], ['木樁', 木樁[1].x - 5.5, 木樁[1].z + 1]].forEach(([t, x, z]) => { g.strokeText(t, X(x), Z(z)); g.fillStyle = '#fff'; g.fillText(t, X(x), Z(z)); }); }
+}
+
+// ===== 操作 =====
+const $ = id => document.getElementById(id);
+const cv = $('cv'), 能畫 = typeof THREE !== 'undefined';
+let 用過鍵盤 = false;
+function 取得焦點() { try { window.focus(); cv.focus({ preventScroll: true }); } catch (e) {} }
+function 鍵名(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c.indexOf('Digit') === 0) return c.slice(5);
+  if (c.indexOf('Numpad') === 0 && c.length === 7) return c.slice(6);
+  if (c === 'Space') return ' ';
+  if (c.indexOf('Arrow') === 0 || c === 'Escape' || c === 'Enter') return c;
+  const k = e.key || ''; return k.length === 1 ? k.toLowerCase() : k;
+}
+const 遊戲鍵 = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's', ' ', 'Escape', 'Enter', 'e', 'z', 'p', 'v', 'm', '1', '2', '3', '4', '5', '6', '7'];
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e); if (e.ctrlKey || e.metaKey || 遊戲鍵.indexOf(k) < 0) return;
+  if ((k === 'Enter' || k === ' ') && e.target && e.target.tagName === 'BUTTON') { if (場景.目前 !== 'play' || S.問) return; }
+  e.preventDefault(); 用過鍵盤 = true; keys[k] = true;
+  if (!e.repeat) 場景表[場景.目前].按鍵?.(k);
+});
+window.addEventListener('keyup', e => { keys[鍵名(e)] = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; 輸入.揮 = false; });
+window.addEventListener('pointerdown', e => { if (!e.target || e.target.tagName !== 'BUTTON') 取得焦點(); });
+let 按住 = false, 拖 = null;
+function 地上(e, y) {
+  const r = cv.getBoundingClientRect(), v = new THREE.Vector3((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2, .5).unproject(鏡).sub(鏡.position), t = v.y > -.04 ? 12 / Math.hypot(v.x, v.z) : Math.min((y - 鏡.position.y) / v.y, 30 / Math.hypot(v.x, v.z));
+  return { x: 鏡.position.x + v.x * t, z: 鏡.position.z + v.z * t };
+}
+cv.addEventListener('pointerdown', e => {
+  取得焦點(); if (大圖) { 開關地圖(false); return; }
+  if (!能畫 || 場景.目前 !== 'play' || S.問) return;
+  if (視角) { 拖 = { x: e.clientX, y: e.clientY, 動: 0, id: e.pointerId }; return; }   // 拖拉 = 轉頭，點一下 = 走過去
+  const a = 地上(e, .9); 輸入.敵 = 輸入.人 = null; 按住 = true;
+  let d = 1.5; S.敵.forEach(q => { const n = 距(q, a); if (n < d && !q.退) { d = n; 輸入.敵 = q; } });
+  if (!輸入.敵 && S.找王) { d = 1.3; S.村民.forEach(q => { const n = 距(q, a); if (n < d) { d = n; 輸入.人 = q; } }); }
+  輸入.點 = 輸入.敵 || 輸入.人 ? null : 地上(e, 0);
+});
+function 點畫面(e) {
+  const r = cv.getBoundingClientRect(), 找 = 列 => { let 好 = null, d = 1; 列.forEach(q => { const v = new THREE.Vector3(q.x, 1, q.z).project(鏡); if (v.z > 1 || q.退) return; const 大 = Math.max(34, 420 / (1 + Math.hypot(q.x - 鏡.position.x, q.z - 鏡.position.z))), n = Math.hypot((v.x + 1) / 2 * r.width + r.left - e.clientX, ((1 - v.y) / 2 * r.height + r.top - e.clientY) * .7) / 大; if (n < d) { d = n; 好 = q; } }); return 好; };
+  輸入.敵 = 找(S.敵); 輸入.人 = !輸入.敵 && S.找王 ? 找(S.村民) : null; 輸入.點 = 輸入.敵 || 輸入.人 ? null : 地上(e, 0);
+}
+window.addEventListener('pointermove', e => { if (!拖 || e.pointerId !== 拖.id) return; const d = e.clientX - 拖.x; 拖.動 += Math.abs(d) + Math.abs(e.clientY - 拖.y); 拖.x = e.clientX; 拖.y = e.clientY; if (拖.動 > 8) 轉角 -= d * .007; });
+window.addEventListener('pointerup', e => { if (拖 && e.pointerId === 拖.id) { if (拖.動 <= 8 && 場景.目前 === 'play' && !S.問) 點畫面(e); 拖 = null; } });
+cv.addEventListener('pointermove', e => { if (按住 && 輸入.點 && 能畫 && 場景.目前 === 'play') 輸入.點 = 地上(e, 0); });
+window.addEventListener('pointerup', () => { 按住 = false; 輸入.揮 = false; });
+window.addEventListener('pointercancel', () => { 拖 = null; 按住 = false; 輸入.揮 = false; });
+$('鈕揮').addEventListener('pointerdown', () => { 輸入.揮 = true; });
+$('鈕絕').addEventListener('pointerdown', () => { 輸入.絕 = true; });
+$('鈕動').addEventListener('pointerdown', () => { 輸入.動 = true; });
+$('圖框').addEventListener('click', () => { 開關地圖(); 取得焦點(); });
+[['上', 'ArrowUp'], ['下', 'ArrowDown'], ['左', 'ArrowLeft'], ['右', 'ArrowRight']].forEach(([id, k]) => {   // 畫面上的方向鈕 = 鍵盤的上下左右
+  const b = $(id), 放 = () => { keys[k] = false; b.className = ''; };
+  b.addEventListener('pointerdown', e => { e.preventDefault(); keys[k] = true; b.className = '按'; try { b.setPointerCapture(e.pointerId); } catch (x) {} });
+  b.addEventListener('pointerup', 放); b.addEventListener('pointercancel', 放); b.addEventListener('lostpointercapture', 放); b.addEventListener('contextmenu', e => e.preventDefault());
+});
+$('鈕視').addEventListener('click', () => { 換視角(); 取得焦點(); });
+$('鈕停').addEventListener('click', () => 切場景('pause'));
+$('鈕音').addEventListener('click', () => { 靜音 = !靜音; $('鈕音').textContent = 靜音 ? '🔇' : '🔊'; 取得焦點(); });
+
+// ===== 面板(標題、暫停、選擇、結束)=====
+const 十六 = c => '#' + c.toString(16).padStart(6, '0');
+function 畫板() {
+  const 板 = $('板'), 名 = 場景.目前; let 字 = '', 選 = [];
+  if (名 === 'play' && !(S && S.問)) { 板.hidden = true; $('hud').hidden = false; 取得焦點(); return; }
+  板.hidden = false; 板.className = 名 === 'title' ? '標' : ''; $('hud').hidden = 名 === 'title';
+  const 存說 = safeStorage.可存檔 ? '💾 每天早上會自動存檔' : '💾 這裡存不了檔，下載檔案版才存得住喔';
+  if (名 === 'title') {
+    const r = safeStorage.讀(紀錄名, {}), d = safeStorage.讀(存檔名, null);
+    字 = `<h1>夜櫻鬼戰</h1><p>白天練功，晚上戰鬥。從 10 級升到 1 級，找出躲在人群裡的最強敵人！</p>`;
+    選 = [{ 字: '🗡️ 當劍士', 小: '保護村子，打倒鬼', 色: 0xd23f31, 做: () => 開始或重玩('人') }, { 字: '👹 當鬼', 小: '有金和冰的力量，怕太陽和櫻花', 色: 0x7a4fc0, 做: () => 開始或重玩('鬼') }];
+    if (d) 選.push({ 字: '▶️ 繼續第 ' + d.天 + ' 天', 小: (d.陣營 === '人' ? '劍士' : '鬼') + ',' + d.階 + ' 級', 色: 0xf3c04b, 做: 繼續 });
+    板.innerHTML = `<div class="盒">${字}<div class="選"></div><table><tr><td>走路</td><td>⬆️⬇️⬅️➡️ 或 WASD，也可以點地面</td></tr><tr><td>攻擊</td><td>空白鍵，或點敵人</td></tr><tr><td>大絕招</td><td>1（升到 6 級學會）</td></tr><tr><td>睡覺 / 指認</td><td>E，或點黃色按鈕</td></tr><tr><td>換視角</td><td>V，或點 📷</td></tr><tr><td>看地圖</td><td>M，或點小地圖</td></tr></table><p>${存說}${r.最快 ? '|🏆 最快第 ' + r.最快 + ' 天通關' : r.天 ? '|最遠到第 ' + r.天 + ' 天' : ''}</p></div>`;
+  } else {
+    if (名 === 'pause') { 字 = '<h2>⏸ 休息一下</h2><p>WASD / 方向鍵走路，空白鍵攻擊，1 放大絕招，E 睡覺或指認。</p>'; 選 = [{ 字: '繼續玩', 色: 0xd23f31, 做: () => 切場景('play') }, { 字: '回到標題', 小: '進度停在今天早上', 做: () => 切場景('title') }]; }
+    else if (名 === 'gameover') { 字 = `<h2>3 條命都用完了…</h2><p>你撐到第 ${S.天} 天，${S.階} 級，打倒 ${S.總打倒} 個敵人。</p><p>小祕訣：看到紅圈圈或敵人舉手就快跑，血少了就躲回小屋睡覺。</p>`; 選 = [{ 字: '再玩一次', 色: 0xd23f31, 做: () => 開始或重玩(S.陣營) }, { 字: '回到標題', 做: () => 切場景('title') }]; }
+    else if (名 === 'win') { 字 = `<h2>🌸 你們贏了！</h2><p>${S.陣營 === '人' ? '你和隊員一起打倒了打不死的無名鬼，被變成鬼的村民都變回來了！' : '你和鬼隊員一起打敗了無名劍士，小鬼們又可以安心過日子了！'}</p><p>第 ${S.天} 天通關，打倒 ${S.總打倒} 個敵人，${詞().高}打倒 ${S.高倒.length}/6。</p>`; 選 = [{ 字: '再玩一次', 色: 0xd23f31, 做: () => 開始或重玩(S.陣營) }, { 字: S.陣營 === '人' ? '換當鬼試試看' : '換當劍士試試看', 色: 0x7a4fc0, 做: () => 開始或重玩(S.陣營 === '人' ? '鬼' : '人') }]; }
+    else { 字 = `<h2>${S.問.標題}</h2><p>${S.問.內文}</p>`; 選 = S.問.選項.map((o, i) => ({ ...o, 做: () => 回答(i) })); }
+    板.innerHTML = `<div class="盒">${字}<div class="選"></div></div>`;
+  }
+  const 盒 = 板.querySelector && 板.querySelector('.選'); if (!盒) return; if (選.length > 4) 盒.className = '選 多';
+  選.forEach((o, i) => { const b = document.createElement('button'); b.innerHTML = `<b>${o.字}</b><small>${o.小 || ''}</small>`; if (o.色) b.style.setProperty('--c', 十六(o.色)); b.addEventListener('click', () => { 音('球'); o.做(); }); 盒.appendChild(b); });
+}
+
+// ===== 3D 畫面 =====
+let 鏡, 畫家, 台, 日光, 天光, 燈們, 亮盒, 光盒, 屋頂, 殿頂, 亮n = 0, 光n = 0, 夜度 = 1, 退距 = 5, 鏡高 = 4, 鏡x = 0, 鏡z = 4;
+const 上M = 5000;
+function 建世界() {
+  畫家 = new THREE.WebGLRenderer({ canvas: cv, antialias: true }); 畫家.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); 畫家.outputEncoding = THREE.sRGBEncoding;
+  畫家.shadowMap.enabled = true; 台 = new THREE.Scene(); 台.background = new THREE.Color(0x1b2148); 台.fog = new THREE.Fog(0x1b2148, 26, 58);
+  鏡 = new THREE.PerspectiveCamera(45, 1.6, .1, 120);
+  天光 = new THREE.HemisphereLight(0xffffff, 0x8a7a66, .8); 台.add(天光);
+  日光 = new THREE.DirectionalLight(0xffffff, .8); 日光.castShadow = true; 日光.shadow.mapSize.set(1024, 1024); const c = 日光.shadow.camera; c.left = c.bottom = -20; c.right = c.top = 20; c.far = 70; 日光.shadow.bias = -.002; 台.add(日光, 日光.target);
+  燈們 = [[屋.x, 3, 屋.z + 2], [殿.x, 4, 殿.z + 3], [村.x, 4, 村.z]].map(([x, y, z]) => { const l = new THREE.PointLight(0xffa850, 1, 15, 1.5); l.position.set(x, y, z); 台.add(l); return l; });
+  const 盒 = new THREE.BoxGeometry(1, 1, 1), 批 = (n, m, 影) => { const g = new THREE.InstancedMesh(盒, m, n); g.setColorAt(0, new THREE.Color(1, 1, 1)); g.frustumCulled = false; g.castShadow = 影; g.receiveShadow = 影; g.count = 0; 台.add(g); return g; };
+  亮盒 = 批(1400, new THREE.MeshLambertMaterial(), true); 光盒 = 批(1600, new THREE.MeshBasicMaterial(), false);
+  // 地板：一格一格的方塊顏色
+  const t = document.createElement('canvas'); t.width = t.height = 80; const g = t.getContext('2d');
+  const 線近 = (x, z, a, b, w) => { const vx = b.x - a.x, vz = b.z - a.z, k = 夾(((x - a.x) * vx + (z - a.z) * vz) / (vx * vx + vz * vz), 0, 1); return Math.hypot(x - a.x - vx * k, z - a.z - vz * k) < w; };
+  const 中 = { x: 0, z: 4 }, 路 = [[{ x: 屋.x, z: 屋.z + 5 }, { x: -15, z: 4 }], [{ x: -15, z: 4 }, 中], [中, { x: 0, z: 殿.z + 5 }], [中, 村]];
+  for (let i = 0; i < 80; i++) for (let j = 0; j < 80; j++) {
+    const x = i - 39.5, z = j - 39.5, n = Math.random();
+    let h = 104 + n * 14, s = 34, l = 40 + n * 6;
+    if (路.some(r => 線近(x, z, r[0], r[1], 1.6)) || 距({ x, z }, 村) < 8) { h = 36; s = 38; l = 58 + n * 7; }
+    if (花位.some(f => 距({ x, z }, f) < 3.4 && n < .6)) { h = 340; s = 75; l = 80; }
+    if (Math.abs(x) > 半 || Math.abs(z) > 半) l -= 8;
+    g.fillStyle = `hsl(${h} ${s}% ${l}%)`; g.fillRect(i, j, 1, 1);
+  }
+  const tex = new THREE.CanvasTexture(t); tex.magFilter = THREE.NearestFilter; tex.encoding = THREE.sRGBEncoding;
+  const 地 = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshLambertMaterial({ map: tex })); 地.rotation.x = -Math.PI / 2; 地.receiveShadow = true; 台.add(地);
+  // 不會動的方塊
+  const 表 = [], 屋頂表 = [], 殿頂表 = []; const 放 = (x, y, z, a, b, c, 色, 去 = 表) => 去.push([x, y, z, a, b, c, 色]);
+  const 塌塌米 = (o) => { 放(o.x, .06, o.z, o.w * 2 + .6, .12, o.d * 2 + .6, 0x6b4527); let k = 0; for (let x = -o.w + 1; x < o.w; x += 2) for (let z = -o.d + 1; z < o.d; z += 2) { k++; 放(o.x + x, .14, o.z + z, 1.9, .08, 1.9, 0x54663a); 放(o.x + x, .16, o.z + z, k % 2 ? 1.9 : 1.6, .08, k % 2 ? 1.6 : 1.9, k % 2 ? 0xc9cf8b : 0xbcc47c); } };
+  const 牆 = (o, 高, 木, 紙) => {
+    for (let x = -o.w; x < o.w - .1; x += 1) { 放(o.x + x + .5, 高 / 2, o.z - o.d, .9, 高, .16, 紙); 放(o.x + x, 高 / 2, o.z - o.d, .14, 高, .26, 木); }
+    for (const s of [-1, 1]) for (let z = -o.d; z < o.d - .1; z += 1) { 放(o.x + s * o.w, .6, o.z + z + .5, .16, 1.2, .9, 紙); 放(o.x + s * o.w, 高 / 2, o.z + z, .22, z === -o.d ? 高 : 1.4, .14, 木); }
+    for (const s of [-1, 1]) 放(o.x + s * o.w, 高 / 2, o.z + o.d, .34, 高, .34, 木);
+  };
+  塌塌米(屋); 牆(屋, 2.6, 0x5a3820, 0xf6eeda);
+  for (let i = 0; i < 6; i++) 放(屋.x, 2.75 + i * .42, 屋.z, 屋.w * 2 + 2.2 - i * 1.1, .44, 屋.d * 2 + 2.2 - i * 1.5, i % 2 ? 0x46506e : 0x39425e, 屋頂表);
+  放(屋.x - 2.5, .5, 屋.z - 2.2, 1.6, .5, 1, 0x7a4a28); 放(屋.x + 3, .3, 屋.z - 2, 1.8, .22, 2.6, 0xe8ddf0); 放(屋.x + 3, .45, 屋.z - 3, 1.2, .2, .5, 0xffffff);
+  塌塌米(殿); 牆(殿, 3.4, 0xb52d22, 0xf9ecd2);
+  for (let k = 0; k < 3; k++) { const w = 殿.w - k * 2, y = 3.6 + k * 2.5; for (let i = 0; i < 3; i++) 放(殿.x, y + i * .36, 殿.z, w * 2 + 3 - i * 1.5, .38, 殿.d * 2 + 2.6 - k * 2 - i * 1.4, i ? 0x2f6b66 : 0xd9a63a, 殿頂表); if (k < 2) 放(殿.x, y + 1.7, 殿.z, w * 2 - 2.6, 1.8, 殿.d * 2 - 2.4 - k * 2, k ? 0xf9ecd2 : 0xb52d22, 殿頂表); }
+  放(殿.x, .5, 殿.z - 3, 3, .8, 1.4, 0xd9a63a); 放(殿.x, 1.4, 殿.z - 3.5, 2, 1.2, .3, 0xb52d22);
+  // 鳥居
+  for (const s of [-1, 1]) 放(s * 2.6, 2, -13, .5, 4, .5, 0xd23f31); 放(0, 4.1, -13, 7, .5, .7, 0xd23f31); 放(0, 4.5, -13, 7.8, .3, .9, 0x2b2436); 放(0, 3.2, -13, 5.6, .35, .4, 0xd23f31);
+  村屋.forEach((h, n) => { 放(h.x, 1.1, h.z, 4, 2.2, 3.2, 0xf3e6cc); for (const s of [-1, 0, 1]) 放(h.x + s * 1.95, 1.1, h.z + 1.6, .2, 2.2, .2, 0x5a3820); 放(h.x - 1, .9, h.z + 1.62, 1.2, 1.8, .1, 0xd8b27a); for (let i = 0; i < 4; i++) 放(h.x, 2.3 + i * .4, h.z, 5.2 - i * .7, .42, 4.4 - i * 1.1, [0x7d4a35, 0x46506e, 0x5d6b45][n]); });
+  樹.forEach(q => { 放(q.x, q.高 / 2, q.z, .55, q.高, .55, 0x5d4030); const c = q.色 < .4 ? 0x3f7a45 : q.色 < .8 ? 0x4e8c4a : 0x2f6a4e; 放(q.x, q.高 + .4, q.z, 2.4, 1.3, 2.4, c); 放(q.x, q.高 + 1.4, q.z, 1.6, 1, 1.6, c); });
+  花位.forEach(f => { 放(f.x, 1.5, f.z, .7, 3, .7, 0x5b3d3a); 放(f.x + .9, 2.7, f.z, 1.6, .35, .35, 0x5b3d3a); 放(f.x - .8, 3, f.z + .3, 1.4, .35, .35, 0x5b3d3a); });
+  木樁.forEach(f => { 放(f.x, .9, f.z, .5, 1.8, .5, 0xa8763f); 放(f.x, 1.3, f.z, 1.5, .22, .22, 0xa8763f); 放(f.x, 1.95, f.z, .6, .5, .6, 0xd9b27a); });
+  // 燈籠柱
+  [[-3, -8], [3, -8], [-3, -15], [3, -15], [-9, 6], [9, 7], [-15, -2], [12, 8]].forEach(([x, z]) => { 放(x, .7, z, .2, 1.4, .2, 0x4a3a34); 燈籠.push([x, 1.6, z]); });
+  // 外圍山和樹
+  for (let i = 0; i < 150; i++) { const a = i / 150 * 6.283, r = 33 + Math.random() * 8, x = Math.sin(a) * r * 1.15, z = Math.cos(a) * r * 1.15, h = 2 + Math.random() * 4; if (Math.max(Math.abs(x), Math.abs(z)) < 31.5) continue; 放(x, h / 2, z, 3, h, 3, [0x3b6b45, 0x46774a, 0x54616a][i % 3]); }
+  const 做 = (列) => { const m = new THREE.InstancedMesh(盒, new THREE.MeshLambertMaterial(), 列.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(); 列.forEach((b, i) => { M.compose(new THREE.Vector3(b[0], b[1], b[2]), q, new THREE.Vector3(b[3], b[4], b[5])); m.setMatrixAt(i, M); m.setColorAt(i, c.setHex(b[6]).convertSRGBToLinear()); }); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; 台.add(m); return m; };
+  做(表); 屋頂 = 做(屋頂表); 殿頂 = 做(殿頂表);
+}
+// 畫會動的方塊:每一幀重新擺一次
+const 燈籠 = [];
+let 暫, 色暫, 近藏 = false;   // 近藏：第一人稱時，絕招不要貼著眼睛
+if (能畫) 暫 = { M: new THREE.Matrix4(), L: new THREE.Matrix4(), R: new THREE.Matrix4() }, 色暫 = new THREE.Color();
+function 光(x, y, z, a, b, c, 色, 轉 = 0) {
+  if (光n >= 1600 || 近藏 && Math.hypot(x - 鏡.position.x, z - 鏡.position.z) < 3.4) return; const M = 暫.M, s = Math.sin(轉), o = Math.cos(轉);
+  M.set(o * a, 0, s * c, x, 0, b, 0, y, -s * a, 0, o * c, z, 0, 0, 0, 1); 光盒.setMatrixAt(光n, M); 光盒.setColorAt(光n++, 色暫.setHex(色).convertSRGBToLinear());
+}
+// 一個方塊人:o = {x,z,面,步,走,揮,大,白,膚,衣,褲,髮,髮型,…}
+function 人形(o) {
+  const g = o.大 || 1, s = Math.sin(o.面) * g, c = Math.cos(o.面) * g, 根 = 暫.R.set(c, 0, s, o.x, 0, g, 0, o.y || 0, -s, 0, c, o.z, 0, 0, 0, 1);
+  const 件 = (x, y, z, a, b, d, 色, 彎 = 0, 軸 = 0) => {     // 彎 = 前後擺動角度，軸 = 轉動點離中心多高
+    if (亮n >= 1400) return; const k = Math.cos(彎), j = Math.sin(彎), L = 暫.L;
+    L.set(a, 0, 0, x, 0, k * b, -j * d, y + 軸 - 軸 * k, 0, j * b, k * d, z - 軸 * j, 0, 0, 0, 1); 暫.M.multiplyMatrices(根, L);
+    亮盒.setMatrixAt(亮n, 暫.M); 亮盒.setColorAt(亮n++, 色暫.setHex(o.白 > 0 ? 0xffffff : 色).convertSRGBToLinear()); if (o.白 > 0) 色暫.setRGB(3, 3, 3), 亮盒.setColorAt(亮n - 1, 色暫);
+  };
+  const w = o.走 ? Math.sin(o.步) * .7 : 0, 揮 = o.揮 > 0 ? -2.6 + (1 - o.揮 / .25) * 2.4 : o.舉 ? -2.8 : -w;
+  件(-.17, .32, 0, .28, .64, .3, o.褲, w, .32); 件(.17, .32, 0, .28, .64, .3, o.褲, -w, .32);
+  件(0, .95, 0, .72, .7, .4, o.衣); 件(0, .68, 0, .75, .12, .43, o.帶 || 0x2b2436);
+  件(0, 1.1, .2, .16, .4, .04, o.領 || 0xffffff);
+  件(-.48, .98, 0, .24, .64, .3, o.衣, o.舉 ? -2.8 : w, .28); 件(.48, .98, 0, .24, .64, .3, o.衣, 揮, .28);
+  件(-.48, .62, 0, .2, .16, .22, o.膚, o.舉 ? -2.8 : w, .64);
+  件(0, 1.62, 0, .62, .6, .58, o.膚);
+  件(-.15, 1.62, .3, .11, .16, .03, o.眼 || 0x1d1a2a); 件(.15, 1.62, .3, .11, .16, .03, o.眼 || 0x1d1a2a);
+  if (o.牙) { 件(-.1, 1.42, .3, .06, .1, .04, 0xffffff); 件(.1, 1.42, .3, .06, .1, .04, 0xffffff); }
+  const h = o.髮;
+  if (o.髮型 !== 9) { 件(0, 1.96, -.02, .68, .16, .66, h); 件(0, 1.7, -.3, .66, .5, .1, h); }
+  switch (o.髮型) {
+    case 0: 件(0, 1.84, .3, .62, .14, .06, h); break;                                             // 短瀏海
+    case 1: 件(0, 2.16, 0, .3, .3, .3, h); break;                                                  // 丸子頭
+    case 2: 件(0, 1.25, -.36, .3, .9, .14, h); break;                                              // 長馬尾
+    case 3: 件(-.4, 1.5, 0, .14, .7, .3, h); 件(.4, 1.5, 0, .14, .7, .3, h); break;                // 雙馬尾
+    case 4: 件(0, 2.2, 0, .14, .4, .6, h); break;                                                  // 雞冠頭
+    case 5: 件(-.2, 2.12, 0, .16, .3, .16, h); 件(.2, 2.15, .1, .16, .34, .16, h); 件(0, 2.2, -.2, .16, .36, .16, h); break;  // 刺刺頭
+    case 6: 件(0, 2.1, 0, .84, .4, .84, h); break;                                                 // 爆炸頭
+    case 7: 件(.12, 1.78, .3, .4, .3, .06, h); break;                                              // 遮一眼
+    case 8: 件(0, 1.4, -.3, .74, 1.1, .14, h); 件(-.34, 1.5, .05, .08, .8, .5, h); 件(.34, 1.5, .05, .08, .8, .5, h); break;  // 長直髮
+    case 9: 件(0, 2.0, .1, .1, .26, .1, h); break;                                                 // 一根毛
+  }
+  if (o.角) { const n = o.角色 || 0xf3e2b8; if (o.角 === 1) { 件(0, 2.14, .24, .14, .34, .14, n); 件(0, 2.36, .28, .08, .16, .08, n); } else for (const i of [-1, 1]) { 件(i * .24, 2.16, .16, .15, .34, .15, n); 件(i * .3, 2.42, .16, .1, .24, .1, n); } }
+  if (o.華) { for (const i of [-1, 1]) { 件(i * .5, 1.36, 0, .36, .16, .46, o.華); 件(i * .22, .45, .2, .28, .5, .06, o.衣); } 件(0, .68, .23, .24, .2, .05, o.華); }
+  if (o.披) 件(0, .82, -.28, .84, 1.15, .08, o.披, .12 + (o.走 ? .22 : 0), .5);
+  if (o.鬍) 件(0, 1.28, .3, .36, .44, .08, 0xf4f4f4);
+  if (o.刀) { 件(.48, .62, .12, .1, .1, .3, 0x33294a, 揮, .64); 件(.48, .62, .85, .07, .13, 1.2, o.刀, 揮, .64); }
+  else 件(.48, .62, 0, .2, .16, .22, o.膚, 揮, .64);
+  if (o.爪) for (const i of [-.06, .06]) 件(.48 + i, .48, .1, .05, .26, .07, o.爪, 揮, .78);
+}
+const 髮色 = [0x2b2436, 0x5a3820, 0x6e6e80, 0x8a3b3b, 0x33506e, 0x4b6b45, 0x7a5a90, 0xa8763f, 0xd8d8e4, 0x1f1f28];
+const 隊色 = [0xd9483a, 0x3a78c9, 0xe0b030];
+function 畫手(p, 人, 力) {   // 第一人稱：畫面右下角看得到自己的武器
+  const s = Math.sin(轉角), c = Math.cos(轉角), k = p.揮 > 0 ? 1 - p.揮 / .25 : 0, 側 = -.5 + k * .9, 前 = .95 + Math.sin(k * 3.14) * .3, 晃 = p.走 ? Math.sin(p.步) * .03 : 0;
+  const 位 = (f, r) => [鏡.position.x + s * f + c * r, 鏡.position.z + c * f - s * r], y = 鏡.position.y - .5 + 晃;
+  if (人) { let [x, z] = 位(前, 側); 光(x, y + .28, z, .05, .62, .1, 力 || 0xc79a62, 轉角); 光(x, y - .04, z, .2, .05, .12, 0xf3c04b, 轉角); 光(x, y - .14, z, .08, .18, .1, 0x33294a, 轉角); 光(x, y - .24, z, .15, .14, .16, 0xf2c9a0, 轉角); }
+  else for (let i = 0; i < 3; i++) { const [x, z] = 位(前, 側 + (i - 1) * .1); 光(x, y + .1, z, .04, .3, .06, 力 || 0xffffff, 轉角); if (i === 1) 光(x, y - .12, z, .3, .18, .18, 0xc9b8e8, 轉角); }
+}
+function 畫角色() {
+  const p = S.玩家, 人 = S.陣營 === '人', 力 = S.力量 ? 力量表[S.力量].色 : 0;
+  if (視角 === 2) 畫手(p, 人, 力);
+  else if (!(p.無敵 > 0 && p.白 <= 0 && Math.sin(S.總時 * 40) > .3 && 場景.目前 === 'play'))
+    人形(人 ? { ...p, 膚: 0xf2c9a0, 衣: 0x2f4f8f, 褲: 0x2b2c44, 髮: 0x2b2436, 髮型: 5, 領: 0xffffff, 帶: 力 || 0xffffff, 刀: 力 || 0xb98a55, 披: S.階 <= 5 ? 0xf6eeda : 0 }
+      : { ...p, 膚: 0xc9b8e8, 衣: 0x5b2f7a, 褲: 0x2b2436, 髮: 0xf0f0ff, 髮型: 5, 眼: 0xff4a4a, 角: 2, 角色: 力 || 0xf3e2b8, 牙: 1, 帶: 力 || 0xf3c04b, 爪: 力 || 0xffffff, 披: S.階 <= 5 ? 0x2b1f3a : 0 });
+  人形(人 ? { ...S.師傅, 膚: 0xe8bd94, 衣: 0x5d7a5a, 褲: 0x3a4a3c, 髮: 0xf4f4f4, 髮型: 1, 鬍: 1, 刀: 0xdfe6f2 } : { ...S.師傅, 膚: 0xa9c7b0, 衣: 0x7a3a5a, 褲: 0x3a2434, 髮: 0xe8e8f8, 髮型: 8, 角: 1, 眼: 0xffb02a, 爪: 0xffffff });
+  const 畫隊 = (m, i) => 人形(人 ? { ...m, 膚: [0xf2c9a0, 0xd9a577, 0xf6d5b5][i], 衣: 隊色[i], 褲: 0x2b2c44, 髮: 髮色[[1, 0, 7][i]], 髮型: [3, 0, 2][i], 刀: 0xdfe6f2 } : { ...m, 膚: [0xe08a80, 0x86a8e0, 0xe8d080][i], 衣: 0x3a2f55, 褲: 0x2b2436, 髮: 隊色[i], 髮型: [4, 6, 2][i], 角: 1, 牙: 1, 爪: 0xffffff });
+  S.隊員.forEach(m => 畫隊(m, m.號));
+  隊位.forEach((q, i) => { if (S.天 >= q.天 && !S.隊員.some(m => m.號 === i)) { 畫隊({ x: q.x, z: q.z, 面: 向(q, p), 步: 0 }, i); 光(q.x, 3 + Math.sin(S.總時 * 4) * .15, q.z, .22, .5, .22, 0xf3c04b); 光(q.x, 2.5 + Math.sin(S.總時 * 4) * .15, q.z, .22, .22, .22, 0xf3c04b); } });
+  if (村民在()) S.村民.forEach(v => 人形(人 ? { ...v, 膚: 0xf2c9a0, 衣: [0x8f6f4a, 0x6f8f8a, 0xa86a6a, 0x7a7ab0, 0x8a9a5a, 0xb08a4a][v.款], 褲: 0x4a4048, 髮: 髮色[v.款], 髮型: v.款 } : { ...v, 大: .85, 膚: 0xb8c0d8, 衣: [0x8f6f4a, 0x6f8f8a, 0xa86a6a, 0x7a7ab0, 0x8a9a5a, 0xb08a4a][v.款], 褲: 0x4a4048, 髮: 髮色[v.款], 髮型: v.款, 角: 1 }));
+  for (const e of S.敵) {
+    if (e.隱 > 0) continue; const 舉 = e.態 === '蓄' || e.態 === '丟備' || e.態 === '圈備', 敵人 = !人;   // 敵人是劍士還是鬼
+    const b = { ...e, 舉, 白: e.白 > 0 || (e.態 === '衝備' && Math.sin(S.總時 * 30) > .4) ? 1 : 0, y: e.生 > 0 ? -e.生 * 3 : e.招名 === '跳砸' && e.態 === '圈備' ? Math.sin(夾(1 - e.時, 0, 1) * 3.14) * 3 : 0 };
+    if (e.招名 === '旋轉' && e.態 === '圈備') b.面 += S.總時 * 18;
+    if (e.級 === '超低') 人形(敵人 ? { ...b, 膚: 0xf2c9a0, 衣: 0x6f7f9a, 褲: 0x3d4456, 髮: 髮色[e.號], 髮型: e.號, 刀: 0xc9ced8 } : { ...b, 膚: 0xa8b8a0, 衣: 0x5f5a6e, 褲: 0x403c4c, 髮: 髮色[e.號], 髮型: e.號, 眼: 0xff3a3a, 牙: 1 });
+    else if (e.級 === '低') 人形({ ...b, 大: 1.25, 膚: 敵人 ? 0xf2c9a0 : [0xe0a8a8, 0xb8b0a0, 0xa8d0b0, 0xb8b8e0, 0xe0c898, 0xa0d0d0][e.號], 衣: 低色[e.號], 褲: 0x2b2436, 髮: 髮色[(e.號 * 3 + 2) % 10], 髮型: [4, 6, 1, 7, 3, 5][e.號], 角: 敵人 ? 0 : 1, 眼: 敵人 ? 0 : 0xffd12a, 牙: !敵人, 華: 0xe8c15a, 刀: 敵人 ? 0xeef3ff : 0 });
+    else if (e.級 === '高') { const c = 力量表[高力[e.號]].色; 人形({ ...b, 大: 1.5, 膚: 敵人 ? 0xf2c9a0 : 0xe6e0f5, 衣: [0x7a1f1a, 0x1a3f7a, 0x1f6a4a, 0x5a4a14, 0x5a3a20, 0x4a7a9a][e.號], 褲: 0x1d1a2a, 髮: c, 髮型: [5, 8, 2, 4, 6, 8][e.號], 角: 敵人 ? 0 : 2, 角色: c, 眼: c, 牙: !敵人, 華: 0xffdf7a, 披: c, 刀: 敵人 ? c : 0 }); for (let i = 0; i < 6; i++) { const a = S.總時 * 2.4 + i * 1.047; 光(e.x + Math.sin(a) * 1.5, 1.4 + Math.sin(a * 2) * .7, e.z + Math.cos(a) * 1.5, .2, .2, .2, c, a); } }
+    else { 人形({ ...b, 大: 1.15, 膚: 敵人 ? 0xf2c9a0 : 0xe8d8d0, 衣: 0x6b6470, 褲: 0x3a3640, 髮: 0x2b2436, 髮型: 0, 眼: 0xe04fc0, 牙: !敵人, 刀: 敵人 ? 0xe04fc0 : 0 }); for (let i = 0; i < 5; i++) { const a = -S.總時 * 3 + i * 1.256; 光(e.x + Math.sin(a), .3 + (S.總時 * 1.5 + i * .4) % 2.4, e.z + Math.cos(a), .14, .3, .14, 0xe04fc0, a); } }
+    const 高 = e.級 === '高' ? 4.2 : e.級 === '低' ? 3.5 : 2.7;
+    if (e.態 === '累' && e.級 !== '超低') for (let i = 0; i < 4; i++) { const a = S.總時 * 5 + i * 1.57; 光(e.x + Math.sin(a) * .7, 高 - .1, e.z + Math.cos(a) * .7, .2, .2, .2, 0xffe14a, a); }
+    if (e.級 !== '王' && e.血 < e.滿 || e.級 === '低' || e.級 === '高') { const w = e.級 === '超低' ? 1 : 2, k = 夾(e.血 / e.滿, 0, 1); const 轉 = 視角 ? 轉角 + Math.PI : 0, tc = Math.cos(轉), ts = Math.sin(轉), o = -w * (1 - k) / 2; 光(e.x, 高, e.z, w + .1, .2, .06, 0x1d1a2a, 轉); 光(e.x + tc * o + ts * .06, 高, e.z - ts * o + tc * .06, w * k, .13, .06, 0xe5483a, 轉); }
+    if (e.態 === '衝備') for (let i = 1; i < 8; i++) 光(e.x + Math.sin(e.面) * i, .12, e.z + Math.cos(e.面) * i, .5, .04, .6, 0xff5a4a, e.面);
+    if (e.燒 > 0) 光(e.x + 亂(-.3, .3), 亂(.5, 2), e.z + .3, .2, .3, .2, 0xff8a2a);
+  }
+}
+function 畫特效() {
+  const T = S ? S.總時 : 0;
+  for (const c of S.圈) { const k = 1 - c.延 / c.長, n = Math.ceil(c.r * 8); for (let i = 0; i < n; i++) { const a = i / n * 6.283; 光(c.x + Math.sin(a) * c.r, .1, c.z + Math.cos(a) * c.r, .5, .06, .16, 0xff4a3a, a); } for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283 + T; 光(c.x + Math.sin(a) * c.r * k * .8, .09, c.z + Math.cos(a) * c.r * k * .8, .45, .05, .45, c.色, a); } }
+  for (const b of S.彈) { 光(b.x, 1, b.z, .5, .5, .5, b.色, b.t * 9); 光(b.x - b.vx * .05, 1, b.z - b.vz * .05, .32, .32, .32, 0xffffff, b.t * 9); }
+  for (const b of S.球) { const y = .9 + Math.sin(T * 3 + b.x) * .2; 光(b.x, y, b.z, .38, .38, .38, 0x6fdcff, T * 2); 光(b.x, y + .5, b.z, .12, .12, .12, 0xffffff, T); 光(b.x, .1, b.z, .9, .04, .9, 0x3f9ad0, T); }
+  for (const q of S.粒子) { const k = q.大 * (1 - q.t / q.長 * .7); 光(q.x, q.y, q.z, k, k, k, q.色, q.t * 6); }
+  const p = S.玩家;
+  if (p.揮 > 0) { const k = 1 - p.揮 / .25, 色 = S.力量 ? 力量表[S.力量].色 : 0xffffff, r = SETTINGS.揮刀距離 - .5 + (S.力量 === '風' ? .8 : 0); for (let i = 0; i < 9; i++) { const a = p.面 + 1.1 - 2.2 * 夾(k * 1.3 - i * .045, 0, 1); 光(p.x + Math.sin(a) * r, 1, p.z + Math.cos(a) * r, .5 - i * .04, .16, .5 - i * .04, i < 3 ? 0xffffff : 色, a); } }
+  近藏 = 視角 === 2;
+  for (const f of S.特效) {
+    const c = 力量表[f.種].色, k = f.t / f.長, s = Math.sin(f.面), o = Math.cos(f.面), 前 = f.t * 13, 位 = (d, 側) => [f.x + s * d + o * 側, f.z + o * d - s * 側];
+    if (f.種 === '火') for (let i = 0; i < 70; i++) { const d = 前 - (i % 7) * .9, q = (Math.floor(i / 7) - 4.5) * .95; if (d < 0) continue; const [x, z] = 位(d, q), h = (1.2 + Math.abs(Math.sin(T * 14 + i * 2)) * 1.8) * (1 - (i % 7) * .1); 光(x, h / 2, z, .7, h, .7, [0xffd23a, 0xff8a2a, 0xf2451f][i % 3], T * 3 + i); }
+    else if (f.種 === '水') for (let i = 0; i < 80; i++) { const 層 = i % 8, q = (Math.floor(i / 8) - 4.5) * 1, d = 前 - 層 * .55 + (層 > 5 ? 2.6 : 0); if (d < 0) continue; const [x, z] = 位(d, q), h = 層 > 5 ? .5 : 3.4 - 層 * .5 + Math.sin(T * 9 + q) * .3; 光(x, 層 > 5 ? 3.2 - (層 - 6) * .4 : h / 2, z, 1, h, .6, 層 === 0 || 層 > 5 ? 0xe8f8ff : [0x2f7fe0, 0x3aa0ff, 0x6fc4ff][i % 3], f.面); }
+    else if (f.種 === '風') for (let i = 0; i < 66; i++) { const y = i / 66 * 5.5, r = .5 + y * .55, a = T * 13 + i * .9, [x, z] = 位(前, Math.sin(T * 4) * 1); 光(x + Math.sin(a) * r, y, z + Math.cos(a) * r, .55, .22, .4, i % 3 ? c : 0xffffff, a); }
+    else if (f.種 === '雷') for (let j = 0; j < 6; j++) { const t0 = .2 + j * .16; if (f.t < t0 || f.t > t0 + .22) continue; const a = j * 2.4, r = j ? 3.2 : 0; let x = f.目x + Math.sin(a) * r, z = f.目z + Math.cos(a) * r; for (let y = 0; y < 14; y++) 光(x + Math.sin(y * 5 + j) * .4, y * .75, z, .34, .85, .34, y % 3 ? c : 0xffffff, y); 光(x, .1, z, 3, .06, 3, 0xfff6b0, a); }
+    else if (f.種 === '地') { const 升 = 夾(f.t * 4, 0, 1) * (k > .8 ? (1 - k) * 5 : 1), 握 = 夾((f.t - .4) * 5, 0, 1), X = f.目x, Z = f.目z, y = -3 + 升 * 3; 光(X, y + .5, Z, 3, 1.4, 2.6, 0x8a5f38); 光(X, y - .6, Z, 2, 2, 2, 0x74502e); for (let i = 0; i < 4; i++) { const fx = X - 1.2 + i * .8; for (let g = 0; g < 4; g++) { const b = 握 * g * .55; 光(fx, y + 1.5 + g * .75 * Math.cos(b * .8), Z - 1.3 + Math.sin(b) * 1.3 * (g / 2), .66, .8, .66, g % 2 ? 0xb9814a : 0xa87040); } } for (let g = 0; g < 3; g++) 光(X + 1.9 - 握 * g * .5, y + 1 + g * .6, Z + .9, .7, .7, .7, 0xb9814a); }
+    else if (f.種 === '金') for (let i = 0; i < 26; i++) { const a = i * 2.4, r = Math.sqrt(i / 26) * 5, y = Math.max(.9, 11 - (f.t * 26 - i * .35)); if (y > 10.5) continue; const x = f.目x + Math.sin(a) * r, z = f.目z + Math.cos(a) * r; 光(x, y, z, .22, 1.8, .1, i % 3 ? c : 0xffffff, a); 光(x, y + 1, z, .7, .16, .16, 0xb5832c, a); }
+    else for (let i = 0; i < 40; i++) { const a = i * 2.4, r = Math.sqrt(i / 40) * 5.4, h = 夾(f.t * 7 - r * .6, 0, 1) * (1.2 + i % 4 * .7) * (k > .8 ? (1 - k) * 5 : 1); if (h < .05) continue; 光(f.目x + Math.sin(a) * r, h / 2, f.目z + Math.cos(a) * r, .45, h, .45, i % 3 ? c : 0xffffff, a); }
+  }
+}
+function 畫花與燈() {
+  近藏 = false;
+  const T = performance.now() / 1000;
+  花位.forEach((f, i) => { const 滿 = S ? 夾(S.花[i] / SETTINGS.花保護秒數, 0, 1) : 1, n = Math.round(26 * 滿); for (let j = 0; j < n; j++) { const a = j * 2.4, r = Math.sqrt(j / 26) * 2.4, y = 3.1 + (1 - r / 2.6) * 1.5; 光(f.x + Math.sin(a) * r, y, f.z + Math.cos(a) * r, 1.05, .8, 1.05, 花色(j)); } if (滿 > 0) for (let j = 0; j < 7; j++) { const t = (T * .35 + j / 7 + i * .2) % 1, a = j * 1.9 + T * .4; 光(f.x + Math.sin(a) * 2.6, 3.4 * (1 - t), f.z + Math.cos(a) * 2.6, .14, .05, .14, 0xffd0e0, T + j); } });
+  燈籠.forEach(([x, y, z]) => 光(x, y, z, .5, .6, .5, 夜度 > .4 ? 0xffc268 : 0xf0e0c0));
+  for (const s of [-1, 1]) { 光(屋.x + s * 4.4, 1.9, 屋.z + 4.4, .4, .55, .4, 0xffa04a); 光(殿.x + s * 6.6, 2.4, 殿.z + 5, .5, .7, .5, 0xff7a4a); }
+}
+const 夜花 = [0xd98fb6, 0xc67aa6, 0xe8a8c8], 日花 = [0xffc4d8, 0xf7a9c6, 0xffdbe8];
+const 花色 = j => (夜度 > .5 ? 夜花 : 日花)[j % 3];
+
+// ===== 畫面 =====
+const 上字 = {}; function 寫(id, v) { if (上字[id] !== v) { 上字[id] = v; $(id).innerHTML = v; } }
+const 飄元 = []; const 少動 = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion:reduce)').matches;
+let 寬 = 0, 高度 = 0;
+function 畫面(dt = .016) {
+  if (能畫) {
+    const w = window.innerWidth, h = window.innerHeight; if (w !== 寬 || h !== 高度) { 寬 = w; 高度 = h; 畫家.setSize(w, h, false); 鏡.aspect = w / h; 鏡.updateProjectionMatrix(); }
+    const 廣 = S && 視角 === 2 ? (w < h ? 78 : 66) : w < h ? 58 : S && 視角 ? 54 : 45; if (鏡.fov !== 廣) { 鏡.fov = 廣; 鏡.updateProjectionMatrix(); }
+    夜度 += ((S ? (S.相 === '夜' || S.問 && S.相 === '日' && S.時 > 20 ? 1 : 0) : 1) - 夜度) * Math.min(1, dt * 2.5);
+    const 夜色 = new THREE.Color(S && S.王 ? 0x3a1238 : 0x1b2148), 日色 = new THREE.Color(0x9fd4ee); 台.background.copy(日色).lerp(夜色, 夜度); 台.fog.color.copy(台.background);
+    天光.intensity = .82 - 夜度 * .28; 天光.color.setHex(0xffffff).lerp(new THREE.Color(0x92a4ff), 夜度); 日光.intensity = .85 - 夜度 * .4; 日光.color.setHex(0xfff2d8).lerp(new THREE.Color(0x9db4ff), 夜度); 燈們.forEach(l => { l.intensity = 夜度 * 1.5; });
+    亮n = 光n = 0; 畫花與燈();
+    const T = performance.now() / 1000;
+    if (S) {
+      const p = S.玩家, k = Math.min(1, dt * 7); if (距({ x: 鏡x, z: 鏡z }, p) > 15) { 鏡x = p.x; 鏡z = p.z; } 鏡x += (p.x - 鏡x) * k; 鏡z += (p.z - 鏡z) * k;
+      const 抖 = S.震 > 0 && !少動 && 場景.目前 === 'play' ? .14 : 0; 
+      const fs = Math.sin(轉角), fc = Math.cos(轉角);
+      if (視角 === 0) { 鏡.position.set(鏡x + 亂(-抖, 抖), 14.5, 鏡z + 12.5 + 亂(-抖, 抖)); 鏡.lookAt(鏡x, .8, 鏡z); }
+      else if (視角 === 1) {
+        let 退 = 1.4; while (退 < 6.6 && !撞牆(p.x - fs * 退, p.z - fc * 退, .7) && Math.abs(p.x - fs * 退) < 30.5 && Math.abs(p.z - fc * 退) < 30.5) 退 += .2;
+        退距 += (退 - 退距) * (退 < 退距 ? .5 : k * .5); const cx = p.x - fs * 退距, cz = p.z - fc * 退距, 低 = 花位.some(f => Math.hypot(f.x - cx, f.z - cz) < 4.2);
+        鏡高 += ((低 ? 2.1 : 2.4 + 退距 * .3) - 鏡高) * k; 鏡.position.set(cx + 亂(-抖, 抖) * .5, 鏡高, cz + 亂(-抖, 抖) * .5); 鏡.lookAt(p.x + fs * 2, 1.4, p.z + fc * 2);
+      } else { 鏡.position.set(p.x + 亂(-抖, 抖) * .3, 1.75, p.z + 亂(-抖, 抖) * .3); 鏡.lookAt(p.x + fs * 5, 1.45, p.z + fc * 5); }
+      屋頂.visible = !在屋(p); 殿頂.visible = Math.abs(p.x - 殿.x) > 殿.w + 2 || p.z > 殿.z + 殿.d + 2.5;
+      if (視角 === 2) 屋頂.visible = 殿頂.visible = true;
+      if (視角 === 1) { const q = 鏡.position; if (Math.abs(q.x - 屋.x) < 屋.w + 2 && Math.abs(q.z - 屋.z) < 屋.d + 2.2) 屋頂.visible = false; if (Math.abs(q.x - 殿.x) < 殿.w + 2.5 && Math.abs(q.z - 殿.z) < 殿.d + 3) 殿頂.visible = false; }
+      畫角色(); 畫特效(); 近藏 = false;
+      const g = 目標(); if (g.去 && 距(g.去, p) > 4 && 場景.目前 === 'play') { const a = 向(p, g.去), 眼 = 視角 === 2, r = (眼 ? 0 : 1.7) + Math.sin(T * 6) * .15, X = p.x + (眼 ? fs * 3.6 : 0), Z = p.z + (眼 ? fc * 3.6 : 0); 光(X + Math.sin(a) * r, .15, Z + Math.cos(a) * r, .26, .08, .7, 0xffe14a, a); for (const s of [-1, 1]) 光(X + Math.sin(a) * (r + .32) + Math.cos(a) * s * .2, .15, Z + Math.cos(a) * (r + .32) - Math.sin(a) * s * .2, .2, .08, .55, 0xffe14a, a - s * .8); }
+    } else {
+      // 標題畫面：櫻花樹下，劍士和鬼面對面
+      const 移 = w > 800 ? -3.4 : 0; 鏡.position.set(移 + Math.sin(T * .2) * .8, 3.6, 15.5); 鏡.lookAt(移, 3.4, 0); 屋頂.visible = 殿頂.visible = true;
+      人形({ x: -2, z: 4.5, 面: 1.1, 膚: 0xf2c9a0, 衣: 0x2f4f8f, 褲: 0x2b2c44, 髮: 0x2b2436, 髮型: 5, 帶: 0xff6a2b, 刀: 0xff6a2b, 披: 0xf6eeda }); 人形({ x: 2, z: 4.5, 面: -1.1, 大: 1.3, 膚: 0xe6e0f5, 衣: 0x5b2f7a, 褲: 0x1d1a2a, 髮: 0xa8ecff, 髮型: 8, 角: 2, 角色: 0xa8ecff, 眼: 0xff4a4a, 牙: 1, 華: 0xffdf7a, 披: 0xa8ecff, 爪: 0xffffff });
+      光(5.5, 10.5, -16, 4, 4, .2, 0xfff3c8);
+    }
+    const 心 = S ? { x: 鏡x, z: 鏡z } : { x: 0, z: 2 }; 日光.target.position.set(心.x, 0, 心.z); 日光.position.set(心.x - 12, 26, 心.z + 10);
+    亮盒.count = 亮n; 光盒.count = 光n; 亮盒.instanceMatrix.needsUpdate = 光盒.instanceMatrix.needsUpdate = true; 亮盒.instanceColor.needsUpdate = 光盒.instanceColor.needsUpdate = true;
+    畫家.render(台, 鏡);
+  }
+  if (!S) return;
+  圖時 -= dt; if (圖時 <= 0 && 能畫) { 圖時 = .1; 畫地圖(); }
+  const p = S.玩家, 剩 = Math.max(0, Math.ceil((S.相 === '日' ? SETTINGS.白天秒數 : SETTINGS.晚上秒數) - S.時));
+  寫('階', S.階 + ' 級' + (S.力量 ? ' ' + 力量表[S.力量].圖 : '')); 寫('命', '❤️'.repeat(S.命) + '🖤'.repeat(Math.max(0, SETTINGS.命 - S.命))); $('血').style.width = 夾(p.血 / p.滿血 * 100, 0, 100) + '%';
+  寫('進字', S.階 > 1 ? '升級 ' + Math.min(S.進度, 需要()) + '/' + 需要() : '最高階級！'); $('進').style.width = S.階 > 1 ? 夾(S.進度 / 需要() * 100, 0, 100) + '%' : '100%';
+  寫('天', (S.相 === '日' ? '☀️' : '🌙') + ' 第 ' + S.天 + ' 天'); 寫('鐘', (S.相 === '日' ? '天黑還有 ' : '天亮還有 ') + 剩 + ' 秒'); 寫('目標', 目標().字);
+  const 強 = S.王 || S.敵.find(e => e.級 !== '超低' && !e.退); $('王條').hidden = !強; if (強) { 寫('王名', 敵名(強) + (強.級 === '王' ? ' 合體絕招 ' + S.王中 + '/' + SETTINGS.王要中幾次 : '')); $('王血').style.width = (強.級 === '王' ? 100 - S.王中 / SETTINGS.王要中幾次 * 100 : 夾(強.血 / 強.滿 * 100, 0, 100)) + '%'; }
+  寫('大字', S.大字時 > 0 ? S.大字 : ''); const w = 可互動(); $('鈕動').hidden = !w; if (w) 寫('鈕動', w.字);
+  寫('鈕絕', S.階 <= SETTINGS.絕招階級 && S.力量 ? 力量表[S.力量].圖 + '<br>絕招 ' + S.絕剩 : '🔒<br>6 級'); $('鈕絕').className = S.階 <= SETTINGS.絕招階級 && S.絕剩 > 0 && S.相 === '夜' ? '' : '灰';
+  寫('圖字', 大圖 ? '白箭頭是你 ・ <b style="color:#ff7a6a">紅點</b>是'+詞().敵+' ・ <b style="color:#ffe14a">黃圈</b>是要去的地方<br>點一下或按 M 回到遊戲' : '🗺️ 點我放大');
+  寫('提示', 用過鍵盤 ? (視角 ? '⬆️⬇️ 前進後退|⬅️➡️ 轉彎' : '⬆️⬇️⬅️➡️ 走路') + '|空白鍵 攻擊|1 大絕招|E 睡覺、指認|V 視角|M 地圖' : 視角 ? '👆 點一下走過去、點敵人攻擊，左右拖拉可以轉頭' : '👆 鍵盤沒反應？先點一下畫面，或直接點地面走路、點敵人攻擊');
+  if (能畫) S.飄字.forEach((f, i) => {
+    let d = 飄元[i]; if (!d) { d = 飄元[i] = document.createElement('div'); $('飄層').appendChild(d); }
+    const v = new THREE.Vector3(f.x, f.y + (f.話 ? 0 : f.t * 1.4), f.z).project(鏡); d.className = '飄' + (f.話 ? ' 話' : ''); if (d.textContent !== f.字) d.textContent = f.字; d.style.color = f.色; d.style.opacity = f.話 ? 1 : 1 - Math.max(0, f.t / f.長 - .5) * 2; d.style.transform = `translate(${(v.x + 1) / 2 * 寬}px,${(1 - v.y) / 2 * 高度}px) translate(-50%,-50%)`; d.hidden = v.z > 1;
+  });
+  for (let i = S.飄字.length; i < 飄元.length; i++) 飄元[i].hidden = true;
+}
+
+// ===== 主迴圈 =====
+function 更新一幀(dt) { 場景表[場景.目前].更新(dt); }
+let 上次 = performance.now();
+function 迴圈(now) {
+  const dt = Math.min(Math.max(0, (now - 上次) / 1000), .05); 上次 = now;
+  更新一幀(dt); 畫面(dt); if (!globalThis.__停) requestAnimationFrame(迴圈);
+}
+const G = { SETTINGS, S, 場景, 更新一幀, 畫面, keys, 輸入, 開始或重玩, 切場景, safeStorage, 回答, 繼續, 有保護, 在屋, 目標, 需要, 花位, 村, 屋, 殿, 生敵, 開王戰, 最近敵, 距, 隊位, 換視角, 開關地圖, 圖: () => 大圖, 視: () => [視角, 轉角], 轉: a => { 轉角 = a; } };
+globalThis.__GAME = G;
+if (能畫) 建世界();
+切場景('title');
+if (!能畫 && document.body) { const d = document.createElement('p'); d.textContent = '3D 幫手(Three.js)沒有載到，請連上網路後重新打開。'; const 盒 = $('板').querySelector('.盒'); 盒 && 盒.appendChild(d); }
+requestAnimationFrame(迴圈);
+}
+</script>
+</body>
+</html>

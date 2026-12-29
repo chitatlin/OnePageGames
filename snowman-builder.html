@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>推雪堆雪人</title>
+<meta name="claude:search" content="A cosy side-view snow toy in Traditional Chinese, set at dusk with mountains, a lit cabin and a Christmas tree. You drag a small speech-bubble character that pushes snow; some crumbles away and some rolls into snowballs. Lift one ball onto another and the stack grows eyes, a carrot nose and twig arms, then talk and play. Snow keeps piling up while the page is closed and can bury the tree. Also: snowman builder, snowball rolling game, Christmas game.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#2a2458;--paper:#fffdf8;--red:#d8344f;--sky:#2b2d6e}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:linear-gradient(#232760,#7a62ae 60%,#e9e8fb 72%);color:var(--ink);font:16px/1.5 Huninn,"jf-openhuninn","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:var(--paper);cursor:pointer;box-shadow:0 3px 0 #9a94cf}
+button:active{transform:translateY(2px);box-shadow:0 1px 0 #9a94cf}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-4px}
+#c.on{cursor:grabbing}
+header{position:fixed;top:0;left:0;right:0;padding:14px 18px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none;color:#fff}
+header>*{pointer-events:auto}
+h1{margin:0;font-size:26px;line-height:1.15;font-weight:400}
+#depth{margin:2px 0 0;font-size:16px;color:#e4defc}
+header .r{display:flex;gap:4px;--claude-color:#fff}
+</style>
+<canvas id="c" tabindex="0" role="img" aria-label="雪地。拖著小泡推雪，或用左右方向鍵移動、上鍵跳躍。"></canvas>
+<header><div><h1>推雪堆雪人</h1><p id="depth">積雪</p></div>
+<div class="r"><claude-people></claude-people><claude-comment></claude-comment><claude-share></claude-share></div></header>
+
+<style>
+.bub{position:fixed;left:0;top:0;max-width:min(230px,62vw);padding:9px 14px;border-radius:18px;background:var(--paper);pointer-events:none;box-shadow:0 4px 0 #a39cd866;width:max-content;will-change:transform}
+.bub::after{content:"";position:absolute;left:50%;bottom:-8px;margin-left:-8px;border:8px solid transparent;border-top-color:var(--paper);border-bottom:0}
+.bub b{display:block;font-size:13px;font-weight:400;color:#a5253c}
+#toast{position:fixed;left:50%;top:84px;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);padding:12px 20px;border-radius:22px;background:#2a2458;color:#fff;text-align:center;pointer-events:none}
+</style>
+<div id="bubs" aria-live="polite"></div>
+<div id="toast" role="status" hidden></div>
+
+<style>
+.dock{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:9px;width:max-content;max-width:calc(100vw - 24px)}
+.panel{display:block;width:min(480px,calc(100vw - 24px));padding:16px 18px 18px;border-radius:26px;background:var(--paper);box-shadow:0 6px 0 #9a94cf}
+.panel button{background:#ebe8fb;box-shadow:none}
+.panel button[aria-pressed=true]{background:var(--ink);color:#fff}
+.panel p{margin:10px 0 6px}
+.panel .top{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:19px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.panel .sw{width:44px;padding:0;border-radius:50%;border:4px solid #fff0}
+.panel .sw[aria-pressed=true]{border-color:var(--ink)}
+.panel .main{background:var(--red);color:#fff}
+#name{flex:1;height:44px;font-size:18px;border:2px solid #cfc9f2;border-radius:14px;padding:0 12px;background:#fff}
+@media(max-width:480px){.panel{padding:12px 14px 14px}.panel button{padding:0 13px}#bar{gap:6px;flex-wrap:nowrap}#bar button{padding:0 11px;font-size:15px;white-space:nowrap}}
+</style>
+<nav class="dock" id="bar" aria-label="工具">
+<button id="bDress">打扮小泡</button><button id="bSnow">雪勢：小雪</button><button id="bSound" aria-pressed="false">聲音：關</button><button id="bReset">重來</button>
+</nav>
+<section class="dock panel" id="dress" aria-label="打扮小泡" hidden>
+<div class="top"><span>打扮小泡</span><button id="dressX">好了</button></div>
+<p>顏色</p><div class="row" id="oBody"></div>
+<p>圍巾</p><div class="row" id="oScarf"></div>
+<p>頭上</p><div class="row" id="oHat"></div>
+<p>用什麼推雪</p><div class="row" id="oTool"></div>
+</section>
+<section class="dock panel" id="man" aria-label="雪人" hidden>
+<div class="top"><input id="name" maxlength="10" aria-label="雪人的名字" autocomplete="off"><button id="manX">關閉</button></div>
+<p id="stat"></p>
+<div class="row"><button class="main" id="mTalk">聊天</button><button id="mFive">擊掌</button><button id="mFight">打雪仗</button><button id="mHat">換帽子</button><button id="mScarf">換圍巾</button><button id="mSplit">拆回雪球</button></div>
+</section>
+<section class="dock panel" id="reset" aria-label="重來" hidden>
+<div class="top"><span>清掉所有雪人和積雪？</span></div>
+<p>雪會回到 45 公分，做好的雪人無法復原。</p>
+<div class="row"><button class="main" id="resetY">清掉重來</button><button id="resetN">先不要</button></div>
+</section>
+
+<script>
+{
+const $=i=>document.getElementById(i),cv=$('c'),g=cv.getContext('2d');
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const TAU=Math.PI*2,rnd=(a=1,b)=>b===undefined?Math.random()*a:a+Math.random()*(b-a),pick=a=>a[Math.random()*a.length|0];
+const cl=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t;
+/* 世界座標：y 向上，1 單位 = 0.5 公分。雪面是 N 條高度 */
+const WW=2600,CW=4,N=WW/CW+1,KEY='snowpush-v1';
+const TREE=78,FALL=[{n:'小雪',live:8,away:24,k:.5},{n:'大雪',live:20,away:48,k:1},{n:'暴風雪',live:60,away:110,k:1.9}];
+const BODY=['#ffb63d','#ff8fa3','#7fd1c4','#b79cf2','#f7f0dc','#7cb7f5'],SCARF=['#d8344f','#1f8a70','#3b4cc0','#f2c230','#8a4fc4'];
+const HATS=['沒有','聖誕帽','毛線帽','高禮帽','水桶','紙皇冠'],TOOLS=['雪鏟','花束','大湯匙'];
+const NAMES='阿圓 冰糖 小寒 湯圓 白玉 大福 霜霜 棉花 麻糬 雪碧 豆花 米糕 北北 奶蓋 冬瓜 芋圓'.split(' ');
+
+/* ---------- 台詞 ---------- */
+const PERSONA=[
+ {n:'害羞',l:['你、你好……我剛長出眼睛，還不太會看人。','可以站近一點嗎？一點點就好。','我剛剛偷偷練習了笑，有笑好嗎？','你推雪的聲音很好聽。','不要一直看我啦，會融化。']},
+ {n:'愛睡',l:['呼……嗯？我沒有睡，我是雪人本來就不動。','雪蓋到脖子的時候最好睡。','再下五公分就叫我起床。','你忙你的，我負責站著。','我夢到我是一顆很大的湯圓。']},
+ {n:'話多',l:['跟你說，我剛剛數雪花，數到四千就被你打斷了！','那棵樹的燈，紅的比黃的多三顆，我確認過。','你知道嗎，我的鼻子聞起來像晚餐。','我有好多話想講，可是我只有一張嘴，而且是石頭做的。','等一下等一下，我還沒講完！好，講完了。']},
+ {n:'愛想',l:['我是一顆雪球的時候，也算是我嗎？','雪一直下，那地面到底在哪裡？','你把我堆起來，所以我有一部分是你走過的路。','不動也是一種陪伴。','如果把我拆開再疊回去，我會記得你嗎？我覺得會。']},
+ {n:'貪吃',l:['我的鼻子是紅蘿蔔。我每天都在忍耐。','今天的雪吃起來有一點甜。','小屋煙囪飄出來的，是不是烤地瓜？','拜託幫我換個餅乾鼻子，不行嗎？','雪加煉乳，考慮一下。']}];
+const SAY={
+ tiny:['我的頭是不是有點小？沒關係，煩惱也比較小。','風一吹我的頭就涼得特別快。'],
+ huge:['我站在這裡，月亮都要繞路。','你推了多久才把我推這麼大？辛苦了！'],
+ near:['嗨，小泡！','你來啦。','要不要玩？點我一下。','今天的雪很適合推。'],
+ cap:['我頭上是不是積了什麼？點我，我抖掉！','頭好重，雪又積起來了。'],
+ back:['你回來了！雪積了好多。','我一直站在這裡等你，真的一步都沒動。','你不在的時候，雪都沒有停。'],
+ five:['耶！擊掌！','啪！小心我的樹枝。','再一次再一次！'],
+ fight:['看招！','接好喔！','這顆很軟，別怕。','嘿！'],
+ hat:['適合我嗎？','頭變暖了，好危險。','我覺得我看起來很重要。'],
+ scarf:['圍巾耶！我有脖子嗎？','這個顏色我喜歡。'],
+ born:['咦……我看得見了！','有手了！我有手了！','你好，是你把我推出來的嗎？'],
+ duo:[['你站多久了？','跟你一樣久，再多一場雪。'],['你的鼻子比我長。','這是天氣冷的關係。'],['要不要交換圍巾？','我沒有手可以解開。'],['今天有誰來？','小泡啊，一直都是小泡。'],['我們來比誰不動。','好，你先。……你輸了，你講話了。'],['聖誕老人看得到我們嗎？','雪再高一點，他就會撞到我們。']]};
+
+/* ---------- 狀態 ---------- */
+let treeCov=null,S,h=new Float32Array(N),pend=0,crumbs=[],shots=[],sparks=[],bubs=[],sel=null,fight=null,step=0,lastDuo=0,born0=0;
+const hero={x:1240,y:0,vx:0,vy:0,dir:1,walk:0,load:0,idle:0,hold:null,squash:0,hit:0,auto:null,blink:3,sayT:0};
+const ix=x=>cl(Math.round(x/CW),0,N-1);
+const surf=(x,w=0)=>{const a=ix(x-w),b=ix(x+w);let s=0;for(let i=a;i<=b;i++)s+=h[i];return s/(b-a+1)};
+const area=r=>Math.PI*r*r,rad=a=>Math.sqrt(a/Math.PI);
+function take(x,w,a){const p=ix(x-w),q=ix(x+w),d=a/((q-p+1)*CW);let got=0;for(let i=p;i<=q;i++){const t=Math.min(d,Math.max(0,h[i]-14));h[i]-=t;got+=t*CW}return got}
+function give(x,a){const c=ix(x),k=[.1,.2,.4,.2,.1];for(let i=-2;i<=2;i++)h[cl(c+i,0,N-1)]+=a*k[i+2]/CW}
+const mkBall=(x,r)=>({x,r,y:0,vx:0,vy:0,rot:rnd(TAU),fall:false,near:0,seed:rnd(99)});
+const mkMan=(x,parts,o={})=>({x,parts,name:pick(NAMES.filter(n=>!S.men.some(m=>m.name===n)))||'雪人',p:rnd(PERSONA.length)|0,hat:0,scarf:-1,cap:0,age:0,tilt:0,tv:0,wave:0,blink:rnd(1,4),greet:0,li:rnd(5)|0,...o});
+function fresh(){
+ S={v:1,ts:Date.now(),fall:0,sound:false,step:0,style:{body:0,scarf:0,hat:1,tool:0},balls:[],men:[]};
+ for(let i=0;i<N;i++)h[i]=88+9*Math.sin(i*.021)+5*Math.sin(i*.057+2);
+ S.men.push(mkMan(1010,[58,36],{name:'湯圓',p:4,hat:2,scarf:1,age:9}));S.balls.push(mkBall(1520,40));
+ Object.assign(hero,{x:1240,y:surf(1240),vx:0,vy:0,load:0,hold:null});step=0;pend=0;crumbs=[];shots=[];
+}
+/* ---------- 存檔：本機一份，登入時另存一份私人雲端 ---------- */
+let cloud=null,busy=false,touched=false;
+const pack=()=>{const lo=Math.min(...h);return{v:1,ts:Date.now(),fall:S.fall,sound:S.sound,step,style:{...S.style},lo,h:Array.from(h,v=>Math.round(v-lo)).join(','),pend,hx:Math.round(hero.x),
+ balls:[...S.balls].map(b=>({x:Math.round(b.x),r:+b.r.toFixed(1)})),
+ men:S.men.map(m=>({x:Math.round(m.x),parts:m.parts.map(r=>+r.toFixed(1)),name:m.name,p:m.p,hat:m.hat,scarf:m.scarf,cap:+m.cap.toFixed(1)}))}};
+function unpack(d){
+ const a=String(d.h).split(',').map(Number);if(a.length!==N||a.some(v=>!isFinite(v)))return false;
+ S={v:1,ts:+d.ts||Date.now(),fall:cl(d.fall|0,0,2),sound:!!d.sound,style:{body:0,scarf:0,hat:1,tool:0,...d.style},balls:[],men:[]};
+ for(let i=0;i<N;i++)h[i]=a[i]+(+d.lo||0);
+ S.balls=(d.balls||[]).map(b=>mkBall(+b.x,+b.r));
+ for(const m of d.men||[])S.men.push(mkMan(+m.x,m.parts.map(Number),{name:String(m.name).slice(0,10),p:cl(m.p|0,0,4),hat:m.hat|0,scarf:m.scarf|0,cap:+m.cap||0,age:9}));
+ step=d.step|0;pend=+d.pend||0;hero.x=cl(+d.hx||1240,60,WW-60);hero.y=surf(hero.x);hero.hold=null;hero.load=0;return true}
+function save(up){const d=pack();S.ts=d.ts;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}
+ if(up&&cloud&&!busy&&touched){busy=true;touched=false;cloud.set(d).catch(()=>{}).finally(()=>busy=false)}}
+function away(){
+ const ms=Date.now()-S.ts;S.ts=Date.now();if(!(ms>20000))return;
+ const min=ms/6e4,add=FALL[S.fall].away*min/60+14*(1-Math.exp(-min/5));pend+=add;
+ const t=min<60?Math.max(1,Math.round(min))+' 分鐘':min<2880?(min/60).toFixed(min<600?1:0)+' 小時':Math.round(min/1440)+' 天';
+ toast(`你離開了 ${t}，雪又積了 ${Math.max(1,Math.round(add/2))} 公分`,6);
+ const m=near(hero.x);if(m)setTimeout(()=>say(m,pick(SAY.back)),3200);
+}
+const near=x=>S.men.reduce((a,m)=>!a||Math.abs(m.x-x)<Math.abs(a.x-x)?m:a,null);
+
+/* ---------- 說話 ---------- */
+function say(who,t,sec){
+ let b=bubs.find(b=>b.who===who);if(!b){b={who,el:document.createElement('div')};b.el.className='bub';$('bubs').append(b.el);bubs.push(b)}
+ b.el.textContent='';if(who!==hero){const n=document.createElement('b');n.textContent=who.name;b.el.append(n)}
+ b.el.append(t);b.w=b.el.offsetWidth;b.hh=b.el.offsetHeight;b.t=sec||2.4+t.length*.13;if(who!==hero)who.wave=Math.max(who.wave,.8)}
+function chat(m){
+ const R=m.parts,ratio=R[R.length-1]/R[0],c=[];
+ if(m.cap>9)return shake(m);
+ if(ratio<.38&&Math.random()<.25)c.push(...SAY.tiny);if(R[0]>95&&Math.random()<.25)c.push(...SAY.huge);
+ if(c.length)return say(m,pick(c));
+ const L=PERSONA[m.p].l;say(m,L[m.li++%L.length])}
+function shake(m){const k=manGeo(m),t=k[k.length-1];for(let i=0;i<14;i++)crumb(m.x+rnd(-t.r,t.r),t.y+t.r,rnd(-120,120),rnd(20,160),m.cap*2);m.cap=0;m.tv+=calm?0:3;say(m,'呼，抖乾淨了！')}
+let tt=0;function toast(t,s=3){$('toast').textContent=t;$('toast').hidden=false;tt=s}
+
+/* ---------- 聲音 ---------- */
+let ac,nb;
+function sfx(k,v=1){if(!S.sound)return;try{
+ ac??=new AudioContext;if(!nb){nb=ac.createBuffer(1,ac.sampleRate*.3,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=rnd(-1,1)}
+ const t=ac.currentTime,G=ac.createGain();G.connect(ac.destination);
+ if(k==='crunch'){const s=ac.createBufferSource(),f=ac.createBiquadFilter();s.buffer=nb;f.type='bandpass';f.frequency.value=rnd(700,1500);s.connect(f).connect(G);G.gain.setValueAtTime(.12*v,t);G.gain.exponentialRampToValueAtTime(.001,t+.09);s.start(t,rnd(.15),.1)}
+ else{const o=ac.createOscillator();o.type='sine';o.frequency.setValueAtTime(k,t);o.frequency.exponentialRampToValueAtTime(k*1.5,t+.1);o.connect(G);G.gain.setValueAtTime(.14*v,t);G.gain.exponentialRampToValueAtTime(.001,t+.25);o.start(t);o.stop(t+.26)}
+}catch(e){}}
+
+/* ---------- 雪屑、雪球、疊雪人 ---------- */
+const crumb=(x,y,vx,vy,a)=>{if(crumbs.length<420)crumbs.push({x,y,vx,vy,a,r:cl(Math.sqrt(a)*.55,1.6,7)});else give(x,a)};
+const spark=(x,y,n)=>{for(let i=0;i<n;i++)sparks.push({x,y,vx:rnd(-150,150),vy:rnd(40,230),t:rnd(.5,1),c:pick(['#ffd45e','#fff','#ff8fa3'])})};
+function manGeo(m){let y=surf(m.x,m.parts[0]*.4)+m.parts[0]*.86;const o=[{y,r:m.parts[0]}];for(let i=1;i<m.parts.length;i++){y+=(m.parts[i-1]+m.parts[i])*.79;o.push({y,r:m.parts[i]})}return o}
+const ballY=b=>surf(b.x,b.r*.4)+b.r*.9;
+/* 小的那顆永遠跳到大的上面 */
+function hop(s,to){s.hop={t:0,x:s.x,y:s.y,to};s.vx=0;s.fall=false;if(hero.hold===s)hero.hold=null;sfx(330)}
+/* 只有「拿起來、從上面放下」才會疊；推去撞只會把對方推走 */
+function under(b,from){
+ const busy=o=>S.balls.some(q=>q.hop&&(q.hop.to===o||q===o));
+ for(const m of S.men)if(m.parts.length<3&&b.r<m.parts[0]*.98&&!busy(m)&&Math.abs(m.x-b.x)<m.parts[0]*.85&&from>manGeo(m)[0].y+m.parts[0]*.5)return m;
+ for(const o of S.balls)if(o!==b&&!o.fall&&!busy(o)&&Math.abs(o.x-b.x)<Math.max(o.r,b.r)*.85&&from>o.y+o.r*.6)return o}
+function stack(b){
+ const o=under(b,b.from??b.y);if(!o)return;
+ if(o.parts){const k=manGeo(o),t=k[k.length-1];if(b.y>t.y+t.r+b.r)return;hop(b,o)}
+ else{if(b.y>o.y+o.r+b.r)return;if(b.r<o.r)hop(b,o);else{b.fall=false;b.x=o.x;b.y=ballY(b);hop(o,b)}}
+ return true}
+function shove(b,d,n=0){
+ for(const o of S.balls){if(o===b||o.hop||o.fall||o===hero.hold||n>5)continue;const gap=2*Math.sqrt(o.r*b.r),q=(o.x-b.x)*d;
+  if(q>0&&q<gap){const x=cl(b.x+d*gap,o.r,WW-o.r),m=x-o.x;if(m*d>0){o.x=x;o.rot+=m/o.r;grow(o,Math.abs(m),d);shove(o,d,n+1)}b.x=cl(o.x-d*2*Math.sqrt(o.r*b.r),b.r,WW-b.r)}}}
+function landHop(b){
+ const to=b.hop.to;S.balls=S.balls.filter(o=>o!==b);
+ if(to.parts){to.parts=[...to.parts,b.r].sort((p,q)=>q-p);to.tv+=calm?0:2;say(to,'我長高了！')}
+ else{S.balls=S.balls.filter(o=>o!==to);const m=mkMan(to.x,[to.r,b.r],{hat:Math.random()<.35?1+(rnd(5)|0):0,scarf:Math.random()<.5?rnd(5)|0:-1});S.men.push(m);
+  if(step<3){step=3;setTimeout(()=>say(hero,'做好了！點他一下，可以聊天跟玩。',6),4200)}}
+ for(let i=0;i<16;i++)crumb(b.x+rnd(-b.r,b.r),b.y-b.r*.6,rnd(-150,150),rnd(20,140),4);
+ sfx(220);touched=true}
+function split(m){const k=manGeo(m);S.men=S.men.filter(o=>o!==m);bubs.filter(b=>b.who===m).forEach(b=>b.t=0);let x=m.x,dir=m.x<WW-500?1:-1;
+ k.forEach((q,i)=>{if(i)x+=dir*(2*Math.sqrt(k[i-1].r*q.r)+34);const b=mkBall(cl(x,q.r,WW-q.r),q.r);b.y=ballY(b);S.balls.push(b)});select(null);touched=true}
+
+/* ---------- 更新 ---------- */
+const ptr={on:false,sx:0,sy:0,mode:'',ob:null,x0:0,y0:0,moved:false},keys={};
+let view={s:1,w:1,h:1,W:0,H:0},cam={x:0,y:0};
+const toW=(sx,sy)=>[cam.x+sx/view.s,cam.y+(view.H-sy)/view.s];
+function update(dt,T){
+ /* 下雪 */
+ const F=FALL[S.fall];let add=F.live*dt/60;if(pend>0){const p=Math.min(pend,Math.max(pend*dt*1.1,dt*2));pend-=p;add+=p}
+ for(let i=0;i<N;i++)h[i]+=add;for(const m of S.men)m.cap=Math.min(m.cap+add*.22,m.parts[m.parts.length-1]*.62);
+ if(Math.random()<dt*3*F.k)give(rnd(WW),rnd(4,14));
+ for(let k=0;k<2;k++)for(let i=0;i<N-1;i++){const d=h[i]-h[i+1];if(d>3.6){const m=(d-3.6)*.35;h[i]-=m;h[i+1]+=m}else if(d<-3.6){const m=(-d-3.6)*.35;h[i]+=m;h[i+1]-=m}}
+ /* 聖誕樹被埋 */
+ const cov=surf(1220,70)>TREE+405;if(cov&&treeCov===false){toast('聖誕樹被雪蓋住了！',5);say(hero,'咦，聖誕樹呢？被雪蓋住了！',5)}treeCov=cov;
+ /* 主角 */
+ const H=hero;let want=0,tx=null,ty=null;
+ if(ptr.on&&ptr.mode!=='man'){[tx,ty]=toW(ptr.sx,ptr.sy);H.auto=null}
+ else if(H.auto){tx=H.auto.x;if(Math.abs(tx-H.x)<8){const f=H.auto.f;H.auto=null;tx=null;f()}}
+ if(tx!==null)want=cl((tx-H.x)*7,-520,520);
+ if(keys.l)want=-330;if(keys.r)want=330;
+ const gy=surf(H.x,14),ground=H.y<gy+9;
+ let push=null;
+ if(H.hold){want=cl(want,-(420-H.hold.r*2),420-H.hold.r*2)}
+ else if(ground&&Math.abs(want)>20){const d=Math.sign(want);for(const b of S.balls){if(b.hop||b.fall)continue;const hh=Math.min(b.r,34),reach=34+Math.sqrt(Math.max(0,b.r*b.r-(b.r-hh)**2)),q=(b.x-H.x)*d;
+   if(q>0&&q<reach+3&&(!push||q<push.q))push={b,q,reach,d}}
+  if(push)want=cl(want,-(400-push.b.r*1.6),400-push.b.r*1.6)}
+ if(H.hit>0){H.hit-=dt;want*=.3}
+ H.vx=lerp(H.vx,want,1-Math.exp(-dt*12));if(Math.abs(want)>25)H.dir=Math.sign(want);
+ const ox=H.x;H.x=cl(H.x+H.vx*dt,44,WW-44);const dx=H.x-ox,ad=Math.abs(dx);H.walk+=ad*.09;
+ if(ty!==null&&(H.hold||ty>gy+75)){const aim=H.hold?ty-H.hold.r-88:ty-36,k=1-Math.exp(-dt*(H.hold?7:11));const n=lerp(H.y,Math.max(gy,aim),k);H.vy=(n-H.y)/dt*.4;H.y=n}
+ else{H.vy-=1500*dt;H.y+=H.vy*dt;if(H.y<=gy){if(H.vy<-320)H.squash=1;H.y=gy;H.vy=0;if(keys.u)H.vy=520}else if(ground&&H.vy<=0)H.y=lerp(H.y,gy,.4)}
+ H.squash=Math.max(0,H.squash-dt*5);H.blink-=dt;if(H.blink<-.12)H.blink=rnd(2,5);
+ /* 推雪球：滾動、沾雪、掉雪 */
+ if(push&&ad>.05){const b=push.b;let nx=cl(H.x+push.d*push.reach,b.r,WW-b.r);const m=nx-b.x;
+  if(m*push.d>0){b.x=nx;b.vx=H.vx*.6;b.rot+=m/b.r;grow(b,Math.abs(m),push.d);shove(b,push.d);nx=b.x}
+  if(Math.abs(nx-(H.x+push.d*push.reach))>1)H.x=nx-push.d*push.reach;H.load=Math.max(0,H.load-ad*3);H.pushing=.2}
+ else if(ground&&!H.hold&&ad>.3&&(ptr.on||keys.l||keys.r)){
+  const deep=ty===null?6:cl(5+(gy-ty)/9,5,13),got=take(H.x+H.dir*40,10,deep*ad);H.load+=got*1.5;H.idle=0;H.pushing=.2;
+  if(Math.random()<ad*.05)crumb(H.x+H.dir*46,gy+rnd(8,26),H.dir*rnd(20,130)+rnd(-60,30),rnd(60,190),got*.5+3);
+  if(Math.random()<ad*.03)sfx('crunch');
+  if(H.load>980){const a=H.load;H.load=0;
+   if(Math.random()<.74||step<1){const b=mkBall(H.x+H.dir*58,rad(980));b.y=ballY(b);S.balls.push(b);spark(b.x,b.y,6);sfx(520);touched=true;if(step<1){step=1;say(hero,'變成雪球了！繼續推，它會越滾越大。',5)}
+    while(S.balls.length>14){const o=S.balls.findIndex(o=>!o.hop&&o!==b&&o!==H.hold);if(o<0)break;give(S.balls[o].x,area(S.balls[o].r)*.3);S.balls.splice(o,1)}}
+   else for(let i=0;i<22;i++)crumb(H.x+H.dir*rnd(38,66),gy+rnd(4,34),H.dir*rnd(-20,140),rnd(30,170),a/50)}}
+ else{H.idle+=dt;if(H.idle>.7&&H.load>0){const o=Math.min(H.load,dt*900);H.load-=o;if(Math.random()<.5)crumb(H.x+H.dir*48,gy+20,rnd(-50,50),rnd(30,90),o)}}
+ H.pushing=Math.max(0,(H.pushing||0)-dt);
+ /* 雪球 */
+ for(const b of [...S.balls]){
+  if(b.hop){const p=b.hop;p.t+=dt*1.7;const o=p.to,k=o.parts?manGeo(o):null,top=k?k[k.length-1]:{y:o.y,r:o.r},e=cl(p.t,0,1),yy=top.y+(top.r+b.r)*.79;b.x=lerp(p.x,o.x,e);b.y=lerp(p.y,yy,e)+Math.sin(e*Math.PI)*(40+b.r);b.rot+=dt*4*(1-e);if(!o.parts&&!S.balls.includes(o)){b.hop=null;b.fall=true}else if(p.t>=1)landHop(b);continue}
+  if(b===H.hold){const k=1-Math.exp(-dt*16);b.x=lerp(b.x,H.x,k);b.y=lerp(b.y,H.y+88+b.r,k);continue}
+  if(b.fall){b.vy-=1500*dt;b.y+=b.vy*dt;if(stack(b))continue;const y=ballY(b);if(b.y<=y){b.y=y;b.fall=false;b.vy=0;for(let i=0;i<8;i++)crumb(b.x+rnd(-b.r,b.r),y-b.r*.7,rnd(-120,120),rnd(30,120),4)}continue}
+  if(!(push&&push.b===b)&&Math.abs(b.vx)>3){const m=b.vx*dt,x=cl(b.x+m,b.r,WW-b.r);grow(b,Math.abs(x-b.x),Math.sign(m));b.rot+=(x-b.x)/b.r;b.x=x;b.vx*=Math.exp(-dt*3.2);shove(b,Math.sign(m))}
+  b.y=lerp(b.y,ballY(b),1-Math.exp(-dt*18))}
+ /* 雪屑落回雪面 */
+ for(let i=crumbs.length;i--;){const c=crumbs[i];c.vy-=780*dt;c.x+=c.vx*dt;c.y+=c.vy*dt;if(c.x<0||c.x>WW)c.x=cl(c.x,0,WW);if(c.vy<0&&c.y<=surf(c.x)){give(c.x,c.a);crumbs.splice(i,1)}}
+ for(let i=sparks.length;i--;){const p=sparks[i];p.vy-=360*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;if((p.t-=dt)<0)sparks.splice(i,1)}
+ /* 雪人：大多數時間不動 */
+ for(const m of S.men){const a=m.age;m.age+=dt;for(const[q,f]of[[.4,500],[.75,600],[1.15,420],[1.6,350],[1.95,390]])if(a<q&&m.age>=q){sfx(f);m.tv+=calm?0:.7}
+  if(a<2.5&&m.age>=2.5)say(m,pick(SAY.born));
+  m.tv+=(-m.tilt*90-m.tv*5)*dt;m.tilt+=m.tv*dt;m.wave=Math.max(0,m.wave-dt);m.blink-=dt;if(m.blink<-.13)m.blink=rnd(2,6);m.greet-=dt;
+  if(m.greet<=0&&m.age>6&&!fight&&Math.abs(m.x-H.x)<m.parts[0]+90&&!bubs.some(b=>b.who===m)){m.greet=rnd(22,45);say(m,m.cap>16?pick(SAY.cap):Math.random()<.5?pick(SAY.near):PERSONA[m.p].l[m.li++%5]);m.wave=1.6}}
+ if(T-lastDuo>24&&!fight&&S.men.length>1){lastDuo=T;const v=S.men.filter(m=>m.x>cam.x&&m.x<cam.x+view.w&&m.age>8);if(v.length>1&&!bubs.length){const a=pick(v),b=pick(v.filter(o=>o!==a)),d=pick(SAY.duo);say(a,d[0]);setTimeout(()=>S.men.includes(b)&&say(b,d[1]),2600)}}
+ /* 打雪仗 */
+ if(fight){const f=fight;f.t-=dt;if(!S.men.includes(f.m))fight=null;
+  else if(f.t<0&&f.n<8){f.n++;f.t=rnd(.75,1.25);const k=manGeo(f.m),y=k[k.length-1].y,ti=.95,X=H.x+H.vx*.25;shots.push({x:f.m.x,y,vx:(X-f.m.x)/ti,vy:(H.y+34-y+.5*620*ti*ti)/ti});f.m.wave=.5;f.m.tv+=calm?0:(X>f.m.x?-1:1);if(f.n%3===1)say(f.m,pick(SAY.fight),1.2);sfx(280)}
+  else if(f.n>=8&&!shots.length){const o=8-f.hit;say(f.m,o>6?`躲掉 ${o} 顆！你也太靈活了。`:o>3?`躲掉 ${o} 顆，打平啦。`:`打中你 ${f.hit} 顆，哈哈！再來？`,5);if(o>6)spark(H.x,H.y+50,24);fight=null}}
+ for(let i=shots.length;i--;){const p=shots[i];p.vy-=620*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;const hit=Math.hypot(p.x-H.x,p.y-H.y-34)<36;
+  if(hit||p.y<surf(p.x)){if(hit){if(fight)fight.hit++;H.hit=.45;H.squash=1}for(let j=0;j<10;j++)crumb(p.x,p.y+4,rnd(-140,140),rnd(20,180),5);sfx('crunch',2);shots.splice(i,1)}}
+ if(ptr.on&&ptr.mode==='man'&&ptr.moved){const m=ptr.ob,[wx]=toW(ptr.sx,ptr.sy),nx=cl(lerp(m.x,wx-ptr.off,1-Math.exp(-dt*6)),m.parts[0],WW-m.parts[0]);m.tilt=lerp(m.tilt,cl((m.x-nx)*.02,-.1,.1),.3);m.x=nx}
+ /* 新手提示由小泡自己說 */
+ H.sayT-=dt;if(H.sayT<0&&step<3&&!bubs.some(b=>b.who===hero)){H.sayT=9;const big=S.balls.length>1&&S.balls.some(b=>b.r>34);say(hero,step<1?'拖著我往旁邊跑，我來推雪！':big?'按住一顆雪球拿起來，放到另一顆上面！':'再推一顆雪球出來！',5)}
+ for(let i=bubs.length;i--;){const b=bubs[i];if((b.t-=dt)<=0){b.el.remove();bubs.splice(i,1)}}
+ if(tt>0&&(tt-=dt)<=0)$('toast').hidden=true;
+ /* 鏡頭 */
+ const fx=(ptr.on&&ptr.mode==='man')?ptr.ob.x:H.x+H.dir*30;const off=fx-cam.x-view.w/2,dz=ptr.on?view.w*.2:0,go=Math.abs(off)>dz?off-Math.sign(off)*dz:0;cam.x=cl(cam.x+go*(1-Math.exp(-dt*(ptr.on?4:2.6))),0,WW-view.w);
+ cam.y=lerp(cam.y,camY(),1-Math.exp(-dt*3));
+}
+const camY=()=>surf(cam.x+view.w/2,view.w*.45)-view.h*.33;
+function grow(b,m,d){
+ if(m<=0)return;const got=take(b.x,b.r*.5+4,m*(5.5+b.r*.07));
+ b.r=Math.min(rad(area(b.r)+got*2*(b.r>100?.6:1)),150);
+ if(Math.random()<m*.035)crumb(b.x+d*b.r*rnd(.2,.8),b.y-b.r*rnd(.2,.7),d*rnd(0,120),rnd(40,170),rnd(4,12));
+ if(Math.random()<m*.03)sfx('crunch');touched=true;b.show=1.2;
+ if(step===1&&b.r>34){step=2;hero.sayT=1}}
+
+/* ---------- 背景：一次畫好，之後只平移 ---------- */
+let layers=[],flakes=[];
+function mk(w,hh){const c=document.createElement('canvas');c.width=Math.ceil(w);c.height=Math.ceil(hh);return[c,c.getContext('2d')]}
+function build(){
+ const d=Math.min(devicePixelRatio||1,2),W=innerWidth,H=innerHeight;cv.width=W*d;cv.height=H*d;
+ const s=Math.max(Math.min(H/720,W/540),W/WW);view={s,w:W/s,h:H/s,W,H,d};
+ let R=7;const r=(a,b)=>{R=(R*16807)%2147483647;return a+(b-a)*(R/2147483647)};
+ const hz=H*.70,u=Math.min(H/720,1.25);
+ const [sk,q]=mk(W*d,H*d);q.scale(d,d);let G=q.createLinearGradient(0,0,0,hz);[[0,'#20245c'],[.38,'#4a4392'],[.72,'#a56fae'],[1,'#ffb9a0']].forEach(a=>G.addColorStop(...a));q.fillStyle=G;q.fillRect(0,0,W,H);
+ for(let i=0;i<90;i++){q.globalAlpha=r(.25,.9);q.fillStyle='#fff';q.beginPath();q.arc(r(0,W),r(0,H*.4),r(.5,1.5),0,TAU);q.fill()}q.globalAlpha=1;
+ const mx=W*.74,my=H*.2,mr=34*u;G=q.createRadialGradient(mx,my,mr*.8,mx,my,mr*5);G.addColorStop(0,'#fff3cf66');G.addColorStop(1,'#fff3cf00');q.fillStyle=G;q.fillRect(0,0,W,H);q.fillStyle='#fff4d6';q.beginPath();q.arc(mx,my,mr,0,TAU);q.fill();q.fillStyle='#ecdcb6';for(const[a,b,c]of[[-.3,-.2,.2],[.3,.25,.26],[.15,-.45,.12]]){q.beginPath();q.arc(mx+a*mr,my+b*mr,c*mr,0,TAU);q.fill()}
+ layers=[{c:sk,p:0}];
+ const lay=(p,f)=>{const w=W+(WW*s-W)*p,[c,k]=mk(w*d,H*d);k.scale(d,d);k.lineJoin='round';f(k,w);layers.push({c,p,w})};
+ lay(.06,(k,w)=>{for(let x=-60;x<w+200;){const a=r(110,190)*u,b=r(130,235)*u;k.fillStyle='#7d64ac';k.beginPath();k.moveTo(x-a,hz+40);k.quadraticCurveTo(x-a*.3,hz-b*.7,x,hz-b);k.quadraticCurveTo(x+a*.4,hz-b*.55,x+a*1.1,hz+40);k.fill();
+   k.fillStyle='#f6cfd2';k.beginPath();k.moveTo(x,hz-b);k.quadraticCurveTo(x-a*.17,hz-b*.82,x-a*.33,hz-b*.6);k.lineTo(x-a*.16,hz-b*.66);k.lineTo(x-a*.04,hz-b*.54);k.lineTo(x+a*.06,hz-b*.68);k.closePath();k.fill();k.fillStyle='#b793cb';k.beginPath();k.moveTo(x,hz-b);k.lineTo(x+a*.06,hz-b*.68);k.lineTo(x+a*.2,hz-b*.6);k.lineTo(x+a*.34,hz-b*.64);k.quadraticCurveTo(x+a*.2,hz-b*.84,x,hz-b);k.fill();x+=a*r(.9,1.4)}});
+ const pine=(k,x,y,t,c1,c2)=>{for(let i=0;i<4;i++){const yy=y-t*(.12+i*.2),ww=t*(.3-i*.06),hh=t*.33;for(const[z,c]of[[0,c1],[1,c2]]){k.fillStyle=c;k.beginPath();k.moveTo(x,yy-hh);if(z){k.quadraticCurveTo(x-ww*.35,yy-hh*.35,x-ww,yy);k.quadraticCurveTo(x-ww*.5,yy-hh*.12,x-ww*.15,yy-hh*.3)}else{k.quadraticCurveTo(x-ww*.35,yy-hh*.35,x-ww,yy);k.quadraticCurveTo(x,yy+hh*.16,x+ww,yy);k.quadraticCurveTo(x+ww*.35,yy-hh*.35,x,yy-hh)}k.fill()}}};
+ lay(.16,(k,w)=>{const y=x=>hz-26*u+16*u*Math.sin(x*.006+1);k.fillStyle='#8f84c9';k.beginPath();k.moveTo(0,H);for(let x=0;x<=w+8;x+=8)k.lineTo(x,y(x));k.lineTo(w,H);k.fill();for(let x=0;x<w;x+=r(16,44)*u)pine(k,x,y(x)+6,r(46,96)*u,'#54488f','#8b82c6')});
+ lay(.34,(k,w)=>{const y=x=>hz+2*u+20*u*Math.sin(x*.0045+4);k.fillStyle='#bdb8ea';k.beginPath();k.moveTo(0,H);for(let x=0;x<=w+8;x+=8)k.lineTo(x,y(x));k.lineTo(w,H);k.fill();
+  const cx=w*.5-Math.min(W*.24,200*u);for(let x=20;x<w;x+=r(60,170)*u)if(Math.abs(x-cx)>120*u)pine(k,x,y(x)+8,r(90,150)*u,'#35306f','#c9c6f0');
+  /* 小屋 */ k.save();k.translate(cx,y(cx)-20*u);k.scale(u*1.15,u*1.15);
+  const gl=k.createRadialGradient(0,-24,8,0,-24,130);gl.addColorStop(0,'#ffcf7a77');gl.addColorStop(1,'#ffcf7a00');k.fillStyle=gl;k.fillRect(-140,-150,280,210);
+  k.fillStyle='#6b3a4e';k.fillRect(-48,-50,96,54);k.fillStyle='#522b45';for(let i=0;i<5;i++)k.fillRect(-48,-42+i*10,96,2);k.fillStyle='#7b4559';k.fillRect(22,-98,14,34);k.fillStyle='#f5f2ff';k.beginPath();k.ellipse(29,-98,10,4.5,0,0,TAU);k.fill();
+  k.fillStyle='#4a2745';k.beginPath();k.moveTo(-60,-46);k.lineTo(0,-90);k.lineTo(60,-46);k.fill();k.strokeStyle='#f5f2ff';k.lineWidth=11;k.lineCap='round';k.beginPath();k.moveTo(-62,-47);k.lineTo(0,-92);k.lineTo(62,-47);k.stroke();
+  k.fillStyle='#ffd985';k.fillRect(-36,-36,22,20);k.fillRect(16,-36,20,20);k.fillStyle='#6b3a4e';k.fillRect(-26.5,-36,3,20);k.fillRect(24.5,-36,3,20);k.fillStyle='#d0ccf3';k.beginPath();k.ellipse(0,16,104,18,0,0,TAU);k.fill();k.fillStyle='#d8344f';k.beginPath();k.roundRect(-9,-32,19,38,[9,9,0,0]);k.fill();k.fillStyle='#ffe9b0';k.beginPath();k.arc(6,-12,1.8,0,TAU);k.fill();k.restore()});
+ flakes=Array.from({length:calm?40:210},()=>({x:rnd(W),y:rnd(H),z:rnd(.35,1),p:rnd(TAU)}));
+ cam.x=cl(hero.x-view.w/2,0,WW-view.w);cam.y=camY();
+}
+
+/* ---------- 畫 ---------- */
+const X=x=>(x-cam.x)*view.s,Y=y=>view.H-(y-cam.y)*view.s;
+const at=(x,y,f)=>{g.save();g.translate(X(x),Y(y));g.scale(view.s,view.s);f();g.restore()};
+const el=(x,y,a,b=a,c)=>{if(c)g.fillStyle=c;g.beginPath();g.ellipse(x,y,a,b,0,0,TAU);g.fill()};
+const ln=(c,w,...p)=>{g.strokeStyle=c;g.lineWidth=w;g.lineCap=g.lineJoin='round';g.beginPath();g.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)g.lineTo(p[i],p[i+1]);g.stroke()};
+function sball(r,rot,seed){
+ const G=g.createRadialGradient(r*.35,-r*.42,r*.1,0,0,r*1.02);G.addColorStop(0,'#fff');G.addColorStop(.5,'#f3f1ff');G.addColorStop(1,'#a9a8e2');
+ g.fillStyle=G;g.beginPath();for(let i=0;i<=60;i++){const a=i/60*TAU,q=r*(1+.012*Math.sin(a*5+rot*0+seed)+.01*Math.sin((a-rot)*7+seed));g.lineTo(Math.cos(a)*q,Math.sin(a)*q)}g.fill();
+ g.strokeStyle='#8f8fd455';g.lineWidth=cl(r*.05,1.2,4);g.lineCap='round';
+ for(let i=0;i<6;i++){const a=rot+i*1.05+seed,q=r*(.32+.5*((i*.37+seed)%1));g.beginPath();g.arc(0,0,q,a,a+.26);g.stroke()}}
+const hat=(k,r)=>{ /* 原點在頭頂，r=頭半徑 */
+ g.save();g.scale(r/30,r/30);
+ if(k===1){g.fillStyle='#d8344f';g.beginPath();g.moveTo(-23,4);g.quadraticCurveTo(-16,-34,10,-36);g.quadraticCurveTo(30,-34,34,-12);g.quadraticCurveTo(24,-22,17,-18);g.quadraticCurveTo(22,-8,23,4);g.fill();g.fillStyle='#fff';g.beginPath();g.roundRect(-27,0,54,11,5.5);g.fill();el(34,-10,7)}
+ if(k===2){g.fillStyle='#3b4cc0';g.beginPath();g.moveTo(-25,6);g.quadraticCurveTo(-25,-27,0,-27);g.quadraticCurveTo(25,-27,25,6);g.fill();ln('#8fa0ff',3,-19,-10,-9,-16,0,-10,9,-16,19,-10);g.fillStyle='#8fa0ff';g.beginPath();g.roundRect(-28,0,56,11,5);g.fill();el(0,-29,8,8,'#fff')}
+ if(k===3){g.fillStyle='#2a2458';g.beginPath();g.roundRect(-19,-38,38,42,3);g.fill();g.fillStyle='#d8344f';g.fillRect(-19,-9,38,8);g.fillStyle='#2a2458';g.beginPath();g.roundRect(-32,0,64,8,4);g.fill()}
+ if(k===4){g.fillStyle='#8fb3c9';g.beginPath();g.moveTo(-17,-30);g.lineTo(17,-30);g.lineTo(24,7);g.lineTo(-24,7);g.fill();g.fillStyle='#6c90ab';g.beginPath();g.moveTo(5,-30);g.lineTo(17,-30);g.lineTo(24,7);g.lineTo(8,7);g.fill();ln('#4d6d8a',2.5,-26,7,26,7)}
+ if(k===5){g.fillStyle='#ffcf3f';g.beginPath();g.moveTo(-24,7);g.lineTo(-27,-22);g.lineTo(-13,-8);g.lineTo(0,-28);g.lineTo(13,-8);g.lineTo(27,-22);g.lineTo(24,7);g.fill();el(0,-4,3.4,3.4,'#d8344f');el(-14,-1,2.6,2.6,'#3b4cc0');el(14,-1,2.6,2.6,'#3b4cc0')}
+ g.restore()};
+const pop=(a,t)=>{const q=cl((a-t)/.35,0,1);return q?1+Math.sin(q*Math.PI)*.35*(1-q)-(1-q)**3:0};
+function twig(x,y,s,L,k,up){if(k<=0)return;g.save();g.translate(x,y);g.scale(s*k,k);g.rotate(-up);ln('#6a4030',cl(L*.075,2,7),0,0,L*.55,-L*.06,L,-L*.16);ln('#6a4030',cl(L*.05,1.6,5),L*.62,-L*.07,L*.8,-L*.32);ln('#6a4030',cl(L*.05,1.6,5),L*.78,-L*.11,L*1.02,L*.06);g.restore()}
+function drawMan(m,T){
+ const k=manGeo(m),n=k.length,base=k[0],top=k[n-1],a=m.age;
+ at(m.x,base.y-base.r*.86,()=>{
+  g.fillStyle='#8d8bd44d';el(-base.r*.15,3,base.r*1.12,base.r*.13);
+  g.rotate(cl(m.tilt,-.18,.18));const y0=base.y-base.r*.86,b=k[n>2?1:0],by=-(b.y-y0),w=m.wave>0&&!calm?Math.sin(T*13)*.22+.75:.28+Math.sin(T*.8+m.x)*.02,L=b.r*.8+18;
+  twig(-b.r*.82,by-b.r*.3,-1,L,pop(a,1.6),.3);
+  k.forEach((q,i)=>{g.save();g.translate(0,-(q.y-y0));sball(q.r,i*2+m.p,m.p+i*.3);g.restore();if(i<n-1){const u=k[i+1];g.save();g.beginPath();g.arc(0,-(q.y-y0),q.r*.99,0,TAU);g.clip();el(-u.r*.1,-(u.y-y0)+u.r*.92,u.r*.8,u.r*.22,'#8d8bd455');g.restore()}});
+  twig(b.r*.82,by-b.r*.3,1,L,pop(a,1.95),w);
+  const bp=pop(a,2.2);if(bp)for(let i=0;i<3;i++)el(0,by-b.r*.32+i*b.r*.34,b.r*.065*bp,b.r*.065*bp,'#2a2458');
+  const r=top.r,y=-(top.y-y0);
+  if(m.scarf>=0){const c=SCARF[m.scarf],sy=y+r*.86;g.fillStyle=c;g.beginPath();g.moveTo(r*.3,sy);g.quadraticCurveTo(r*.65,sy+r*.5,r*.5,sy+r*.95);g.lineTo(r*.14,sy+r*.9);g.quadraticCurveTo(r*.25,sy+r*.4,r*.02,sy);g.fill();g.beginPath();g.roundRect(-r*.78,sy-r*.17,r*1.56,r*.36,r*.18);g.fill();ln('#ffffff99',r*.06,r*.21,sy+r*.7,r*.52,sy+r*.74)}
+  g.save();g.translate(0,y);
+  const bl=m.blink<0||(m.p===1&&Math.sin(T*.7+m.x)>.2)?.15:1,e=r*.125;
+  el(-r*.32,-r*.17,e*pop(a,.4),e*1.2*bl*pop(a,.4),'#2a2458');el(r*.32,-r*.17,e*pop(a,.75),e*1.2*bl*pop(a,.75),'#2a2458');if(a>1.1&&bl===1){el(-r*.28,-r*.23,e*.32,e*.32,'#fff');el(r*.36,-r*.23,e*.32)}
+  const mp=pop(a,2.2);if(mp){for(let i=0;i<5;i++){const t=(i-2)*.36;el(Math.sin(t)*r*.42,r*.02+Math.cos(t)*r*.4,r*.045*mp,r*.045*mp,'#2a2458')}g.globalAlpha=.5*mp;el(-r*.55,r*.12,r*.13,r*.085,'#ff9fb0');el(r*.55,r*.12,r*.13,r*.085);g.globalAlpha=1}
+  const c=pop(a,1.15),f=hero.x<m.x?-1:1;if(c){g.save();g.scale(c*f,c);g.fillStyle='#ff8a2b';g.beginPath();g.moveTo(-r*.05,-r*.1);g.quadraticCurveTo(r*.4,-r*.08,r*.82,r*.1);g.quadraticCurveTo(r*.35,r*.17,-r*.05,r*.15);g.quadraticCurveTo(-r*.16,r*.02,-r*.05,-r*.1);g.fill();ln('#d9651a',r*.03,r*.16,-r*.06,r*.18,r*.03);ln('#d9651a',r*.03,r*.4,r*.12,r*.42,r*.05);g.restore()}
+  g.translate(0,-r*.84);const cp=m.cap;if(m.hat&&a>2.2)hat(m.hat,r*.95);
+  if(cp>1){const top2=m.hat?-r*[0,1.1,.95,1.2,.95,.75][m.hat]:0,ww=m.hat?r*.55:r*.72;g.fillStyle='#fff';g.beginPath();g.moveTo(-ww,top2+r*.12);g.bezierCurveTo(-ww,top2-cp*1.25,ww,top2-cp*1.25,ww,top2+r*.12);g.quadraticCurveTo(0,top2+r*.02,-ww,top2+r*.12);g.fill()}
+  g.restore()})}
+function drawTool(k){
+ if(k===0){ln('#8a5638',4.5,8,-34,42,-12);g.fillStyle='#d8344f';g.beginPath();g.moveTo(36,-26);g.quadraticCurveTo(50,-12,46,3);g.lineTo(58,3);g.quadraticCurveTo(60,-18,42,-31);g.fill();ln('#ffd0d6',2.5,46,3,58,3)}
+ if(k===1){g.fillStyle='#fff3d9';g.beginPath();g.moveTo(8,-30);g.lineTo(38,-36);g.lineTo(46,-4);g.fill();g.fillStyle='#e6cfa6';g.beginPath();g.moveTo(8,-30);g.lineTo(43,-17);g.lineTo(46,-4);g.fill();for(const[x,y,c]of[[42,-36,'#ff8fa3'],[52,-26,'#ffd45e'],[48,-8,'#d8344f'],[56,-14,'#fff'],[45,-21,'#b79cf2']]){g.fillStyle=c;for(let i=0;i<5;i++){const a=i*TAU/5;el(x+Math.cos(a)*4,y+Math.sin(a)*4,3.6)}el(x,y,2.4,2.4,c==='#ffd45e'?'#c9651f':'#ffd45e')}el(8,-30,4,4,'#d8344f')}
+ if(k===2){ln('#c7cbe6',5,8,-34,38,-16);g.save();g.translate(49,-9);g.rotate(.6);el(0,0,15,10,'#aeb4d8');el(0,-2,11,6.5,'#e9ebfb');g.restore()}}
+function drawHero(T){
+ const H=hero,st=S.style,c=BODY[st.body],air=H.y>surf(H.x,14)+12;
+ g.fillStyle='#8d8bd455';g.beginPath();g.ellipse(X(H.x),Y(surf(H.x,14))+2,30*view.s,5*view.s,0,0,TAU);g.fill();
+ at(H.x,H.y,()=>{
+  g.scale(H.dir*1.18,1.18);const run=Math.abs(H.vx)>30&&!air,sw=Math.sin(H.walk),sq=1-H.squash*.16+(run&&!calm?Math.abs(Math.sin(H.walk))*.03:Math.sin(T*2.4)*.012);
+  const lean=calm?0:H.pushing>0?.13:air?Math.sin(T*9)*.06:0;
+  for(const q of[1,-1]){const f=run?sw*q*9:q*10*(air?.8:1),l=run?Math.max(0,Math.cos(H.walk)*q)*6:air?-3:0;ln('#2a2458',7,q*9,-14,f,-5-l);g.fillStyle='#2a2458';g.beginPath();g.roundRect(f-6,-8-l,16,8,4);g.fill()}
+  g.translate(0,-10);g.rotate(lean);g.scale(2-sq,sq);
+  /* 對話泡泡身體，尾巴在背後 */
+  const shape=()=>{g.beginPath();g.moveTo(-20,-3);g.quadraticCurveTo(-31,5,-43,2);g.quadraticCurveTo(-34,-5,-32,-18);g.bezierCurveTo(-37,-50,-22,-62,0,-62);g.bezierCurveTo(26,-62,35,-48,34,-30);g.bezierCurveTo(34,-8,22,0,0,0);g.quadraticCurveTo(-12,0,-20,-3);g.closePath()};
+  shape();g.fillStyle=c;g.fill();g.save();shape();g.clip();g.fillStyle='#4a2a7a2e';g.beginPath();g.moveTo(-50,-40);g.quadraticCurveTo(-22,-10,40,-12);g.lineTo(40,10);g.lineTo(-50,10);g.fill();g.fillStyle='#ffffff66';g.beginPath();g.ellipse(12,-54,15,4.5,.16,0,TAU);g.fill();g.restore();
+  const look=H.hit>0?0:H.pushing>0?2:1;
+  if(H.hit>0||H.blink<0){for(const x of[4,23])ln('#2a2458',3,x-4,-37,x,-35,x+4,-37)}else{for(const x of[4,23]){el(x+look,-37,4.4,6,'#2a2458');el(x+look+1.5,-39.5,1.6,1.6,'#fff')}}
+  el(-4,-28,4.6,3,'#ff6f6f77');el(30,-28,3,3);
+  g.strokeStyle='#2a2458';g.lineWidth=2.4;g.beginPath();if(H.hit>0||H.pushing>0){g.fillStyle='#7d2440';g.ellipse(14,-27,3.4,4,0,0,TAU);g.fill()}else{g.arc(14,-31,5,.3,Math.PI-.3);g.stroke()}
+  const sc=SCARF[st.scarf],fl=calm?0:Math.sin(T*7)*3+Math.min(Math.abs(H.vx)*.02,8);
+  g.fillStyle=sc;g.beginPath();g.moveTo(-26,-20);g.quadraticCurveTo(-42,-24-fl,-56,-16-fl);g.lineTo(-54,-7-fl);g.quadraticCurveTo(-40,-14,-26,-11);g.fill();g.beginPath();g.moveTo(-33,-21);g.quadraticCurveTo(2,-11,34,-22);g.lineTo(32,-11);g.quadraticCurveTo(0,-1,-31,-11);g.fill();
+  if(st.hat){g.save();g.translate(1,-59);hat(st.hat,27);g.restore()}
+  if(H.hold){for(const x of[-20,22]){ln(c,8,x,-34,x*1.25,-68);el(x*1.25,-70,6.5,6.5,'#fff')}}
+  else{g.save();if(!H.pushing&&!air)g.translate(0,Math.sin(T*2.4)*.8);if(air)g.rotate(-.4);g.translate(5,16);drawTool(st.tool);el(9,-32,6.5,6.5,'#fff');if(st.tool!==1)el(25,-22,6.5,6.5,'#fff');g.restore()}
+ });
+ if(H.load>40){const q=Math.sqrt(H.load/980);at(H.x+H.dir*56,surf(H.x+H.dir*50),()=>{for(const[x,y,r]of[[-9,-5,10],[7,-6,12],[0,-15,11],[13,-2,7],[-2,-24,7]])el(x*q*1.1,y*q,r*q,r*q,'#dcdaf8');for(const[x,y,r]of[[5,-9,9],[1,-17,8],[0,-25,5]])el(x*q*1.1,y*q,r*q,r*q,'#fff')})}
+}
+/* 樹站在原本的地面上，雪會真的把它埋起來 */
+function drawTree(T){
+ const x=1240;if(surf(x-20,150)>TREE+440)return;
+ at(x-20,TREE,()=>{ln('#553046',20,0,0,0,-60);const lv=[[150,-34,150],[126,-120,140],[98,-200,125],[68,-272,105]];
+  for(const[w,y,t]of lv){g.fillStyle='#1c5a55';g.beginPath();g.moveTo(0,y-t);g.quadraticCurveTo(-w*.3,y-t*.4,-w,y);g.quadraticCurveTo(-w*.5,y+20,0,y+12);g.quadraticCurveTo(w*.5,y+20,w,y);g.quadraticCurveTo(w*.3,y-t*.4,0,y-t);g.fill();g.fillStyle='#143f49';g.beginPath();g.moveTo(0,y-t);g.quadraticCurveTo(-w*.3,y-t*.4,-w,y);g.quadraticCurveTo(-w*.4,y+20,-w*.1,y+13);g.quadraticCurveTo(-w*.2,y-t*.4,0,y-t);g.fill();
+   g.fillStyle='#eceaff';g.beginPath();g.moveTo(-w,y);g.quadraticCurveTo(-w*.5,y-14,-w*.36,y-t*.37);g.quadraticCurveTo(-w*.5,y-t*.18,-w,y);g.moveTo(w,y);g.quadraticCurveTo(w*.42,y-6,w*.3,y-t*.4);g.quadraticCurveTo(w*.42,y-t*.24,w,y);g.fill()}
+  let i=0;for(const[w,y,t]of lv)for(let j=-2;j<=2;j++){const px=j*w*.3+(i%2)*7,py=y-t*.16+(4-j*j)*5-4,on=calm||Math.sin(T*2+i*1.9)>-.35;const c=['#ffd45e','#ff5d73','#7fe0ff','#ff9f4a'][i++%4];if(on){g.globalAlpha=.28;el(px,py,13,13,c);g.globalAlpha=1}el(px,py,5.4,5.4,on?c:'#5b6a86')}
+  g.fillStyle='#ffd45e';g.beginPath();for(let j=0;j<10;j++){const a=-Math.PI/2+j*Math.PI/5,q=j%2?10:24;g.lineTo(Math.cos(a)*q,-382+Math.sin(a)*q)}g.fill()})}
+function drawRuler(){ /* 量雪尺：雪多深就接多長 */
+ const x=700,y=surf(x,10),top=y+130;if(X(x)<-60||X(x)>view.W+60)return;
+ const s=view.s;g.fillStyle='#b06a3e';g.beginPath();g.roundRect(X(x)-9*s,Y(top),18*s,(top-y+20)*s,4*s);g.fill();g.fillStyle='#fff';g.beginPath();g.ellipse(X(x),Y(top),13*s,5*s,0,0,TAU);g.fill();
+ g.font=`${Math.max(13,14*s)}px Huninn,"PingFang TC",sans-serif`;g.textBaseline='middle';g.textAlign='left';
+ for(let c=Math.ceil(y/20)*20;c<top-8;c+=20){const big=c%40===0;g.fillStyle='#fff3d9';g.fillRect(X(x)-9*s,Y(c)-1,(big?14:8)*s,2.4);if(big){g.fillStyle='#fff';g.fillText(c/2+' cm',X(x)+15*s,Y(c))}}}
+function ground(){
+ const a=Math.max(0,ix(cam.x)-1),b=Math.min(N-1,ix(cam.x+view.w)+1),path=o=>{g.beginPath();g.moveTo(X(a*CW),view.H+5);for(let i=a;i<=b;i++)g.lineTo(X(i*CW),Y(h[i]-o));g.lineTo(X(b*CW),view.H+5)};
+ const y=Y(surf(cam.x+view.w/2,view.w/2)),G=g.createLinearGradient(0,y-30,0,view.H);G.addColorStop(0,'#fdfbff');G.addColorStop(.35,'#dedcf9');G.addColorStop(1,'#9f9ee0');path(0);g.fillStyle=G;g.fill();
+ path(16);g.fillStyle='#b9b6ee38';g.fill();path(46);g.fillStyle='#9d9be338';g.fill();
+ g.strokeStyle='#fff';g.lineWidth=3*view.s;g.beginPath();for(let i=a;i<=b;i++)g.lineTo(X(i*CW),Y(h[i])+1);g.stroke()}
+function draw(T,dt){
+ const{W,H,d,s}=view;g.setTransform(d,0,0,d,0,0);const f=cam.x/Math.max(1,WW-view.w);
+ for(const l of layers)g.drawImage(l.c,l.p?-(l.w-W)*f:0,0,l.c.width/d,l.c.height/d);
+ drawTree(T);drawRuler();
+ const K=FALL[S.fall].k,n=calm?40:Math.min(210,110*K);const fl=(lo,hi)=>{g.fillStyle='#fff';for(let i=0;i<n;i++){const p=flakes[i];if(p.z<lo||p.z>=hi)continue;if(!calm){p.y+=dt*(34+70*p.z)*(.7+K*.5);p.x+=dt*(Math.sin(T+p.p)*14-(K>1.5?130*p.z:8))}if(p.y>H){p.y=-6;p.x=rnd(W)}if(p.x<-6)p.x=W+5;if(p.x>W+6)p.x=-5;g.globalAlpha=.35+.55*p.z;el(p.x,p.y,.8+2.5*p.z*p.z)}g.globalAlpha=1};
+ fl(0,.75);
+ const DB=z=>{for(const b of S.balls)if(z===(!!b.hop||b.fall||b===hero.hold))at(b.x,b.y,()=>{if(!b.hop&&!b.fall&&b!==hero.hold)el(-b.r*.15,b.r*.9,b.r*1.05,b.r*.13,'#8d8bd44d');sball(b.r,b.rot,b.seed)});};
+ DB(false);
+ for(const m of S.men)if(X(m.x)>-260*s&&X(m.x)<W+260*s)drawMan(m,T);
+ DB(true);
+ const hb=hero.hold,ho=hb&&under(hb,hb.y);if(ho){const k=ho.parts&&manGeo(ho),t=k?k[k.length-1]:ho;g.strokeStyle='#ffd45e';g.lineWidth=4;g.setLineDash([9,8]);g.beginPath();g.arc(X(ho.x),Y(t.y),(t.r+8)*s,0,TAU);g.stroke();g.setLineDash([])}
+ drawHero(T);ground();
+ /* 雪面蓋住腳邊之後，再補上被推起的雪屑 */
+ g.fillStyle='#fff';for(const c of crumbs)el(X(c.x),Y(c.y),c.r*s);
+ for(const p of shots)at(p.x,p.y,()=>sball(10,T*5,1));
+ for(const p of sparks){g.globalAlpha=cl(p.t*2,0,1);el(X(p.x),Y(p.y),3*s,3*s,p.c)}g.globalAlpha=1;
+ g.textAlign='center';g.textBaseline='middle';for(const b of S.balls)if((b.show=(b.show||0)-dt)>0&&!b.hop){const t=Math.round(b.r)+' cm';g.font='15px Huninn,"PingFang TC",sans-serif';const w=g.measureText(t).width+18,yy=Y(b.y+b.r)-20;g.fillStyle='#2a2458';g.beginPath();g.roundRect(X(b.x)-w/2,yy-13,w,26,13);g.fill();g.fillStyle='#fff';g.fillText(t,X(b.x),yy+1)}
+ fl(.75,2);
+ /* 對話框 */
+ const put=[];for(const b of bubs){let x,y;if(b.who===hero){x=X(hero.x);y=Y(hero.y+(S.style.hat?134:102)+(hero.hold?hero.hold.r*2:0))}else{const k=manGeo(b.who),t=k[k.length-1];x=X(b.who.x);y=Y(t.y+t.r*(b.who.hat?2.2:1.1)+b.who.cap)}
+  const off=x<-40||x>W+40;x=cl(x,b.w/2+10,W-b.w/2-10);y=Math.max(b.hh+78,y-12);for(const o of put)if(Math.abs(o.x-x)<(o.w+b.w)/2+6&&Math.abs(o.y-y)<Math.max(o.h,b.hh)+10)y=o.y-o.h-14;y=Math.max(b.hh+6,y);put.push({x,y,w:b.w,h:b.hh});b.el.style.transform=`translate(${x-b.w/2}px,${y-b.hh}px)`;b.el.style.visibility=off?'hidden':''}
+}
+
+/* ---------- 操作 ---------- */
+function hitAt(x,y){
+ if(Math.abs(x-hero.x)<44&&y>hero.y-16&&y<hero.y+92)return['hero'];
+ for(const m of [...S.men].reverse())for(const q of manGeo(m))if(Math.hypot(x-m.x,y-q.y)<q.r+8)return['man',m];
+ for(const b of [...S.balls].reverse())if(!b.hop&&Math.hypot(x-b.x,y-b.y)<b.r+8)return['ball',b];
+ return['go']}
+cv.addEventListener('pointerdown',e=>{
+ if(ptr.on)return;try{cv.setPointerCapture(e.pointerId)}catch(_){}
+ const r=cv.getBoundingClientRect();Object.assign(ptr,{on:true,id:e.pointerId,sx:e.clientX-r.left,sy:e.clientY-r.top,x0:e.clientX,y0:e.clientY,moved:false});
+ const[x,y]=toW(ptr.sx,ptr.sy),[k,o]=hitAt(x,y);ptr.mode=k;ptr.ob=o;cv.classList.add('on');touched=true;
+ if(k==='man')ptr.off=x-o.x;else if(!fight)select(null);
+ if(k==='ball'){if(o.r>120){say(hero,'這顆太重了，抱不動！拿小一點的放上去。');ptr.mode='go'}else{hero.hold=o;o.fall=false;o.vx=o.vy=0;hero.x=lerp(hero.x,o.x,.6)}}});
+cv.addEventListener('pointermove',e=>{if(!ptr.on||e.pointerId!==ptr.id)return;const r=cv.getBoundingClientRect();ptr.sx=e.clientX-r.left;ptr.sy=e.clientY-r.top;if(Math.hypot(e.clientX-ptr.x0,e.clientY-ptr.y0)>9)ptr.moved=true});
+const up=e=>{if(!ptr.on||e.pointerId!==ptr.id)return;ptr.on=false;cv.classList.remove('on');
+ if(hero.hold){hero.hold.fall=true;hero.hold.from=hero.hold.y;hero.hold.vy=0;hero.hold=null}
+ if(ptr.mode==='man'&&!ptr.moved&&S.men.includes(ptr.ob)){select(ptr.ob);ptr.ob.tv+=calm?0:1.4;chat(ptr.ob)}
+ if(ptr.mode==='hero'&&!ptr.moved){hero.vy=430;say(hero,pick(['嘿！','今天要做幾個雪人？','雪好鬆，很好推！','我的靴子沒有進雪，厲害吧。']))}};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+const km={ArrowLeft:'l',a:'l',ArrowRight:'r',d:'r',ArrowUp:'u',w:'u',' ':'u'};
+cv.addEventListener('keydown',e=>{const k=km[e.key];if(k){keys[k]=1;e.preventDefault();touched=true}else if(e.key==='Enter'){const m=near(hero.x);if(m&&Math.abs(m.x-hero.x)<260){select(m);chat(m)}}});
+addEventListener('keyup',e=>{const k=km[e.key];if(k)keys[k]=0});cv.addEventListener('blur',()=>{keys.l=keys.r=keys.u=0});
+const panels=['bar','dress','man','reset'],show=p=>panels.forEach(q=>$(q).hidden=q!==p);
+function select(m){sel=m;show(m?'man':'bar');if(m){$('name').value=m.name;const k=manGeo(m),t=k[k.length-1];$('stat').textContent=`個性${PERSONA[m.p].n}，身高 ${Math.round((t.y+t.r-surf(m.x))/2)} 公分，${m.parts.length} 顆雪球`}}
+const on=(i,f)=>$(i).addEventListener('click',()=>{touched=true;f()});
+on('manX',()=>select(null));on('mTalk',()=>chat(sel));
+on('mFive',()=>{const m=sel,sd=hero.x<m.x?-1:1;hero.auto={x:cl(m.x+sd*(m.parts[0]+34),50,WW-50),f(){hero.dir=-sd;hero.vy=460;m.wave=1.4;spark(m.x+sd*m.parts[0],hero.y+80,16);say(m,pick(SAY.five));sfx(660)}}});
+on('mFight',()=>{if(fight)return;fight={m:sel,n:0,hit:0,t:2};toast('拖著小泡躲開 8 顆雪球！',3);say(sel,'準備好了嗎？');show('bar')});
+on('mHat',()=>{sel.hat=(sel.hat+1)%HATS.length;if(sel.hat)say(sel,pick(SAY.hat));sfx(480)});
+on('mScarf',()=>{sel.scarf=sel.scarf>=SCARF.length-1?-1:sel.scarf+1;if(sel.scarf>=0)say(sel,pick(SAY.scarf));sfx(480)});
+on('mSplit',()=>split(sel));
+$('name').addEventListener('input',e=>{if(sel){sel.name=e.target.value.trim()||'雪人';touched=true}});
+$('name').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.target.blur();say(sel,`${sel.name}……我喜歡這個名字。`)}});
+function labels(){$('bSnow').textContent='雪勢：'+FALL[S.fall].n;$('bSound').textContent='聲音：'+(S.sound?'開':'關');$('bSound').setAttribute('aria-pressed',S.sound);
+ const opt=(id,key,arr,sw)=>{$(id).innerHTML=arr.map((v,i)=>`<button data-i="${i}" aria-pressed="${S.style[key]===i}" ${sw?`class="sw" style="background:${v}" aria-label="顏色 ${i+1}"`:''}>${sw?'':v}</button>`).join('');$(id).onclick=e=>{const b=e.target.closest('button');if(!b)return;S.style[key]=+b.dataset.i;touched=true;for(const o of $(id).children)o.setAttribute('aria-pressed',o===b);sfx(480)}};
+ opt('oBody','body',BODY,1);opt('oScarf','scarf',SCARF,1);opt('oHat','hat',HATS);opt('oTool','tool',TOOLS)}
+on('bDress',()=>show('dress'));on('dressX',()=>show('bar'));
+on('bSnow',()=>{S.fall=(S.fall+1)%3;labels()});on('bSound',()=>{S.sound=!S.sound;labels();sfx(520)});
+on('bReset',()=>show('reset'));on('resetN',()=>show('bar'));
+on('resetY',()=>{const st=S.style,so=S.sound;bubs.forEach(b=>b.t=0);fight=null;fresh();S.style=st;S.sound=so;cam.x=cl(hero.x-view.w/2,0,WW-view.w);cam.y=camY();S.balls.forEach(b=>b.y=ballY(b));labels();show('bar');save(true)});
+
+/* ---------- 開始 ---------- */
+let old=null;try{old=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+let ok=false;try{ok=!!old&&unpack(old)}catch(e){}if(!ok)fresh();
+const localTs=ok?S.ts:0;S.balls.forEach(b=>b.y=ballY(b));build();labels();if(ok)away();
+addEventListener('resize',build);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)save(true);else away()});addEventListener('pagehide',()=>save(true));
+let last=performance.now(),sv=0,cu=0,dp=0;
+function frame(t){
+ const dt=cl((t-last)/1000,.001,.034);last=t;update(dt,t/1000);draw(t/1000,dt);
+ if((dp-=dt)<0){dp=.5;const c=surf(hero.x,120)/2;$('depth').textContent=`積雪 ${c<1000?Math.round(c)+' 公分':(c/100).toFixed(1)+' 公尺'}，雪人 ${S.men.length} 個`}
+ if((sv+=dt)>4){sv=0;save(false)}if((cu+=dt)>25){cu=0;save(true)}
+ requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+(async()=>{try{const[db,user]=await Promise.all([window.claude?.use('db'),window.claude?.use('user')]);if(!db||!user)return;const id=await user.id();if(!id)return;
+ const ref=db.doc('data/users/'+id+'/snow'),s=await ref.get();
+ if(s.exists){const d=s.data();if(d.ts>localTs+1000&&!touched&&unpack(d)){bubs.forEach(b=>b.t=0);S.balls.forEach(b=>b.y=ballY(b));select(null);labels();cam.x=cl(hero.x-view.w/2,0,WW-view.w);cam.y=camY();away()}}
+ else if(s.metadata?.fromCache)return;
+ cloud=ref}catch(e){}})();
+}
+</script>
+</body>
+</html>

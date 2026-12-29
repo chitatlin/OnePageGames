@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>我的可愛小屋</title>
+<meta name="claude:search" content="A cute crayon-drawn room decorating sandbox game in Traditional Chinese. The player starts with an empty room, drags furniture from a backpack, recolours the walls, adds up to eight rooms with a plus button, and earns new items and pets by completing ten achievements. A second player can join on the same computer with the keyboard. Similar to a dollhouse or home design game.">
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;padding:8px 0;background:#ffd98a;color:#4a3426;text-align:center;
+  font-family:"Hannotate TC","HanziPen TC","Yuanti TC","PingFang TC","Microsoft JhengHei","Noto Sans TC","Noto Sans CJK TC",sans-serif}
+#cv{display:block;margin:0 auto;width:min(960px,100%);height:auto;border-radius:18px;background:#fff8ea;
+  touch-action:none;outline:none;box-shadow:0 6px 0 #d99a3d}
+#cv:focus-visible{box-shadow:0 6px 0 #d99a3d,0 0 0 4px #4b8fd6}
+</style>
+</head>
+<body>
+<canvas id="cv" width="1920" height="1200" tabindex="0" role="application" aria-label="我的蠟筆小屋：布置房間的遊戲"></canvas>
+
+<script>
+{
+// ===== 設定（想改遊戲就改這裡！）=====
+const SETTINGS = {
+  最多房間: 8,          // 最多可以蓋幾間房間
+  每間最多東西: 30,     // 一間房間最多放幾個東西（寵物也算）
+  寵物速度: 45,         // 寵物走路多快（每秒走幾格）
+  鍵盤手速度: 380,      // 朋友的手移動多快（每秒走幾格）
+  重力: 1500,           // 東西掉下來多快
+  彈跳床高度: 95,       // 寵物在彈跳床上可以跳多高
+  房間顏色: [           // 8 種蠟筆顏色：牆壁 / 地板
+    { 名: '奶油黃', 牆: '#ffe9a8', 地: '#e2a868' },
+    { 名: '草莓粉', 牆: '#ffc4cf', 地: '#d99a7c' },
+    { 名: '天空藍', 牆: '#b5dcf5', 地: '#d8b07a' },
+    { 名: '薄荷綠', 牆: '#c2ebc3', 地: '#c99a66' },
+    { 名: '葡萄紫', 牆: '#d9c4f2', 地: '#b98a72' },
+    { 名: '橘子橘', 牆: '#ffcf9e', 地: '#bf8458' },
+    { 名: '雲朵白', 牆: '#fbf6ec', 地: '#dcbb90' },
+    { 名: '星空藍', 牆: '#7b8fce', 地: '#8d6f63' }
+  ]
+};
+
+// 所有的東西。w/h = 大小；類 = 大(放地上) 小(可以放在桌上) 牆(掛牆上) 毯(鋪地上) 寵(寵物)
+// 面 = 桌面離頂端多遠（有「面」的東西，上面可以放小東西）
+const 東西表 = {
+  bed:    { 名: '床',       w: 190, h: 112, 類: '大', 面: 62 },
+  table:  { 名: '桌子',     w: 136, h: 82,  類: '大', 面: 9 },
+  chair:  { 名: '椅子',     w: 66,  h: 104, 類: '大', 面: 56 },
+  sofa:   { 名: '沙發',     w: 172, h: 98,  類: '大', 面: 56 },
+  shelf:  { 名: '書櫃',     w: 112, h: 164, 類: '大', 面: 6 },
+  plant:  { 名: '植物',     w: 66,  h: 100, 類: '小' },
+  window: { 名: '窗戶',     w: 122, h: 116, 類: '牆' },
+  teddy:  { 名: '玩具熊',   w: 64,  h: 76,  類: '小' },
+  hamster:{ 名: '小倉鼠',   w: 82,  h: 78,  類: '寵', 叫: '吱吱！' },
+  lamp:   { 名: '檯燈',     w: 62,  h: 92,  類: '小' },
+  rug:    { 名: '彩虹地毯', w: 230, h: 64,  類: '毯' },
+  wolf:   { 名: '小狼',     w: 104, h: 100, 類: '寵', 叫: '嗷嗚～' },
+  tramp:  { 名: '彈跳床',   w: 156, h: 62,  類: '大' },
+  tank:   { 名: '魚缸',     w: 112, h: 86,  類: '小' },
+  monster:{ 名: '小野獸',   w: 104, h: 102, 類: '寵', 叫: '咕嚕咕嚕～' },
+  castle: { 名: '寵物城堡', w: 176, h: 180, 類: '大' },
+  dino:   { 名: '小恐龍',   w: 108, h: 104, 類: '寵', 叫: '啾嗚！' },
+  crown:  { 名: '金色皇冠', w: 78,  h: 58,  類: '小' }
+};
+const 背包順序 = Object.keys(東西表);
+const 一開始有 = ['bed', 'table', 'chair', 'sofa', 'shelf', 'plant', 'window', 'teddy'];
+
+// 成就：做到 目標 次就完成，得到 獎品
+const 成就表 = [
+  { id: 'first',  名: '放第 1 個東西',        目標: 1,  算: () => S.放過,       獎: 'hamster' },
+  { id: 'color',  名: '換 1 次房間顏色',      目標: 1,  算: () => S.換色,       獎: 'lamp' },
+  { id: 'five',   名: '一間房放 5 個東西',    目標: 5,  算: () => 最滿(false),  獎: 'rug' },
+  { id: 'room2',  名: '蓋出第 2 間房間',      目標: 2,  算: () => S.房間.length, 獎: 'wolf' },
+  { id: 'pet10',  名: '摸寵物 10 次',         目標: 10, 算: () => S.摸摸,       獎: 'tramp' },
+  { id: 'ten',    名: '一間房放 10 個東西',   目標: 10, 算: () => 最滿(false),  獎: 'tank' },
+  { id: 'room3',  名: '蓋出第 3 間房間',      目標: 3,  算: () => S.房間.length, 獎: 'monster' },
+  { id: 'pets3',  名: '3 隻寵物住同一間',     目標: 3,  算: () => 最滿(true),   獎: 'castle' },
+  { id: 'room5',  名: '蓋出第 5 間房間',      目標: 5,  算: () => S.房間.length, 獎: 'dino' },
+  { id: 'all',    名: '前面 9 個全部完成',    目標: 9,  算: () => S.成就.filter(x => x !== 'all').length, 獎: 'crown' }
+];
+
+// ===== 存檔小幫手 =====
+const safeStorage = (() => {
+  const mem = {}; let ok = false;
+  try { localStorage.setItem('__t', '1'); localStorage.removeItem('__t'); ok = true; } catch (e) {}
+  return {
+    可存檔: ok,
+    讀(k, 預設) {
+      try { const v = ok ? localStorage.getItem(k) : mem[k];
+            return v == null ? 預設 : JSON.parse(v); } catch (e) { return 預設; }
+    },
+    寫(k, v) {
+      try { const s = JSON.stringify(v); if (ok) localStorage.setItem(k, s); else mem[k] = s; } catch (e) {}
+    }
+  };
+})();
+const 存檔名 = 'crayon-house-v1';
+
+// ===== 畫布和版面 =====
+const W = 960, H = 600, 倍 = 2;
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const 房 = { x: 130, y: 58, w: 700, h: 372, 間隔: 40, 地板: 252 };   // 房間在畫面上的位置
+const 間距 = 房.w + 房.間隔;
+const 包 = { x: 12, y: 440, w: 650, h: 130, 格: 64, 起x: 80, 起y: 444 };
+const 色盒 = { x: 674, y: 440, w: 274, h: 130 };
+const 字 = '"Hannotate TC","HanziPen TC","Yuanti TC","PingFang TC","Microsoft JhengHei","Noto Sans TC","Noto Sans CJK TC",sans-serif';
+const 墨 = '#4a3426';
+
+// ===== 遊戲狀態 =====
+const 新狀態 = () => ({
+  房間: [{ 色: 0, 物: [] }], 現在: 0, 成就: [], 新: [], 放過: 0, 換色: 0, 摸摸: 0, 慶祝過: false
+});
+let S = 新狀態();
+let 鏡頭 = 0, 時間 = 0, 搖 = 0, 靜音 = false, 朋友 = false, 確認重來 = false;
+let 粒子 = [], 飄字 = [], 通知 = [], 提示 = null, 流水號 = 1;
+// 兩隻手：0 = 滑鼠，1 = 鍵盤（自己用或朋友用）
+const 做手 = (x, y) => ({ x, y, 拿: null, 來源: '', 抓x: 0, 抓y: 0, 起x: 0, 起y: 0, 動過: false, 出現: false });
+const 手 = [做手(480, 300), 做手(480, 300)];
+
+function 最滿(要寵物) {
+  return Math.max(...S.房間.map(r => r.物.filter(o => (東西表[o.t].類 === '寵') === 要寵物).length));
+}
+const 有了 = t => 一開始有.includes(t) || S.成就.some(id => 成就表.find(a => a.id === id).獎 === t);
+const 這間 = () => S.房間[S.現在];
+const 夾 = (v, a, b) => Math.max(a, Math.min(b, v));
+
+function 存() {
+  safeStorage.寫(存檔名, { ...S, 靜音,
+    房間: S.房間.map(r => ({ 色: r.色, 物: r.物.map(o => ({ t: o.t, x: Math.round(o.x), y: Math.round(o.落), 亮: o.亮, 上: o.上 ? 1 : 0 })) })) });
+}
+function 讀檔() {
+  const d = safeStorage.讀(存檔名, null);
+  if (!d || !Array.isArray(d.房間) || !d.房間.length) return false;
+  const n = 新狀態();
+  n.房間 = d.房間.slice(0, SETTINGS.最多房間).map(r => ({
+    色: SETTINGS.房間顏色[r.色] ? r.色 : 0,
+    物: (Array.isArray(r.物) ? r.物 : []).filter(o => 東西表[o.t] && isFinite(o.x) && isFinite(o.y))
+      .slice(0, SETTINGS.每間最多東西).map(o => ({ ...做東西(o.t, o.x, o.y), 亮: o.亮 !== false, 待接: !!o.上 }))
+  }));
+  n.現在 = 夾(d.現在 | 0, 0, n.房間.length - 1);
+  n.成就 = (d.成就 || []).filter(id => 成就表.some(a => a.id === id));
+  n.新 = (d.新 || []).filter(t => 東西表[t]);
+  ['放過', '換色', '摸摸'].forEach(k => n[k] = d[k] | 0);
+  n.慶祝過 = !!d.慶祝過; 靜音 = !!d.靜音;
+  // 把桌上的小東西重新接回桌子上
+  n.房間.forEach(r => r.物.forEach(o => {
+    if (!o.待接) return;
+    const 桌 = r.物.find(b => 東西表[b.t].面 && Math.abs(頂面(b) - o.y) < 3 && Math.abs(b.x - o.x) < 東西表[b.t].w / 2);
+    if (桌) o.上 = 桌.id;
+    delete o.待接;
+  }));
+  S = n; return true;
+}
+
+// ===== 音效（全部用電腦合成）=====
+let ac = null;
+function 音(頻率們, 長 = 0.12, 型 = 'triangle', 大小 = 0.12) {
+  if (靜音) return;
+  try {
+    const AC = (typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext);
+    if (!AC) return;
+    ac = ac || new AC(); if (ac.state === 'suspended') ac.resume();
+    頻率們.forEach((f, i) => {
+      const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i * 長 * 0.75;
+      o.type = 型; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 1.06, t + 長);
+      g.gain.setValueAtTime(大小, t); g.gain.exponentialRampToValueAtTime(0.001, t + 長);
+      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 長 + 0.02);
+    });
+  } catch (e) {}
+}
+const 聲 = {
+  拿: () => 音([520], 0.08), 放: () => 音([190, 150], 0.09, 'sine', 0.25), 收: () => 音([420, 300], 0.08),
+  房間: () => 音([392, 523, 659], 0.13), 顏色: () => 音([600, 760], 0.09), 不行: () => 音([170, 140], 0.12, 'square', 0.05),
+  成就: () => 音([523, 659, 784, 1047], 0.15), 按: () => 音([440], 0.06), 彈: () => 音([300, 520], 0.08, 'sine', 0.12),
+  hamster: () => 音([1300, 1550], 0.07, 'sine'), wolf: () => 音([440, 660, 620, 520], 0.17, 'sine'),
+  monster: () => 音([150, 190, 150, 200], 0.08, 'sawtooth', 0.06), dino: () => 音([700, 520, 900], 0.09, 'triangle')
+};
+
+// ===== 蠟筆畫法 =====
+function 亂數(種) { let s = 種 * 7919 + 13; return () => (s = (s * 16807 + 11) % 2147483647) / 2147483647; }
+function 調色(hex, 量) {   // 量 > 0 變亮，< 0 變暗
+  const n = parseInt(hex.slice(1), 16), 到 = 量 > 0 ? 255 : 0, a = Math.abs(量);
+  return 'rgb(' + [n >> 16, n >> 8 & 255, n & 255].map(v => Math.round(v + (到 - v) * a)).join(',') + ')';
+}
+function 蠟筆(c, 種) {
+  const r = 亂數(種), j = m => (r() - 0.5) * 2 * m;
+  const 路 = (點, 關, 抖) => {
+    const p = 點.map(q => [q[0] + j(抖), q[1] + j(抖)]);
+    c.beginPath();
+    if (關) {
+      const 中 = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const s = 中(p[p.length - 1], p[0]); c.moveTo(s[0], s[1]);
+      p.forEach((q, i) => { const m = 中(q, p[(i + 1) % p.length]); c.quadraticCurveTo(q[0], q[1], m[0], m[1]); });
+      c.closePath();
+    } else p.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]));
+  };
+  const 塗 = (點, 色, o = {}) => {
+    const xs = 點.map(p => p[0]), ys = 點.map(p => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), 高 = y1 - y0;
+    if (色) {
+    c.save(); 路(點, true, o.抖 ?? 0.9); c.fillStyle = 色; c.fill(); c.clip();
+    c.lineCap = 'round';                                   // 一條一條的蠟筆痕跡
+    for (let x = x0 - 高; x < x1 + 4; x += 4.5) {
+      c.strokeStyle = 調色(色, r() < 0.55 ? 0.3 : -0.14); c.globalAlpha = 0.25 + r() * 0.3;
+      c.lineWidth = 1 + r() * 2; c.beginPath();
+      c.moveTo(x + j(2), y1 + 2); c.lineTo(x + 高 * 0.8 + j(4), y0 - 2); c.stroke();
+    }
+    c.restore();
+    }
+    if (o.線 !== 0) {                                      // 描兩次邊，看起來才像手畫的
+      c.save(); c.strokeStyle = o.線色 || 墨; c.lineJoin = c.lineCap = 'round';
+      for (let i = 0; i < 2; i++) { c.globalAlpha = i ? 0.45 : 0.9; c.lineWidth = (o.線 || 2.6) * (i ? 0.6 : 1); 路(點, true, 1); c.stroke(); }
+      c.restore();
+    }
+  };
+  const 圓點 = (x, y, a, b, n = 18) => Array.from({ length: n }, (_, i) => [x + Math.cos(i / n * 6.2832) * a, y + Math.sin(i / n * 6.2832) * b]);
+  const 方點 = (x, y, w, h) => {
+    const p = [], 邊 = (ax, ay, bx, by) => { for (const t of [0.04, 0.35, 0.65, 0.96]) p.push([ax + (bx - ax) * t, ay + (by - ay) * t]); };
+    邊(x, y, x + w, y); 邊(x + w, y, x + w, y + h); 邊(x + w, y + h, x, y + h); 邊(x, y + h, x, y); return p;
+  };
+  const 尖點 = 角 => 角.flatMap((a, i) => { const b = 角[(i + 1) % 角.length]; return [0.03, 0.5, 0.97].map(t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); });
+  return {
+    r, 塗,
+    圓: (x, y, a, b, 色, o) => 塗(圓點(x, y, a, b), 色, o),
+    方: (x, y, w, h, 色, o) => 塗(方點(x, y, w, h), 色, o),
+    角: (角, 色, o) => 塗(尖點(角), 色, o),
+    線: (點, 色 = 墨, 粗 = 2.6) => {
+      c.save(); c.strokeStyle = 色; c.lineWidth = 粗; c.lineCap = c.lineJoin = 'round'; 路(點, false, 0.6); c.stroke(); c.restore();
+    },
+    弧: (x, y, a, b, 起, 終, 色 = 墨, 粗 = 2.4) => {
+      const p = []; for (let i = 0; i <= 8; i++) { const t = 起 + (終 - 起) * i / 8; p.push([x + Math.cos(t) * a, y + Math.sin(t) * b]); }
+      c.save(); c.strokeStyle = 色; c.lineWidth = 粗; c.lineCap = c.lineJoin = 'round'; 路(p, false, 0.3); c.stroke(); c.restore();
+    },
+    眼: (x, y, s, 閉) => {
+      c.save();
+      if (閉) { c.strokeStyle = 墨; c.lineWidth = 2.6; c.lineCap = 'round'; c.beginPath(); c.arc(x, y - 1, s, 0.3, 2.84); c.stroke(); }
+      else {
+        c.fillStyle = '#33231a'; c.beginPath(); c.ellipse(x, y, s, s * 1.15, 0, 0, 7); c.fill();
+        c.fillStyle = '#fff'; c.beginPath(); c.arc(x - s * 0.3, y - s * 0.4, s * 0.38, 0, 7); c.arc(x + s * 0.35, y + s * 0.4, s * 0.18, 0, 7); c.fill();
+      }
+      c.restore();
+    },
+    頰: (x, y, s, 色 = '#ff8fa0') => { c.save(); c.globalAlpha = 0.55; c.fillStyle = 色; c.beginPath(); c.ellipse(x, y, s, s * 0.65, 0, 0, 7); c.fill(); c.restore(); }
+  };
+}
+
+// 每種東西怎麼畫（k = 蠟筆，閉 = 寵物閉眼睛）
+const 畫法 = {
+  bed(k) {
+    k.方(2, 8, 16, 100, '#b9763f'); k.方(172, 44, 15, 64, '#b9763f');
+    k.方(12, 74, 166, 24, '#cf8b4e'); k.方(14, 56, 162, 24, '#fffaf0');
+    k.方(20, 40, 46, 24, '#ffffff'); k.方(64, 48, 114, 44, '#6db3e8');
+    [[84, 62], [112, 76], [138, 60], [160, 78]].forEach(p => k.圓(p[0], p[1], 5, 5, '#ffe27a', { 線: 0 }));
+    k.方(62, 46, 16, 47, '#d6edfb');
+  },
+  table(k) {
+    k.方(16, 16, 12, 63, '#b9763f'); k.方(108, 16, 12, 63, '#b9763f');
+    k.方(3, 5, 130, 17, '#dc9a57'); k.圓(68, 28, 5, 4, '#ffd34d');
+  },
+  chair(k) {
+    k.方(8, 60, 9, 42, '#c25b4a'); k.方(49, 60, 9, 42, '#c25b4a');
+    k.方(9, 4, 48, 52, '#ef7b66'); k.圓(33, 27, 8, 8, '#ffd9cf', { 線: 1.6 }); k.方(4, 52, 58, 15, '#f7a08f');
+  },
+  sofa(k) {
+    k.方(20, 84, 12, 13, '#8a5a35'); k.方(140, 84, 12, 13, '#8a5a35');
+    k.方(16, 6, 140, 60, '#58b89a'); k.方(24, 52, 62, 32, '#83d4ba'); k.方(86, 52, 62, 32, '#83d4ba');
+    k.方(3, 34, 25, 54, '#4aa589'); k.方(144, 34, 25, 54, '#4aa589');
+    k.角([[104, 26], [130, 30], [126, 56], [100, 52]], '#ffd34d');
+  },
+  shelf(k) {
+    k.方(3, 3, 106, 158, '#b9763f');
+    [12, 63, 113].forEach((y, 層) => {
+      k.方(11, y, 90, 41, '#7d4c28', { 線: 1.6 });
+      const 色們 = ['#ef6b5b', '#ffd34d', '#6db3e8', '#7fc97a', '#c79ae8', '#ff9d4d'];
+      let x = 14;
+      for (let i = 0; i < 5 && x < (層 === 1 ? 62 : 88); i++) {
+        const w = 10 + k.r() * 5, h = 26 + k.r() * 11; k.方(x, y + 41 - h, w, h, 色們[(i + 層 * 2) % 6], { 線: 1.6 }); x += w + 1.5;
+      }
+      if (層 === 1) k.圓(82, y + 28, 11, 11, '#ff9ec0', { 線: 2 });
+    });
+  },
+  plant(k) {
+    k.線([[33, 70], [32, 42]], '#4b8a45', 4);
+    k.圓(17, 46, 14, 9, '#6fbf5f'); k.圓(49, 44, 14, 9, '#6fbf5f'); k.圓(20, 26, 12, 15, '#86d070'); k.圓(46, 25, 12, 15, '#86d070'); k.圓(33, 17, 11, 15, '#9be083');
+    k.角([[11, 66], [55, 66], [48, 98], [18, 98]], '#f08a5b'); k.方(8, 62, 50, 11, '#ffab7a');
+    k.眼(26, 84, 2.6); k.眼(40, 84, 2.6); k.弧(33, 86, 4, 3, 0.2, 2.9, 墨, 1.8);
+  },
+  window(k) {
+    k.方(12, 8, 98, 96, '#fffaf0'); k.方(20, 16, 82, 80, '#9ed7f7');
+    k.圓(82, 34, 11, 11, '#ffd34d', { 線: 1.8 }); k.圓(42, 44, 17, 9, '#ffffff', { 線: 1.6 }); k.圓(20 + 41, 90, 38, 13, '#8fd37f', { 線: 0 });
+    k.線([[61, 16], [61, 96]], '#c98f5a', 5); k.線([[20, 56], [102, 56]], '#c98f5a', 5);
+    k.角([[5, 5], [36, 5], [26, 48], [6, 82]], '#ff9ec0'); k.角([[117, 5], [86, 5], [96, 48], [116, 82]], '#ff9ec0');
+    k.方(5, 101, 112, 12, '#dc9a57');
+  },
+  teddy(k) {
+    k.圓(15, 12, 9, 9, '#b9763f'); k.圓(49, 12, 9, 9, '#b9763f');
+    k.圓(14, 68, 11, 8, '#c98549'); k.圓(50, 68, 11, 8, '#c98549'); k.圓(32, 55, 20, 19, '#c98549'); k.圓(32, 58, 11, 11, '#f0c795', { 線: 1.4 });
+    k.圓(11, 50, 7, 10, '#c98549'); k.圓(53, 50, 7, 10, '#c98549');
+    k.圓(32, 25, 24, 20, '#d9975a'); k.圓(32, 31, 10, 7, '#f7d9ae', { 線: 1.4 }); k.眼(22, 23, 3); k.眼(42, 23, 3); k.圓(32, 28, 3.4, 2.4, '#5a3a28', { 線: 0 });
+    k.角([[32, 45], [22, 40], [22, 51]], '#ef6b5b', { 線: 1.6 }); k.角([[32, 45], [42, 40], [42, 51]], '#ef6b5b', { 線: 1.6 });
+  },
+  lamp(k) {
+    k.方(27, 46, 8, 36, '#c98f5a'); k.圓(31, 84, 19, 6, '#b9763f'); k.角([[18, 6], [44, 6], [58, 50], [4, 50]], '#ffd34d'); k.線([[9, 42], [53, 42]], '#ff9d4d', 4);
+  },
+  rug(k) {
+    const 色 = ['#ef6b5b', '#ff9d4d', '#ffd34d', '#7fc97a', '#6db3e8', '#c79ae8'];
+    色.forEach((s, i) => k.圓(115, 32, 112 - i * 17, 29 - i * 4.4, s, { 線: i ? 0 : 2.6 }));
+  },
+  tramp(k) {
+    [18, 58, 98, 138].forEach(x => k.方(x - 5, 26, 10, 34, '#7d8bb0')); k.圓(78, 22, 74, 18, '#4b8fd6'); k.圓(78, 20, 58, 11, '#39406b');
+    k.角([[78, 11], [83, 18], [93, 19], [85, 23], [88, 29], [78, 25], [68, 29], [71, 23], [63, 19], [73, 18]], '#ffd34d', { 線: 0 });
+  },
+  tank(k) {
+    k.方(4, 8, 104, 74, '#a8def5'); k.方(7, 68, 98, 13, '#f3d592', { 線: 0 });
+    k.線([[86, 70], [82, 56], [88, 44], [83, 32]], '#5cab58', 5); k.線([[95, 70], [98, 56], [93, 46]], '#5cab58', 5);
+    k.角([[24, 36], [12, 28], [13, 46]], '#ff9d4d'); k.圓(38, 37, 16, 11, '#ffa959'); k.眼(45, 34, 2.8);
+    k.角([[76, 56], [86, 50], [85, 62]], '#e87ba4', { 線: 1.8 }); k.圓(65, 56, 12, 8, '#ff9ec0', { 線: 2 }); k.眼(60, 54, 2.2);
+    k.圓(58, 26, 3, 3, '#ffffff', { 線: 1 }); k.圓(63, 17, 2.4, 2.4, '#ffffff', { 線: 1 }); k.方(2, 3, 108, 10, '#4b8fd6');
+  },
+  castle(k) {
+    k.角([[26, 4], [4, 56], [50, 56]], '#ef6b5b'); k.角([[150, 4], [126, 56], [172, 56]], '#ef6b5b'); k.角([[88, 22], [54, 72], [122, 72]], '#6db3e8');
+    k.方(8, 54, 38, 122, '#ffd9ea'); k.方(130, 54, 38, 122, '#ffd9ea'); k.方(40, 70, 96, 106, '#ffc0d9');
+    k.圓(27, 84, 9, 12, '#7a5a86', { 線: 2 }); k.圓(149, 84, 9, 12, '#7a5a86', { 線: 2 });
+    k.塗([[62, 176], [61, 145], [66, 124], [80, 113], [96, 113], [110, 124], [115, 145], [114, 176], [88, 177]], '#7a5a86');
+    k.圓(88, 93, 8, 7, '#ffd34d', { 線: 1.8 }); [[78, 85], [88, 81], [98, 85]].forEach(p => k.圓(p[0], p[1], 3.4, 3.6, '#ffd34d', { 線: 1.4 }));
+  },
+  crown(k) {
+    k.角([[5, 14], [22, 32], [39, 6], [56, 32], [73, 14], [66, 54], [12, 54]], '#ffd034');
+    k.圓(5, 12, 4.5, 4.5, '#ef6b5b', { 線: 1.6 }); k.圓(39, 7, 5, 5, '#6db3e8', { 線: 1.6 }); k.圓(73, 12, 4.5, 4.5, '#ef6b5b', { 線: 1.6 });
+    k.圓(24, 44, 4, 4, '#7fc97a', { 線: 1.4 }); k.圓(39, 44, 4, 4, '#ff9ec0', { 線: 1.4 }); k.圓(54, 44, 4, 4, '#7fc97a', { 線: 1.4 });
+  },
+  hamster(k, 閉) {
+    k.圓(17, 17, 10, 10, '#e79a4c'); k.圓(65, 17, 10, 10, '#e79a4c'); k.圓(17, 18, 5, 5, '#ffb9c0', { 線: 0 }); k.圓(65, 18, 5, 5, '#ffb9c0', { 線: 0 });
+    k.圓(27, 73, 8, 4.5, '#ffb9a6', { 線: 2 }); k.圓(55, 73, 8, 4.5, '#ffb9a6', { 線: 2 });
+    k.圓(41, 43, 35, 31, '#f6b465'); k.圓(41, 54, 25, 19, '#fff6e4', { 線: 0 });
+    k.眼(26, 34, 5, 閉); k.眼(56, 34, 5, 閉); k.頰(17, 45, 7); k.頰(65, 45, 7);
+    k.圓(41, 40, 3.2, 2.3, '#e8707c', { 線: 0 }); k.弧(37.5, 43, 3.6, 3.4, 0.1, 3, 墨, 2); k.弧(44.5, 43, 3.6, 3.4, 0.1, 3, 墨, 2);
+    k.角([[41, 51], [47, 63], [35, 63]], '#6b5648', { 線: 1.5 }); k.圓(32, 59, 5, 4, '#ffb9a6', { 線: 1.8 }); k.圓(50, 59, 5, 4, '#ffb9a6', { 線: 1.8 });
+  },
+  wolf(k, 閉) {
+    k.塗([[70, 84], [84, 82], [92, 70], [90, 54], [98, 52], [102, 68], [98, 86], [84, 95], [70, 94]], '#8fa0bd'); k.圓(95, 57, 6, 7, '#f4f6fb', { 線: 0 });
+    k.圓(48, 78, 24, 19, '#9aabc7'); k.圓(48, 82, 13, 13, '#f4f6fb', { 線: 0 }); k.圓(34, 94, 9, 5, '#f4f6fb', { 線: 2.2 }); k.圓(62, 94, 9, 5, '#f4f6fb', { 線: 2.2 });
+    k.角([[14, 32], [16, 2], [42, 18]], '#8fa0bd'); k.角([[82, 32], [80, 2], [54, 18]], '#8fa0bd'); k.角([[20, 24], [21, 11], [32, 19]], '#ffb9c0', { 線: 0 }); k.角([[76, 24], [75, 11], [64, 19]], '#ffb9c0', { 線: 0 });
+    k.塗([[48, 13], [66, 16], [80, 28], [88, 46], [78, 56], [66, 65], [48, 69], [30, 65], [18, 56], [8, 46], [16, 28], [30, 16]], '#a9b9d3');
+    k.圓(48, 53, 20, 13, '#f7f9fd', { 線: 0 }); k.圓(31, 30, 5, 3, '#f4f6fb', { 線: 0 }); k.圓(65, 30, 5, 3, '#f4f6fb', { 線: 0 });
+    k.眼(31, 41, 5.2, 閉); k.眼(65, 41, 5.2, 閉); k.頰(21, 51, 6.5); k.頰(75, 51, 6.5);
+    k.圓(48, 47, 5, 3.6, '#4a3a42', { 線: 0 }); k.弧(43.5, 52, 4.6, 4, 0.1, 3, 墨, 2.2); k.弧(52.5, 52, 4.6, 4, 0.1, 3, 墨, 2.2); k.角([[54, 56], [59, 55], [57, 61]], '#ffffff', { 線: 1.3 });
+  },
+  monster(k, 閉) {
+    k.角([[24, 24], [17, 2], [38, 15]], '#ffe27a'); k.角([[80, 24], [87, 2], [66, 15]], '#ffe27a');
+    k.圓(34, 95, 12, 6, '#8d63c4'); k.圓(70, 95, 12, 6, '#8d63c4');
+    const 毛 = []; for (let i = 0; i < 30; i++) { const t = i / 30 * 6.2832, d = i % 2 ? 1.1 : 0.92; 毛.push([52 + Math.cos(t) * 43 * d, 54 + Math.sin(t) * 39 * d]); }
+    k.塗(毛, '#b48be6'); k.圓(52, 68, 23, 18, '#dcc6f7', { 線: 0 });
+    k.圓(36, 42, 13, 14, '#ffffff', { 線: 2 }); k.圓(68, 42, 13, 14, '#ffffff', { 線: 2 }); k.眼(38, 43, 7, 閉); k.眼(66, 43, 7, 閉); k.頰(22, 58, 7); k.頰(82, 58, 7);
+    k.塗([[38, 61], [45, 63], [52, 64], [59, 63], [66, 61], [62, 71], [52, 75], [42, 71]], '#8a3a5c', { 線: 2 }); k.角([[43, 62], [49, 63], [46, 69]], '#ffffff', { 線: 1 }); k.角([[55, 63], [61, 62], [58, 69]], '#ffffff', { 線: 1 });
+    k.圓(11, 66, 7, 11, '#a377da'); k.圓(93, 66, 7, 11, '#a377da');
+  },
+  dino(k, 閉) {
+    k.塗([[62, 76], [80, 82], [94, 74], [105, 58], [105, 76], [94, 92], [76, 98], [60, 96]], '#7cc96f');
+    [[[64, 7], [78, 3], [75, 18]], [[77, 21], [91, 21], [83, 35]], [[80, 44], [93, 48], [81, 58]], [[78, 64], [91, 70], [77, 78]]].forEach(p => k.角(p, '#ff9d4d', { 線: 2 }));
+    k.圓(48, 75, 31, 25, '#86d47a'); k.圓(44, 80, 19, 18, '#fbf0b8', { 線: 0 }); k.圓(33, 98, 11, 5.5, '#6bb85f'); k.圓(61, 98, 11, 5.5, '#6bb85f');
+    k.圓(44, 33, 37, 28, '#95df88'); k.圓(26, 13, 4, 3, '#c4f0ba', { 線: 0 }); k.圓(58, 15, 5, 3, '#c4f0ba', { 線: 0 });
+    k.眼(27, 31, 5.6, 閉); k.眼(59, 31, 5.6, 閉); k.頰(17, 42, 6.5); k.頰(69, 42, 6.5); k.圓(39, 38, 1.6, 1.6, '#4a7a43', { 線: 0 }); k.圓(47, 38, 1.6, 1.6, '#4a7a43', { 線: 0 });
+    k.弧(43, 43, 11, 7, 0.2, 2.94, 墨, 2.4); k.圓(24, 68, 5, 8, '#86d47a', { 線: 2.2 }); k.圓(66, 68, 5, 8, '#86d47a', { 線: 2.2 });
+  }
+};
+
+// 畫好的東西存成小圖片，這樣遊戲才不會卡
+const 圖庫 = {}, 邊 = 8;
+function 新畫布(w, h) { const c = document.createElement('canvas'); c.width = w * 倍; c.height = h * 倍; const g = c.getContext('2d'); g.scale(倍, 倍); return [c, g]; }
+function 蠟點(g, w, h, 種, 密) {       // 蠟筆沒塗滿的小白點
+  const r = 亂數(種 + 99); g.save(); g.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < w * h / 密; i++) { g.globalAlpha = 0.15 + r() * 0.4; g.fillRect(r() * w, r() * h, 0.6 + r() * 1.3, 0.6 + r()); }
+  g.restore();
+}
+function 圖(t, 版 = 0, 閉 = false) {
+  const 名 = t + 版 + (閉 ? 'c' : '');
+  if (!圖庫[名]) {
+    const d = 東西表[t], [c, g] = 新畫布(d.w + 邊 * 2, d.h + 邊 * 2);
+    g.save(); g.translate(邊, 邊); 畫法[t](蠟筆(g, 版 * 31 + d.w), 閉); g.restore();
+    蠟點(g, d.w + 邊 * 2, d.h + 邊 * 2, 版 + d.h, 26); 圖庫[名] = c;
+  }
+  return 圖庫[名];
+}
+function 房間圖(色) {
+  const 名 = 'room' + 色;
+  if (!圖庫[名]) {
+    const s = SETTINGS.房間顏色[色], [c, g] = 新畫布(房.w + 12, 房.h + 12); g.translate(6, 6);
+    const k = 蠟筆(g, 色 + 5);
+    k.方(0, 0, 房.w, 房.地板, s.牆, { 線: 0 });
+    for (let i = 0; i < 26; i++) {       // 牆上的小花紋
+      const x = 30 + (i % 13) * 53, y = (i < 13 ? 52 : 150) + (i % 2) * 44;
+      g.save(); g.globalAlpha = 0.5; g.strokeStyle = 調色(s.牆, 色 === 6 ? -0.18 : 0.6); g.lineWidth = 3; g.lineCap = 'round'; g.beginPath();
+      if (色 % 2) { g.arc(x, y, 6, 0, 7); } else { g.moveTo(x - 6, y); g.lineTo(x + 6, y); g.moveTo(x, y - 6); g.lineTo(x, y + 6); }
+      g.stroke(); g.restore();
+    }
+    k.方(0, 房.地板, 房.w, 房.h - 房.地板, s.地, { 線: 0 });
+    for (let i = 1; i < 4; i++) k.線([[2, 房.地板 + i * 30], [350, 房.地板 + i * 30 + 1], [698, 房.地板 + i * 30]], 調色(s.地, -0.22), 2);
+    for (let i = 0; i < 14; i++) { const x = 30 + i * 49 + (i % 3) * 12, y = 房.地板 + (i % 4) * 30; k.線([[x, y + 2], [x, y + 28]], 調色(s.地, -0.22), 2); }
+    k.方(-1, 房.地板 - 7, 房.w + 2, 12, '#fff6e4', { 線: 2 });
+    蠟點(g, 房.w, 房.h, 3, 60);
+    k.塗([[0, 4], [4, 0], [180, 1], [350, 0], [520, 2], [696, 0], [700, 4], [699, 186], [700, 368], [696, 372], [350, 371], [4, 372], [0, 368], [1, 186]], null, { 線: 5 });
+    圖庫[名] = c;
+  }
+  return 圖庫[名];
+}
+function 紙背景() {
+  if (!圖庫.紙) {
+    const [c, g] = 新畫布(W, H), k = 蠟筆(g, 3), r = 亂數(8);
+    g.fillStyle = '#fff3d6'; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 2600; i++) { g.globalAlpha = 0.12; g.fillStyle = r() < 0.5 ? '#e8b765' : '#ffffff'; g.fillRect(r() * W, r() * H, 1 + r() * 2, 1 + r() * 2); }
+    g.globalAlpha = 1;
+    k.方(包.x, 包.y, 包.w, 包.h, '#c98d58'); k.方(色盒.x, 色盒.y, 色盒.w, 色盒.h, '#ffd34d');
+    圖庫.紙 = c;
+  }
+  return 圖庫.紙;
+}
+// 按鈕和卡片的蠟筆底
+function 牌(x, y, w, h, 色, 種 = 1) {
+  const 名 = ['牌', w, h, 色, 種].join('_');
+  if (!圖庫[名]) { const [c, g] = 新畫布(w + 12, h + 12); g.translate(6, 6); 蠟筆(g, 種 + w).方(0, 0, w, h, 色); 圖庫[名] = c; }
+  ctx.drawImage(圖庫[名], x - 6, y - 6, w + 12, h + 12);
+}
+
+// ===== 遊戲規則 =====
+function 做東西(t, x, y) { return { id: 流水號++, t, x, y, 落: y, 速: 0, 上: null, 亮: true, 擠: 0, 晃: 0, 目x: x, 目y: y, 等: 1 + Math.random() * 2, 跳: 0, 跳速: 0, 滾: 0, 走: false, 相: Math.random() * 6 }; }
+const 頂面 = o => o.落 - 東西表[o.t].h + 東西表[o.t].面;
+const 房左 = i => 房.x + i * 間距 - 鏡頭;
+
+function 說(文) { 提示 = { 文, 剩: 2.8 }; }
+function 噴(x, y, 色們, n, 形 = '方') {
+  for (let i = 0; i < n; i++) 粒子.push({ x, y, vx: (Math.random() - 0.5) * 240, vy: -60 - Math.random() * 170, 色: 色們[i % 色們.length], 剩: 0.7 + Math.random() * 0.4, 形, 大: 3 + Math.random() * 4 });
+  if (粒子.length > 220) 粒子.splice(0, 粒子.length - 220);
+}
+function 飄(x, y, 文, 色 = '#e2506a') { 飄字.push({ x, y, 文, 色, 剩: 1.1 }); if (飄字.length > 30) 飄字.shift(); }
+
+function 查成就() {
+  let 又 = true;
+  while (又) {
+    又 = false;
+    for (const a of 成就表) if (!S.成就.includes(a.id) && a.算() >= a.目標) {
+      S.成就.push(a.id); S.新.push(a.獎); 通知.push({ a, 齡: 0 }); 又 = true;
+    }
+  }
+  存();
+}
+function 加房間() {
+  if (S.房間.length >= SETTINGS.最多房間) { 說('8 間房間都蓋滿了，你好厲害！'); 聲.不行(); return; }
+  S.房間.push({ 色: S.房間.length % 8, 物: [] }); 去房間(S.房間.length - 1); 聲.房間(); 搖 = 0.12;
+  噴(480, 250, ['#ef6b5b', '#ffd34d', '#6db3e8', '#7fc97a'], 14); 飄(480, 220, '+1 間房間！'); 查成就();
+}
+function 去房間(i) { if (i >= 0 && i < S.房間.length && i !== S.現在) { S.現在 = i; 存(); } }
+function 換顏色(i) {
+  if (這間().色 === i) return;
+  這間().色 = i; S.換色++; 聲.顏色(); const s = SETTINGS.房間顏色[i]; 噴(480, 200, [s.牆, s.地], 12); 查成就();
+}
+// 決定東西會掉到哪裡（桌面、地板或牆上）
+function 找落點(o, 房間物) {
+  const d = 東西表[o.t]; o.上 = null;
+  o.x = 夾(o.x, d.w / 2 + 4, 房.w - d.w / 2 - 4);
+  if (d.類 === '牆') { o.y = o.落 = 夾(o.y, d.h + 8, 房.地板 - 8); return; }
+  if (d.類 === '小') {
+    let 最高 = null;
+    for (const b of 房間物) {
+      if (b === o || !東西表[b.t].面 || Math.abs(b.x - o.x) > 東西表[b.t].w / 2) continue;
+      const 頂 = 頂面(b);
+      if (頂 >= o.y - 25 && (o.y < 房.地板 || 頂 <= o.y + 10) && (最高 === null || 頂 < 頂面(最高))) 最高 = b;
+    }
+    if (最高) { o.上 = 最高.id; o.落 = 頂面(最高); o.y = Math.min(o.y, o.落); return; }
+  }
+  const 底 = 房.h - 6;
+  if (o.y < 房.地板 + 14) { o.落 = 房.地板 + 14 + Math.random() * 14; } else { o.y = Math.min(o.y, 底); o.落 = o.y; }
+  if (d.類 === '毯') { o.落 = 夾(o.落, 房.地板 + d.h, 底); o.y = Math.min(o.y, o.落); }
+}
+function 掉下來(桌) {      // 桌子被拿走，上面的東西就掉到地上
+  這間().物.forEach(o => { if (o.上 === 桌.id) { o.上 = null; o.落 = 夾(桌.落, 房.地板 + 14, 房.h - 6); o.速 = 1; } });
+}
+function 摸(o) {
+  const d = 東西表[o.t], x = 房左(S.現在) + o.x, y = 房.y + o.y - d.h;
+  o.擠 = 1;
+  if (d.類 === '寵') {
+    S.摸摸++; o.跳速 = 330; o.走 = false; o.等 = 1.4; if (o.t === 'monster') o.滾 = 1;
+    聲[o.t](); 噴(x, y + 20, ['#ff6b8a', '#ff9ec0'], o.t === 'dino' ? 16 : 8, '心'); 飄(x, y - 4, d.叫); 查成就();
+  } else if (o.t === 'lamp') { o.亮 = !o.亮; 聲.按(); 存(); }
+  else { o.晃 = 1; 聲.彈(); }
+}
+
+// ===== 兩隻手的動作（滑鼠和鍵盤共用同一套）=====
+let 按鈕 = [];        // 每次畫畫面時重新登記
+const 登記 = (x, y, w, h, 做) => 按鈕.push({ x, y, w, h, 做 });
+const 在內 = (p, b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+const 格子位置 = i => ({ x: 包.起x + (i % 9) * 包.格, y: 包.起y + Math.floor(i / 9) * 61, w: 包.格 - 2, h: 60 });
+const 別人拿著 = t => 手.some(h => h.拿 && h.拿.t === t);
+
+function 排序(物) {
+  const 層 = o => { const d = 東西表[o.t]; if (d.類 === '毯') return -2000 + o.落; if (d.類 === '牆') return -1000;
+    if (o.上) { const b = 物.find(q => q.id === o.上); if (b) return b.落 + 0.5; } return o.落; };
+  return [...物].sort((a, b) => 層(a) - 層(b) || a.id - b.id);
+}
+function 找東西(p) {
+  const rx = p.x - 房左(S.現在), ry = p.y - 房.y, 列 = 排序(這間().物);
+  for (let i = 列.length - 1; i >= 0; i--) {
+    const o = 列[i], d = 東西表[o.t], y = o.y - o.跳;
+    if (Math.abs(rx - o.x) < Math.max(26, d.w / 2 - 3) && ry > y - d.h + 2 && ry < y + 4) return o;
+  }
+  return null;
+}
+function 按下(h) {
+  if (h.拿) return 放開(h);
+  for (let i = 按鈕.length - 1; i >= 0; i--) if (在內(h, 按鈕[i])) { 按鈕[i].做(h); return; }
+  if (場景.目前 !== 'play') return;
+  // 從背包拿
+  for (let i = 0; i < 背包順序.length; i++) if (在內(h, 格子位置(i))) return 從背包拿(h, 背包順序[i]);
+  // 拿房間裡的東西
+  if (h.x > 房.x && h.x < 房.x + 房.w) {
+    const o = 找東西(h);
+    if (o) {
+      h.拿 = o; h.來源 = '房間'; h.抓x = o.x - (h.x - 房左(S.現在)); h.抓y = o.y - (h.y - 房.y);
+      h.原 = { 間: 這間(), x: o.x, y: o.落, 上: o.上 }; h.起x = h.x; h.起y = h.y; h.動過 = false; o.速 = 0;
+    }
+  }
+}
+function 從背包拿(h, t) {
+  if (!有了(t)) { const a = 成就表.find(a => a.獎 === t); 說('🔒 完成「' + a.名 + '」就能拿到！'); 聲.不行(); return; }
+  const d = 東西表[t];
+  if (d.類 === '寵' && 別人拿著(t)) { 說('另一隻手正抱著牠喔！'); return; }
+  S.新 = S.新.filter(x => x !== t);
+  h.拿 = 做東西(t, 0, 0); h.來源 = '背包'; h.抓x = 0; h.抓y = d.h * 0.5; h.起x = h.x; h.起y = h.y; h.動過 = false; 聲.拿();
+}
+function 移動(h) {
+  if (!h.拿 || h.動過) return;
+  if (Math.hypot(h.x - h.起x, h.y - h.起y) > 7) {
+    h.動過 = true;
+    if (h.來源 === '房間') {
+      const r = h.原.間; r.物 = r.物.filter(o => o !== h.拿); h.拿.跳 = 0; h.拿.滾 = 0; h.拿.走 = false;
+      if (r === 這間()) 掉下來(h.拿); 聲.拿();
+    }
+  }
+}
+function 放開(h) {
+  const o = h.拿; if (!o) return; h.拿 = null;
+  const d = 東西表[o.t], 是寵 = d.類 === '寵', 回包 = h.y > 包.y - 4;
+  if (h.來源 === '房間' && !h.動過) { if (這間().物.includes(o)) 摸(o); return; }      // 沒移動 = 摸一下
+  if (回包 && h.動過) { 聲.收(); 噴(h.x, h.y, ['#ffd34d', '#ffffff'], 8); 飄(h.x, h.y - 20, '收進背包'); 查成就(); return; }
+  const 目前 = 這間().物;
+  const 舊寵 = 是寵 && h.來源 === '背包' ? S.房間.find(r => r.物.some(q => q.t === o.t)) : null;
+  const 數 = 目前.length - (舊寵 === 這間() ? 1 : 0);
+  if (數 >= SETTINGS.每間最多東西) {
+    說('這間放滿 30 個囉！收一些回背包，或蓋新房間吧'); 聲.不行();
+    if (h.來源 === '房間' && h.原.間.物.length < SETTINGS.每間最多東西) { o.x = h.原.x; o.y = o.落 = h.原.y; h.原.間.物.push(o); }
+    存(); return;
+  }
+  if (舊寵) 舊寵.物 = 舊寵.物.filter(q => q.t !== o.t);           // 每隻寵物只有一隻，會搬過來
+  if (h.動過) { o.x = h.x - 房左(S.現在) + h.抓x; o.y = h.y - 房.y + h.抓y; }
+  else { o.x = 80 + Math.random() * 540; o.y = d.類 === '牆' ? 150 + Math.random() * 50 : 200; }   // 點一下背包：自動放好
+  這間().物.push(o); 找落點(o, 這間().物); o.速 = o.y < o.落 ? 1 : 0; o.目x = o.x; o.目y = o.落; o.等 = 1.5; o.擠 = 1;
+  if (!o.速) 著地(o);
+  if (h.來源 === '背包') { S.放過++; 飄(房左(S.現在) + o.x, 房.y + Math.max(30, o.y - d.h), 是寵 ? d.叫 : '+1'); }
+  查成就();
+}
+function 著地(o) {
+  o.擠 = 1; 搖 = Math.max(搖, 0.1); 聲.放(); const s = SETTINGS.房間顏色[這間().色];
+  噴(房左(S.現在) + o.x, 房.y + o.落, [s.地, '#fff6e4'], 8);
+}
+function 朋友開關() {
+  朋友 = !朋友; 聲.房間(); const h = 手[1];
+  if (朋友) { h.出現 = true; h.x = 560; h.y = 300; 說('朋友來了！WASD 移動、空白鍵拿和放'); 噴(560, 300, ['#ff9ec0', '#6db3e8'], 12, '心'); }
+  else { if (h.拿) 退回(h); h.出現 = false; 說('朋友回家了，下次再來玩！'); }
+}
+function 退回(h) {      // 手上的東西安全地還回去
+  const o = h.拿; h.拿 = null;
+  if (o && h.來源 === '房間' && h.動過 && h.原.間.物.length < SETTINGS.每間最多東西) { o.x = h.原.x; o.y = h.原.y; h.原.間.物.push(o); 找落點(o, h.原.間.物); o.y = o.落; }
+}
+function 開始或重玩() { 切場景('play'); 聲.房間(); }
+function 重新開始() {
+  手.forEach(h => { h.拿 = null; }); S = 新狀態(); 粒子 = []; 飄字 = []; 通知 = []; 提示 = null; 鏡頭 = 0; 確認重來 = false; 存(); 切場景('play');
+}
+
+// ===== 輸入 =====
+const keys = {}, 輸入 = { get 左() { return keys.a || keys.ArrowLeft; }, get 右() { return keys.d || keys.ArrowRight; }, get 上() { return keys.w || keys.ArrowUp; }, get 下() { return keys.s || keys.ArrowDown; } };
+let 用過鍵盤 = false;
+function 取得焦點() { try { window.focus(); cv.focus({ preventScroll: true }); } catch (e) {} }
+function 鍵名(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c === 'Space') return ' ';
+  if (c.indexOf('Arrow') === 0) return c;
+  if (c === 'Escape' || c === 'Enter') return c;
+  const k = e.key || ''; return k.length === 1 ? k.toLowerCase() : k;
+}
+const 移動鍵 = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'];
+const 遊戲鍵 = [...移動鍵, ' ', 'Escape', 'Enter', 'q', 'e'];
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e);
+  if (e.ctrlKey || e.metaKey || e.altKey || 遊戲鍵.indexOf(k) < 0) return;
+  e.preventDefault(); 用過鍵盤 = true; keys[k] = true;
+  if (e.repeat) return;
+  場景表[場景.目前].按鍵(k);
+});
+window.addEventListener('keyup', e => { keys[鍵名(e)] = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+function 滑鼠位置(e) { const r = cv.getBoundingClientRect(); 手[0].x = (e.clientX - r.left) * W / r.width; 手[0].y = (e.clientY - r.top) * H / r.height; }
+let 滑鼠號 = null;
+cv.addEventListener('pointerdown', e => {
+  取得焦點(); if (滑鼠號 !== null || (e.button | 0) !== 0) return;
+  滑鼠號 = e.pointerId; try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  滑鼠位置(e); 按下(手[0]);
+});
+cv.addEventListener('pointermove', e => { if (滑鼠號 !== null && e.pointerId !== 滑鼠號) return; 滑鼠位置(e); 移動(手[0]); });
+cv.addEventListener('pointerup', e => { if (e.pointerId !== 滑鼠號) return; 滑鼠號 = null; 滑鼠位置(e); 移動(手[0]); 放開(手[0]); });
+cv.addEventListener('pointercancel', e => { if (e.pointerId === 滑鼠號) { 滑鼠號 = null; if (手[0].拿) 退回(手[0]); } });
+window.addEventListener('pointerdown', 取得焦點);
+
+function 鍵盤手更新(dt) {
+  const h = 手[1], dx = (輸入.右 ? 1 : 0) - (輸入.左 ? 1 : 0), dy = (輸入.下 ? 1 : 0) - (輸入.上 ? 1 : 0);
+  if (!dx && !dy) return;
+  const n = Math.hypot(dx, dy); h.出現 = true;
+  h.x = 夾(h.x + dx / n * SETTINGS.鍵盤手速度 * dt, 8, W - 8); h.y = 夾(h.y + dy / n * SETTINGS.鍵盤手速度 * dt, 8, H - 8); 移動(h);
+}
+
+// ===== 更新 =====
+function 更新寵物(o, dt, 物) {
+  const d = 東西表[o.t];
+  if (o.跳 > 0 || o.跳速) { o.跳 += o.跳速 * dt; o.跳速 -= 1100 * dt; if (o.跳 <= 0) { o.跳 = 0; o.跳速 = 0; o.擠 = 0.6; } }
+  if (o.滾 > 0) o.滾 = Math.max(0, o.滾 - dt * 1.6);
+  if (o.走) {
+    const dx = o.目x - o.x, dy = o.目y - o.y, m = Math.hypot(dx, dy), v = SETTINGS.寵物速度 * (o.t === 'hamster' ? 1.5 : 1) * dt;
+    if (m <= v) { o.x = o.目x; o.y = o.落 = o.目y; o.走 = false; o.等 = 1 + Math.random() * 3; }
+    else { o.x += dx / m * v; o.y += dy / m * v; o.落 = o.y; }
+  } else if ((o.等 -= dt) <= 0) {
+    const 床 = 物.find(b => b.t === 'tramp');
+    if (床 && Math.random() < 0.4) { o.目x = 床.x; o.目y = Math.min(房.h - 6, 床.落 + 2); }
+    else { o.目x = d.w / 2 + 10 + Math.random() * (房.w - d.w - 20); o.目y = 房.地板 + 18 + Math.random() * (房.h - 房.地板 - 26); }
+    o.走 = true;
+  }
+  // 站在彈跳床上就會一直彈
+  if (o.跳 === 0 && !o.走) { const 床 = 物.find(b => b.t === 'tramp' && Math.abs(b.x - o.x) < 50 && Math.abs(b.落 - o.落) < 14);
+    if (床) { o.跳速 = Math.sqrt(2 * 1100 * SETTINGS.彈跳床高度); 床.擠 = 1; if (S.房間[S.現在].物 === 物) 聲.彈(); } }
+}
+function 更新房間(dt) {
+  時間 += dt; 鏡頭 += (S.現在 * 間距 - 鏡頭) * Math.min(1, dt * 9); if (Math.abs(S.現在 * 間距 - 鏡頭) < 0.4) 鏡頭 = S.現在 * 間距;
+  搖 = Math.max(0, 搖 - dt);
+  for (const r of S.房間) for (const o of r.物) {
+    o.擠 = Math.max(0, o.擠 - dt * 4); o.晃 = Math.max(0, o.晃 - dt * 2);
+    if (o.速 !== 0) {
+      o.速 += SETTINGS.重力 * dt; o.y += o.速 * dt;
+      if (o.y >= o.落) { o.y = o.落; if (o.速 > 150) { if (r === 這間()) 著地(o); o.速 *= -0.32; } else o.速 = 0; }
+    } else if (東西表[o.t].類 === '寵' && !手.some(h => h.拿 === o)) 更新寵物(o, dt, r.物);
+  }
+  粒子.forEach(p => { p.vy += 420 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.剩 -= dt; }); 粒子 = 粒子.filter(p => p.剩 > 0);
+  飄字.forEach(f => { f.y -= 42 * dt; f.剩 -= dt; }); 飄字 = 飄字.filter(f => f.剩 > 0);
+  if (提示 && (提示.剩 -= dt) <= 0) 提示 = null;
+  if (通知.length) {
+    const n = 通知[0]; if (!n.齡) { 聲.成就(); 噴(480, 110, ['#ffd34d', '#ef6b5b', '#6db3e8', '#7fc97a', '#ff9ec0'], 20); }
+    n.齡 += dt; if (n.齡 > 2.8) 通知.shift();
+  } else if (S.成就.length === 成就表.length && !S.慶祝過 && !手.some(h => h.拿)) { S.慶祝過 = true; 存(); 切場景('win'); }
+}
+
+// ===== 畫畫面 =====
+function 寫(文, x, y, 大 = 18, 色 = 墨, 靠 = 'center', 框 = null) {
+  ctx.font = 'bold ' + 大 + 'px ' + 字; ctx.textAlign = 靠; ctx.textBaseline = 'middle';
+  if (框) { ctx.lineJoin = 'round'; ctx.lineWidth = 大 * 0.28; ctx.strokeStyle = 框; ctx.strokeText(文, x, y); }
+  ctx.fillStyle = 色; ctx.fillText(文, x, y);
+}
+function 鈕(文, x, y, w, h, 色, 做, 大 = 17) {
+  牌(x, y, w, h, 色); if (手.some((p, i) => (i === 0 || p.出現) && 在內(p, { x, y, w, h }))) { ctx.save(); ctx.globalAlpha = 0.3; ctx.fillStyle = '#fff'; ctx.fillRect(x + 3, y + 3, w - 6, h - 6); ctx.restore(); }
+  寫(文, x + w / 2, y + h / 2 + 1, 大); 登記(x, y, w, h, 做);
+}
+function 小圖(t, x, y, 框寬, 框高, 黑 = false) {
+  const d = 東西表[t], s = Math.min(框寬 / d.w, 框高 / d.h), g = 黑 ? 影子圖(t) : 圖(t);
+  ctx.drawImage(g, x - (d.w / 2 + 邊) * s, y - (d.h / 2 + 邊) * s, (d.w + 邊 * 2) * s, (d.h + 邊 * 2) * s);
+}
+function 影子圖(t) {
+  const 名 = t + 'dark';
+  if (!圖庫[名]) { const d = 東西表[t], [c, g] = 新畫布(d.w + 邊 * 2, d.h + 邊 * 2); g.drawImage(圖(t), 0, 0, d.w + 邊 * 2, d.h + 邊 * 2); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#8f5f38'; g.fillRect(0, 0, 999, 999); 圖庫[名] = c; }
+  return 圖庫[名];
+}
+function 畫東西(o, x, y, 拿著 = false) {
+  const d = 東西表[o.t], 寵 = d.類 === '寵', 版 = 寵 ? Math.floor(時間 * 3 + o.相) % 2 : 0, 閉 = 寵 && ((時間 + o.相) % 3.4 < 0.16 || o.擠 > 0.5 || o.滾 > 0);
+  const 走跳 = o.走 ? Math.abs(Math.sin(時間 * 9 + o.相)) * 6 : 0, 息 = 寵 ? Math.sin(時間 * 3 + o.相) * 0.018 : 0, 擠 = Math.sin(o.擠 * 3.14) * 0.16;
+  if (d.類 !== '牆' && d.類 !== '毯' && !o.上) {
+    ctx.save(); ctx.globalAlpha = 拿著 ? 0.12 : 0.2 * (1 - Math.min(0.6, o.跳 / 160)); ctx.fillStyle = '#3a2413'; ctx.beginPath(); ctx.ellipse(x, y + (拿著 ? 8 : 0), d.w * 0.46, 7, 0, 0, 7); ctx.fill(); ctx.restore();
+  }
+  ctx.save(); ctx.translate(x, y - o.跳 - 走跳);
+  if (o.t === 'lamp' && o.亮) { const g = ctx.createRadialGradient(0, -60, 8, 0, -60, 120); g.addColorStop(0, 'rgba(255,236,140,.6)'); g.addColorStop(1, 'rgba(255,236,140,0)'); ctx.fillStyle = g; ctx.fillRect(-120, -180, 240, 240); }
+  if (o.滾 > 0) { ctx.translate(0, -d.h / 2); ctx.rotate((1 - o.滾) * 6.2832); ctx.translate(0, d.h / 2); }
+  ctx.rotate((o.走 ? Math.sin(時間 * 9 + o.相) * 0.06 : 0) + Math.sin(o.晃 * 14) * 0.09 * o.晃 + (拿著 ? Math.sin(時間 * 6) * 0.05 : 0));
+  ctx.scale((1 + 擠 - 息) * (拿著 ? 1.05 : 1), (1 - 擠 + 息) * (拿著 ? 1.05 : 1));
+  if (o.擠 > 0.85) ctx.filter = 'brightness(1.35)';
+  ctx.drawImage(圖(o.t, 版, 閉), -d.w / 2 - 邊, -d.h - 邊, d.w + 邊 * 2, d.h + 邊 * 2);
+  ctx.restore();
+}
+function 畫心(x, y, s) { ctx.beginPath(); ctx.moveTo(x, y + s); ctx.bezierCurveTo(x - s * 2, y - s * 0.4, x - s * 0.8, y - s * 1.6, x, y - s * 0.5); ctx.bezierCurveTo(x + s * 0.8, y - s * 1.6, x + s * 2, y - s * 0.4, x, y + s); ctx.fill(); }
+function 畫手(h, 色, 名) {
+  ctx.save(); ctx.translate(h.x, h.y); if (h.拿) ctx.scale(0.9, 0.9);
+  ctx.fillStyle = 色; ctx.strokeStyle = 墨; ctx.lineWidth = 2.6;
+  [[-11, -2, 5], [-4, -10, 5.5], [6, -10, 5.5], [13, -2, 5]].forEach(p => { ctx.beginPath(); ctx.arc(p[0], p[1], p[2], 0, 7); ctx.fill(); ctx.stroke(); });
+  ctx.beginPath(); ctx.ellipse(1, 7, 11, 9, 0, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+  if (名) 寫(名, h.x, h.y + 28, 15, 墨, 'center', '#fff');
+}
+function 畫加號(cx, cy) {
+  const s = 1 + Math.sin(時間 * 4) * 0.05;
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s); 牌(-36, -36, 72, 72, '#7fd08a', 4);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 11; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-17, 0); ctx.lineTo(17, 0); ctx.moveTo(0, -17); ctx.lineTo(0, 17); ctx.stroke(); ctx.restore();
+}
+function 畫遊戲() {
+  按鈕 = []; ctx.setTransform(倍, 0, 0, 倍, 0, 0); ctx.drawImage(紙背景(), 0, 0, W, H);
+  // 房間們
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 房.y - 8, W, 房.h + 14); ctx.clip();
+  if (搖 > 0) ctx.translate((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
+  S.房間.forEach((r, i) => {
+    const x = 房左(i); if (x > W || x + 房.w < 0) return;
+    ctx.drawImage(房間圖(r.色), x - 6, 房.y - 6, 房.w + 12, 房.h + 12);
+    ctx.save(); ctx.beginPath(); ctx.rect(x, 房.y, 房.w, 房.h); ctx.clip(); 排序(r.物).forEach(o => 畫東西(o, x + o.x, 房.y + o.y)); ctx.restore();
+    if (!r.物.length && i === S.現在) 寫('空空的房間……從下面的背包拿東西進來吧！', x + 房.w / 2, 房.y + 130, 22, '#6b4a33', 'center', 'rgba(255,255,255,.7)');
+    if (i !== S.現在) { ctx.save(); ctx.globalAlpha = 0.35; ctx.fillStyle = '#fff3d6'; ctx.fillRect(x - 6, 房.y - 6, 房.w + 12, 房.h + 12); ctx.restore(); }
+  });
+  const 加x = 房左(S.房間.length) + 44, 加y = 房.y + 房.h / 2;
+  if (S.房間.length < SETTINGS.最多房間 && 加x < W + 40) { 畫加號(加x, 加y); 寫('加房間', 加x, 加y + 54, 17); }
+  ctx.restore();
+  if (S.房間.length < SETTINGS.最多房間 && 加x < W) 登記(加x - 42, 加y - 42, 84, 110, 加房間);
+  if (S.現在 > 0) { 鈕('◀', 44, 加y - 26, 48, 52, '#ffffff', () => { 去房間(S.現在 - 1); 聲.按(); }, 22); }
+  if (S.現在 < S.房間.length - 1) { 鈕('▶', W - 92, 加y - 26, 48, 52, '#ffffff', () => { 去房間(S.現在 + 1); 聲.按(); }, 22); }
+  // 上面的一排：房間小方塊
+  寫('房間', 34, 29, 17);
+  S.房間.forEach((r, i) => {
+    const x = 60 + i * 40, 這 = i === S.現在; 牌(x, 這 ? 9 : 13, 34, 這 ? 38 : 31, SETTINGS.房間顏色[r.色].牆, 2); 寫(String(i + 1), x + 17, 29, 這 ? 19 : 15);
+    登記(x - 2, 4, 38, 46, () => { 去房間(i); 聲.按(); });
+  });
+  if (S.房間.length < SETTINGS.最多房間) { const x = 60 + S.房間.length * 40; 牌(x, 13, 34, 31, '#7fd08a', 3); 寫('＋', x + 17, 29, 20, '#fff'); 登記(x - 2, 4, 38, 46, 加房間); }
+  鈕('🏆 成就 ' + S.成就.length + '/' + 成就表.length, 436, 9, 146, 38, '#ffe27a', () => { 切場景('trophy'); 聲.按(); });
+  鈕(朋友 ? '👋 朋友回家' : '👫 朋友加入', 594, 9, 146, 38, 朋友 ? '#ff9ec0' : '#bfe3fa', 朋友開關);
+  鈕(靜音 ? '🔇' : '🔊', 752, 9, 48, 38, '#ffffff', () => { 靜音 = !靜音; 聲.按(); 存(); });
+  鈕('暫停', 812, 9, 136, 38, '#ffffff', () => { 切場景('pause'); 聲.按(); });
+  // 背包
+  ctx.save(); ctx.translate(45, 500); 寫('🎒', 0, -14, 38); 寫('背包', 0, 24, 17, '#fff', 'center', '#7d4c28'); ctx.restore();
+  背包順序.forEach((t, i) => {
+    const g = 格子位置(i), 有 = 有了(t), 新 = S.新.includes(t), 亮 = 手.some((h, j) => (!j || h.出現) && !h.拿 && 在內(h, g));
+    牌(g.x + 2, g.y + 2, g.w - 5, g.h - 5, 有 ? (亮 ? '#ffffff' : '#fff1cf') : '#b57a48', i % 3);
+    const cx = g.x + g.w / 2, cy = g.y + g.h / 2;
+    if (有) {
+      const 在外 = 東西表[t].類 === '寵' && S.房間.some(r => r.物.some(o => o.t === t));
+      if (在外) ctx.globalAlpha = 0.4; 小圖(t, cx, cy + (新 ? Math.sin(時間 * 8) * 3 : 0), 46, 44); ctx.globalAlpha = 1;
+      if (新) 寫('新！', g.x + g.w - 14, g.y + 10, 14, '#e2305a', 'center', '#fff');
+    } else { 小圖(t, cx, cy, 42, 40, true); 寫('?', cx, cy, 24, '#ffe9c4'); }
+  });
+  // 蠟筆盒：換房間顏色
+  寫('🖍️ 換房間顏色', 色盒.x + 色盒.w / 2, 色盒.y + 16, 16);
+  SETTINGS.房間顏色.forEach((s, i) => {
+    const x = 色盒.x + 12 + i * 32, 中 = 這間().色 === i, y = 色盒.y + (中 ? 30 : 42);
+    畫蠟筆棒(i, x, y, s.牆); 登記(x - 1, 色盒.y + 28, 31, 100, () => 換顏色(i));
+  });
+  // 特效
+  粒子.forEach(p => { ctx.globalAlpha = Math.min(1, p.剩 * 2); ctx.fillStyle = p.色; if (p.形 === '心') 畫心(p.x, p.y, p.大); else ctx.fillRect(p.x, p.y, p.大, p.大); }); ctx.globalAlpha = 1;
+  飄字.forEach(f => { ctx.globalAlpha = Math.min(1, f.剩 * 2); 寫(f.文, f.x, f.y, 23, f.色, 'center', '#fff'); }); ctx.globalAlpha = 1;
+  // 手上拿的東西
+  手.forEach(h => { if (h.拿 && (h.來源 === '背包' || h.動過)) 畫東西(h.拿, h.x + h.抓x, h.y + h.抓y, true); });
+  // 成就通知
+  if (通知.length) {
+    const n = 通知[0], 進 = Math.min(1, n.齡 * 4, (2.8 - n.齡) * 4), y = -96 + 進 * 160;
+    牌(250, y, 460, 88, '#fff6d8', 7); 小圖(n.a.獎, 304, y + 44, 72, 68); 寫('🏆 ' + n.a.名, 352, y + 28, 20, 墨, 'left'); 寫('得到「' + 東西表[n.a.獎].名 + '」，去背包看看！', 352, y + 60, 18, '#c2410c', 'left');
+  }
+  if (提示) { const w = 460; 牌((W - w) / 2, 384, w, 42, '#ffffff', 9); 寫(提示.文, W / 2, 406, 18); }
+  寫(用過鍵盤 ? 'WASD / 方向鍵 移動手，空白鍵 拿和放（原地按兩下＝摸摸）　Q / E 換房間' : '👆 用滑鼠拖東西進房間，點一下寵物＝摸摸　拖回背包＝收起來', W / 2, 586, 15);
+  if (手[1].出現) 畫手(手[1], 朋友 ? '#ff9ec0' : '#ffd34d', 朋友 ? '朋友' : '');
+}
+function 畫蠟筆棒(i, x, y, 色) {
+  const 名 = '棒' + i;
+  if (!圖庫[名]) { const [c, g] = 新畫布(36, 100), k = 蠟筆(g, i + 20); k.角([[9, 22], [14, 4], [22, 4], [27, 22]], 色); k.方(5, 20, 26, 74, 色); k.方(5, 34, 26, 44, 調色6(色)); 圖庫[名] = c; }
+  ctx.save(); ctx.beginPath(); ctx.rect(x - 6, y - 4, 42, 色盒.y + 色盒.h - 4 - y); ctx.clip(); ctx.drawImage(圖庫[名], x - 3, y, 36, 100); ctx.restore();
+}
+function 調色6(hex) { const n = parseInt(hex.slice(1), 16); return '#' + [n >> 16, n >> 8 & 255, n & 255].map(v => Math.round(v * 0.8).toString(16).padStart(2, '0')).join(''); }
+function 蓋一層() { 按鈕 = []; ctx.fillStyle = 'rgba(74,52,38,.5)'; ctx.fillRect(0, 0, W, H); }
+function 蓋上手() { if (手[1].出現) 畫手(手[1], 朋友 ? '#ff9ec0' : '#ffd34d', 朋友 ? '朋友' : ''); }
+const 存檔文 = () => safeStorage.可存檔 ? '💾 你的房間會自動存檔' : '💾 下載檔案版才存得住喔';
+const 展示 = ['wolf', 'hamster', 'monster', 'dino'].map((t, i) => ({ ...做東西(t, 0, 0), 相: i * 1.7 }));
+
+// ===== 場景 =====
+const 場景 = { 目前: 'title' };
+const 蓋層鍵 = k => { if (k === ' ') 按下(手[1]); };
+const 場景表 = {
+  title: {
+    更新(dt) { 時間 += dt; 鍵盤手更新(dt); },
+    畫() {
+      按鈕 = []; ctx.setTransform(倍, 0, 0, 倍, 0, 0); ctx.fillStyle = '#fff3d6'; ctx.fillRect(0, 0, W, H);
+      ctx.drawImage(房間圖(2), 0, 0, 房.w * 2 + 24, 房.h * 2 + 24, 18, 14, W - 36, H - 28);
+      寫('我的蠟筆小屋', W / 2, 96, 68, '#ef5b4b', 'center', '#fffaf0');
+      寫('空空的房間，等你來布置！', W / 2, 156, 24, 墨, 'center', '#fffaf0');
+      牌(236, 188, 488, 112, '#fffaf0', 5);
+      寫('🎒 從背包拿東西，放進房間裡', 262, 212, 18, 墨, 'left'); 寫('➕ 蓋新房間，🖍️ 換喜歡的顏色', 262, 244, 18, 墨, 'left'); 寫('🏆 完成成就，得到新東西和小寵物', 262, 276, 18, 墨, 'left');
+      牌(370, 324, 220, 62, '#ffd34d', 6); 寫(S.放過 || S.房間.length > 1 ? '繼續布置' : '開始玩', W / 2, 356, 30);
+      展示.forEach((o, i) => { o.跳 = Math.abs(Math.sin(時間 * 2.4 + i)) * 22; 畫東西(o, 210 + i * 180, 520); });
+      寫('點畫面任何地方，或按空白鍵開始　　' + 存檔文(), W / 2, 556, 16, 墨, 'center', 'rgba(255,250,240,.9)');
+      登記(0, 0, W, H, 開始或重玩);
+    },
+    按鍵(k) { if (k === ' ' || k === 'Enter') 開始或重玩(); }
+  },
+  play: {
+    更新(dt) { 鍵盤手更新(dt); 更新房間(dt); }, 畫: 畫遊戲,
+    按鍵(k) {
+      if (k === 'Escape') 切場景('pause');
+      else if (k === 'q') 去房間(S.現在 - 1);
+      else if (k === 'e') 去房間(S.現在 + 1);
+      else if (k === ' ') { 手[1].出現 = true; 按下(手[1]); }
+    }
+  },
+  pause: {
+    進入() { 確認重來 = false; }, 更新(dt) { 鍵盤手更新(dt); },
+    畫() {
+      畫遊戲(); 蓋一層(); 牌(300, 130, 360, 330, '#fffaf0', 8); 寫('休息一下 ☕', W / 2, 178, 32);
+      鈕('▶ 繼續玩', 360, 218, 240, 58, '#7fd08a', () => { 切場景('play'); 聲.按(); }, 24);
+      鈕('🏠 回到封面', 360, 292, 240, 50, '#bfe3fa', () => { 切場景('title'); 聲.按(); }, 20);
+      鈕(確認重來 ? '真的要全部清空嗎？' : '🧹 全部重新開始', 360, 358, 240, 50, 確認重來 ? '#ff8f80' : '#ffe0d6', () => { if (確認重來) 重新開始(); else { 確認重來 = true; 聲.不行(); } }, 19);
+      寫(存檔文(), W / 2, 436, 16); 蓋上手();
+    },
+    按鍵(k) { if (k === 'Escape' || k === 'Enter') 切場景('play'); else 蓋層鍵(k); }
+  },
+  trophy: {
+    更新(dt) { 鍵盤手更新(dt); },
+    畫() {
+      畫遊戲(); 蓋一層(); 牌(90, 36, 780, 528, '#fffaf0', 10); 寫('🏆 我的成就　' + S.成就.length + ' / ' + 成就表.length, W / 2, 76, 30);
+      成就表.forEach((a, i) => {
+        const x = 114 + (i % 2) * 372, y = 108 + Math.floor(i / 2) * 78, 好 = S.成就.includes(a.id), 進度 = Math.min(a.目標, a.算());
+        牌(x, y, 360, 68, 好 ? '#d3f2c9' : '#f3e6cf', i % 3); 小圖(a.獎, x + 40, y + 34, 56, 54, !好);
+        寫(a.名, x + 80, y + 22, 18, 墨, 'left'); 寫(好 ? '✔ 得到「' + 東西表[a.獎].名 + '」' : '進度 ' + 進度 + ' / ' + a.目標, x + 80, y + 48, 16, 好 ? '#2f7a35' : '#8a5a35', 'left');
+      });
+      鈕('回去布置', 380, 506, 200, 46, '#7fd08a', () => { 切場景('play'); 聲.按(); }, 21); 蓋上手();
+    },
+    按鍵(k) { if (k === 'Escape' || k === 'Enter') 切場景('play'); else 蓋層鍵(k); }
+  },
+  win: {
+    進入() { 聲.成就(); },
+    更新(dt) {
+      時間 += dt; 鍵盤手更新(dt); if (Math.random() < dt * 14) 噴(Math.random() * W, 60, ['#ffd34d', '#ef6b5b', '#6db3e8', '#7fc97a', '#ff9ec0'], 4);
+      粒子.forEach(p => { p.vy += 300 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.剩 -= dt * 0.5; }); 粒子 = 粒子.filter(p => p.剩 > 0);
+    },
+    畫() {
+      畫遊戲(); 蓋一層(); 牌(190, 90, 580, 410, '#fff6d8', 11); 小圖('crown', W / 2, 150, 130, 90); 寫('全部成就完成！', W / 2, 228, 44, '#ef5b4b'); 寫('你是最棒的房間設計師，皇冠送給你！', W / 2, 276, 21);
+      展示.forEach((o, i) => { o.跳 = Math.abs(Math.sin(時間 * 4 + i)) * 24; 畫東西(o, 294 + i * 124, 418); });
+      鈕('繼續布置', 380, 436, 200, 50, '#7fd08a', () => { 切場景('play'); 聲.按(); }, 23);
+      粒子.forEach(p => { ctx.fillStyle = p.色; ctx.fillRect(p.x, p.y, p.大 * 1.6, p.大 * 1.6); }); 蓋上手();
+    },
+    按鍵(k) { if (k === 'Escape' || k === 'Enter') 切場景('play'); else 蓋層鍵(k); }
+  }
+};
+function 切場景(名) { 場景.目前 = 名; 場景表[名].進入?.(); }
+
+// ===== 主迴圈 =====
+function 更新一幀(dt) { 場景表[場景.目前].更新(dt); }
+function 畫面() { ctx.setTransform(倍, 0, 0, 倍, 0, 0); 場景表[場景.目前].畫(); }
+let 上次 = performance.now();
+function 迴圈(now) {
+  const dt = Math.max(0, Math.min((now - 上次) / 1000, 0.05)); 上次 = now;
+  更新一幀(dt); 畫面(); requestAnimationFrame(迴圈);
+}
+讀檔(); 鏡頭 = S.現在 * 間距; 畫面(); 取得焦點(); requestAnimationFrame(迴圈);
+
+globalThis.__GAME = { SETTINGS, 東西表, 成就表, 場景, 更新一幀, 畫面, keys, 輸入, 手, 開始或重玩, 切場景, safeStorage, 重新開始, 格子位置, 房左, 房, get S() { return S; }, get 粒子() { return 粒子; }, get 朋友() { return 朋友; } };
+}
+</script>
+</body>
+</html>
