@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>宮殿裡的間諜</title>
+<meta name="claude:search" content="畫畫版誰是間諜的單人派對遊戲,跟五個電腦角色在宮殿小桌子前輪流在同一張紙上畫一筆。平民知道主題,首領多一條密報,間諜拿到空白牌要偷偷猜主題。畫完五輪一起投票抓間諜。Spy drawing game, social deduction, undercover, werewolf-like.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;padding:8px 0;background:#12303a;color:#fdf3dc;font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC","Noto Sans CJK TC",sans-serif;text-align:center}
+canvas{display:block;margin:0 auto;border-radius:14px;touch-action:none;outline:none;cursor:pointer;-webkit-user-select:none;user-select:none}
+</style>
+</head>
+<body>
+<canvas id="cv" width="800" height="600" tabindex="0" aria-label="宮殿裡的間諜 遊戲畫面"></canvas>
+<script>
+// ===== 設定 =====（想調整遊戲,改這裡的數字就可以）
+const SETTINGS = {
+  第一次投票前輪數: 5,   // 畫完幾輪才第一次投票
+  投錯加畫輪數: 2,       // 投錯人以後,再多畫幾輪
+  最多投票次數: 3,       // 投這麼多次都沒抓到,間諜就贏
+  作畫秒數: 60,          // 輪到你時,最多有幾秒可以畫
+  間諜猜題次數: 4,       // 第一次猜錯後還有 3 次,所以總共 4 次
+  AI思考秒數: 1.3,       // AI 動筆前想多久
+  AI畫畫秒數: 1.5,       // AI 畫一筆要多久
+  AI謹慎度: 0.4,         // 越大,AI 平民越常只描舊線條,不給間諜新線索(0~1)
+  AI手抖: 0.7,           // AI 線條抖動的程度
+  間諜猜題信心: 0.66,    // AI 間諜有這麼大的把握才敢猜(0~1)
+  間諜眼力: 13,          // 越大,AI 間諜越會看圖
+  投票糊塗度: 0.2,      // 越大,AI 投票越容易投錯
+  玩家說服力: 0.25       // 你指的人,AI 會多懷疑一點點
+};
+
+// ===== 角色 =====（0 是你,其他照座位順時針）
+const 角色 = [
+  { 名: '你',   色: '#d96a00' },
+  { 名: '士兵', 色: '#23823f' },
+  { 名: '劍士', 色: '#1f69bd' },
+  { 名: '國王', 色: '#c02a2a' },
+  { 名: '公主', 色: '#d33c93' },
+  { 名: '貴族', 色: '#6b3db3' }
+];
+
+// ===== 主題 =====（座標是 100 x 80 的紙。L=直線 P=滑順曲線 E=橢圓,前面的筆畫比較看不出來）
+const L = (...a) => ({ t: 'L', a }), P = (...a) => ({ t: 'P', a }), E = (...a) => ({ t: 'E', a });
+const 主題表 = [
+  { 名: '貓', 類: '動物', 畫: [E(50,42,20,17),P(43,51,47,54,50,50,53,54,57,51),E(42,39,2.5,3.5),E(58,39,2.5,3.5),L(48,45,52,45,50,48,48,45),L(62,47,82,43),L(38,47,18,43),L(38,51,18,55),L(62,51,82,55),L(33,33,30,13,44,26),L(56,26,70,13,67,33)] },
+  { 名: '狗', 類: '動物', 畫: [E(50,42,17,19),E(43,38,2.5,3),E(57,38,2.5,3),P(41,54,50,60,59,54),E(50,48,5,3.5),E(58,37,7,8),P(34,30,24,30,19,46,25,58,33,48),P(66,30,76,30,81,46,75,58,67,48),P(47,59,47,69,53,69,53,59)] },
+  { 名: '兔子', 類: '動物', 畫: [E(50,52,17,15),E(43,49,2.3,3),E(57,49,2.3,3),P(44,58,47,60,50,57,53,60,56,58),E(50,55,2,1.5),L(39,56,23,54),L(61,56,77,54),L(47,60,47,66,53,66,53,60),P(42,39,34,8,44,6,47,37),P(53,37,56,6,66,8,58,39)] },
+  { 名: '魚', 類: '動物', 畫: [P(22,40,40,24,62,28,74,40,62,52,40,56,22,40),E(14,28,3,3),E(10,17,2,2),E(34,37,2.5,2.5),P(54,34,58,40,54,46),P(62,35,66,40,62,45),P(44,30,49,40,44,50),P(46,25,54,13,62,28),P(48,55,54,65,60,53),L(74,40,90,26,87,40,90,54,74,40)] },
+  { 名: '大象', 類: '動物', 畫: [E(60,40,24,18),L(46,56,46,71,54,71,54,58),L(68,58,68,71,76,71,76,54),E(32,34,13,13),P(84,38,90,44,89,52),E(27,31,1.8,2),P(40,24,50,24,52,36,44,46,38,42),P(27,45,22,50,20,64),P(19,37,14,48,13,64,20,64),P(29,46,25,53,18,53)] },
+  { 名: '蝴蝶', 類: '動物', 畫: [E(50,42,3,16),P(47,44,26,46,24,64,38,66,48,50),P(53,44,74,46,76,64,62,66,52,50),E(28,27,5,5),E(72,27,5,5),P(49,27,44,16,38,12),P(51,27,56,16,62,12),P(48,36,30,10,14,18,18,38,47,42),P(52,36,70,10,86,18,82,38,53,42)] },
+  { 名: '蘋果', 類: '食物', 畫: [P(50,26,36,20,24,34,30,58,44,68,50,65),P(50,65,56,68,70,58,76,34,64,20,50,26),P(32,34,31,43,35,51),P(62,48,67,43,72,48,78,43),E(80,42,2.5,2.5),L(54,17,67,12),P(46,63,50,61,54,63),P(50,26,51,16,56,9),P(52,18,62,8,73,12,63,20,52,18)] },
+  { 名: '冰淇淋', 類: '食物', 畫: [P(32,38,32,16,50,8,68,16,68,38),L(42,20,46,24),L(56,17,60,21),L(49,29,54,29),P(32,38,38,45,44,38,50,45,56,38,62,45,68,38),L(41,52,58,45),L(45,62,62,49),L(60,53,42,46),L(56,63,38,48),L(34,41,50,74,66,41),E(50,5,3.5,3.5)] },
+  { 名: '披薩', 類: '食物', 畫: [L(20,22,50,74,80,22),E(42,34,5,5),E(59,36,5,5),E(50,52,4.5,4.5),E(50,27,2.5,2.5),E(66,27,2.5,2.5),P(34,46,32,55,37,52),P(24,28,50,18,76,28),P(20,22,16,16,50,7,84,16,80,22)] },
+  { 名: '漢堡', 類: '食物', 畫: [L(22,45,78,45,78,52,22,52,22,45),P(23,56,24,68,50,70,76,68,77,56),L(23,56,77,56),L(30,52,40,59,50,52),P(20,38,28,43,36,37,44,43,52,37,60,43,68,37,76,43,80,38),L(22,34,78,34),P(22,34,26,14,50,8,74,14,78,34),L(38,18,41,20),L(50,15,53,17),L(62,20,65,18),L(46,26,49,27)] },
+  { 名: '香蕉', 類: '食物', 畫: [P(22,22,26,48,48,64,76,58,84,50),L(84,50,88,46),L(46,58,50,59),L(62,59,66,58),P(24,34,40,52,62,57,80,53),P(27,20,44,32,64,36,86,34),P(86,34,89,42,84,50),P(26,24,36,40,56,48,84,50),L(22,22,19,13,25,12,27,22)] },
+  { 名: '蛋糕', 類: '食物', 畫: [L(22,40,22,66,78,66,78,40),E(50,40,28,8),P(14,67,50,76,86,67,14,67),L(22,58,78,58),P(22,44,29,52,36,46,43,54,50,47,57,54,64,46,71,52,78,44),E(34,36,4,4),E(66,36,4,4),L(48,38,48,20,52,20,52,38),P(50,18,46,12,50,5,54,12,50,18)] },
+  { 名: '房子', 類: '東西', 畫: [L(26,37,26,70,74,70,74,37),L(31,44,40,44,40,53,31,53,31,44),L(60,44,69,44,69,53,60,53,60,44),L(35.5,44,35.5,53),L(64.5,44,64.5,53),L(45,70,45,51,55,51,55,70),E(52.5,61,1.2,1.2),P(69,9,74,5,70,2,78,2),L(64,22,64,11,72,11,72,30),L(18,38,50,10,82,38,18,38)] },
+  { 名: '汽車', 類: '東西', 畫: [L(6,64,94,64),L(12,54,12,42,28,38),L(76,38,90,42,90,54,12,54),E(87,46,2.3,3),L(55,43,61,43),L(34,37,41,26,50,26,50,37,34,37),L(54,37,54,26,62,26,70,37,54,37),L(28,38,38,21,64,21,76,38),E(30,56,8,8),E(72,56,8,8),E(30,56,3,3),E(72,56,3,3)] },
+  { 名: '雨傘', 類: '東西', 畫: [L(50,42,50,66),L(20,54,16,62),L(30,60,26,68),L(80,54,76,62),L(70,62,66,70),P(50,8,36,20,32,42),P(50,8,64,20,68,42),P(14,42,23,36,32,42,41,36,50,42),P(50,42,59,36,68,42,77,36,86,42),P(50,66,48,74,41,74,40,67),P(14,42,22,18,50,8,78,18,86,42),L(50,8,50,3)] },
+  { 名: '時鐘', 類: '東西', 畫: [E(50,40,28,28),E(50,40,23,23),L(32,63,26,74),L(68,63,74,74),L(50,18,50,22),L(50,58,50,62),L(28,40,32,40),L(68,40,72,40),P(23,24,24,9,40,10),P(77,24,76,9,60,10),L(50,40,62,47),L(50,40,50,25)] },
+  { 名: '椅子', 類: '東西', 畫: [L(29,54,28,76),L(71,54,72,76),L(42,10,43,44),L(50,8,50,44),L(58,10,57,44),L(29,65,71,65),L(37,54,37,66),L(63,54,63,66),L(34,44,66,44,72,54,28,54,34,44),L(34,44,32,8,68,8,66,44)] },
+  { 名: '眼鏡', 類: '東西', 畫: [E(30,42,15,13),L(23,40,30,33),L(27,44,36,35),L(63,40,70,33),L(67,44,76,35),P(15,38,9,32,4,36),P(85,38,91,32,96,36),E(70,42,15,13),P(45,40,50,35,55,40)] },
+  { 名: '跑步', 類: '動作', 畫: [L(14,73,86,73),L(12,26,28,26),L(8,35,24,35),L(12,44,24,44),E(56,14,7,7),L(54,21,46,44),L(53,27,40,30,34,41),L(53,27,65,34,75,26),L(46,44,38,58,22,58),L(46,44,62,51,59,66,68,67)] },
+  { 名: '睡覺', 類: '動作', 畫: [L(10,30,10,72),L(10,57,90,57,90,72),P(34,56,38,38,60,36,86,43,88,56),P(14,55,14,45,30,46,32,55),P(80,8,70,14,80,24,72,24,64,15,72,7,80,8),E(26,40,8,8),P(23,40,25,42,27,40),P(29,40,31,42,33,40),L(38,26,45,26,38,33,45,33),L(49,10,59,10,49,21,59,21)] },
+  { 名: '跳舞', 類: '動作', 畫: [E(18,36,3.2,2.6),L(21,36,21,20,28,24),E(82,42,3.2,2.6),L(85,42,85,26,92,30),E(50,14,7,7),L(50,21,50,40),P(50,27,36,22,30,8),P(50,27,64,31,73,18),L(50,38,33,57,67,57,50,38),L(44,57,40,72,33,73),L(56,57,70,64,80,58)] },
+  { 名: '游泳', 類: '動作', 畫: [P(6,52,14,46,22,52,30,46,38,52,46,46,54,52),P(54,52,62,46,70,52,78,46,86,52,94,46),P(10,66,20,60,30,66,40,60,50,66,60,60,70,66,80,60),E(16,14,7,7),L(20,37,14,28),L(26,35,23,26),E(66,32,7,7),P(60,38,44,38,24,42),L(62,31,73,31),P(56,38,62,20,78,16,88,28)] },
+  { 名: '釣魚', 類: '動作', 畫: [L(6,63,46,63,46,76),P(50,48,58,44,66,48,74,44,82,48,92,44),E(28,22,6,6),L(28,28,28,48),L(28,48,42,50,42,62),L(28,34,42,37),L(19,17,37,17),P(23,17,24,10,32,10,33,17),P(40,39,56,20,78,12),L(78,12,78,56),P(62,62,70,55,78,62,70,69,62,62),L(62,62,55,56,55,68,62,62)] },
+  { 名: '踢球', 類: '動作', 畫: [L(10,74,90,74),E(38,14,7,7),L(38,21,40,44),L(39,28,27,37),L(39,28,54,25),L(40,44,36,58,36,73),L(40,44,54,53,68,47),L(68,60,74,65),L(62,63,67,69),E(82,46,8,8),L(82,42,86,45,84,50,80,50,78,45,82,42)] }
+];
+
+// ===== 小工具 =====
+const 亂 = (a, b) => a + Math.random() * (b - a);
+const 亂整 = n => Math.floor(Math.random() * n);
+const 抽 = a => a[亂整(a.length)];
+const 夾 = (v, a, b) => Math.max(a, Math.min(b, v));
+const 高斯 = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(6.2832 * Math.random());
+
+// 把一筆變成很多小點
+function 展開(s) {
+  const o = [], a = s.a;
+  if (s.t === 'E') {
+    const n = Math.max(10, Math.ceil((a[2] + a[3]) * 1.7));
+    for (let i = 0; i <= n; i++) { const r = i / n * 6.2832 - 1.57; o.push([a[0] + a[2] * Math.cos(r), a[1] + a[3] * Math.sin(r)]); }
+    return o;
+  }
+  const p = []; for (let i = 0; i < a.length; i += 2) p.push([a[i], a[i + 1]]);
+  for (let i = 0; i < p.length - 1; i++) {
+    const p1 = p[i], p2 = p[i + 1], p0 = p[i - 1] || p1, p3 = p[i + 2] || p2;
+    const n = Math.max(1, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 2));
+    for (let j = 0; j < n; j++) {
+      const t = j / n, t2 = t * t, t3 = t2 * t;
+      o.push(s.t === 'L' ? [p1[0] + (p2[0] - p1[0]) * t, p1[1] + (p2[1] - p1[1]) * t]
+        : [0, 1].map(k => 0.5 * (2 * p1[k] + (p2[k] - p0[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 + (3 * p1[k] - p0[k] - 3 * p2[k] + p3[k]) * t3)));
+    }
+  }
+  o.push(p[p.length - 1]); return o;
+}
+主題表.forEach(t => {
+  t.筆 = t.畫.map(展開);
+  t.點 = t.筆.flat();
+  // 每筆再切成小段:AI 一次只畫一小段,才不會太快洩密
+  t.段 = [];
+  t.筆.forEach((s, k) => { const m = Math.max(1, Math.round(s.length / 13));
+    for (let i = 0; i < m; i++) { const q = s.slice(Math.floor(i * s.length / m), Math.floor((i + 1) * s.length / m) + 1); if (q.length > 1) t.段.push({ k, 點: q }); } });
+});
+// 距離表:紙上每一格離這個主題的線條有多遠(看圖用)
+function 距離表(t) {
+  if (t.表) return t.表;
+  const f = t.表 = new Float32Array(51 * 41);
+  for (let y = 0; y < 41; y++) for (let x = 0; x < 51; x++) {
+    let m = 1e9; for (const p of t.點) { const a = p[0] - x * 2, b = p[1] - y * 2, d = a * a + b * b; if (d < m) m = d; }
+    f[y * 51 + x] = Math.sqrt(m);
+  }
+  return f;
+}
+const 查距離 = (f, x, y) => f[夾(Math.round(y / 2), 0, 40) * 51 + 夾(Math.round(x / 2), 0, 50)];
+
+// ===== 遊戲狀態 =====
+const S = {};
+function 重設() {
+  Object.assign(S, {
+    玩家: 角色.map(() => ({ 身分: '平民', 清白: false })),
+    主題: 抽(主題表), 筆畫: [], 用過段: new Set(), 輪: 1, 目標輪: SETTINGS.第一次投票前輪數, 順位: 0, 先手: 0,
+    階段: '', 計時: 0, 進行筆: null, 草稿: null, 投票次數: 0, 票: null, 剩猜: SETTINGS.間諜猜題次數, 猜錯: [],
+    猜題中: false, 選主題: -1, 選人: -1, 看誰: -1, 密報: -1, 贏家: '', 原因: '', AI偏見: 主題表.map(() => 高斯() * 0.9), 上次猜: -9,
+    粒子: [], 飄字: [], 震: 0, 閃: 0, 翻牌: 0
+  });
+  S.間諜 = 亂整(6); S.玩家[S.間諜].身分 = '間諜';
+  let c; do c = 亂整(6); while (c === S.間諜); S.首領 = c; S.玩家[c].身分 = '首領';
+  do S.先手 = 亂整(6); while (S.先手 === S.間諜);           // 間諜不會第一個畫,才有東西可以偷看
+  const 可 = [1, 2, 3, 4, 5, 0].filter(i => i !== S.間諜 && i !== S.首領 && i !== S.先手);
+  S.密報 = 抽(可);
+}
+const 輪到 = () => (S.先手 + S.順位) % 6;
+
+// ===== AI 看圖 =====
+// 這一筆有多不像主題?0=很像 1=完全不像(允許整個歪一點點)
+function 可疑度(點, 主題) {
+  if (!點 || !點.length) return 0.6;
+  const f = 距離表(主題); let 最好 = 1e9;
+  for (const dx of [-5, 0, 5]) for (const dy of [-5, 0, 5]) {
+    let s = 0; for (const p of 點) s += Math.min(14, 查距離(f, p[0] + dx, p[1] + dy));
+    s = s / 點.length + (dx || dy ? 1 : 0); if (s < 最好) 最好 = s;
+  }
+  let 長 = 0; for (let i = 1; i < 點.length; i++) 長 += Math.hypot(點[i][0] - 點[i - 1][0], 點[i][1] - 點[i - 1][1]);
+  return 夾((最好 - 1.8) / 6, 0, 1) * 0.9 + (長 < 5 ? 0.25 : 0);
+}
+function 玩家可疑(i) {
+  const s = S.筆畫.filter(b => b.誰 === i); if (!s.length) return 0.3;
+  return s.reduce((a, b) => a + 可疑度(b.點, S.主題), 0) / s.length;
+}
+// 只看紙上別人的線條,猜每個主題的機率(AI 間諜不會偷看答案)
+function 猜機率() {
+  const 點 = []; S.筆畫.forEach(b => { if (b.誰 !== S.間諜) 點.push(...b.點); });
+  const 量 = 點.length / (點.length + 70);
+  const 分 = 主題表.map((t, i) => {
+    if (S.猜錯.includes(i)) return -99;
+    const f = 距離表(t); let s = 0; for (const p of 點) { const d = Math.max(0, 查距離(f, p[0], p[1]) - 1.5) / 4; s += Math.exp(-d * d); }
+    return 點.length ? s / 點.length * SETTINGS.間諜眼力 * 量 + S.AI偏見[i] : S.AI偏見[i];
+  });
+  const m = Math.max(...分), e = 分.map(v => Math.exp(v - m)), 和 = e.reduce((a, b) => a + b, 0);
+  return e.map(v => v / 和);
+}
+function 抖(點, 量) {
+  const ox = 高斯() * 量, oy = 高斯() * 量, a = 亂(0, 6), b = 亂(0, 6);
+  return 點.map((p, i) => [夾(p[0] + ox + Math.sin(i * .7 + a) * 量 * .5, 1, 99), 夾(p[1] + oy + Math.cos(i * .6 + b) * 量 * .5, 1, 79)]);
+}
+function 平民一筆() {
+  const 段 = S.主題.段, 沒畫 = 段.map((_, i) => i).filter(i => !S.用過段.has(i)), 畫過 = [...S.用過段];
+  if (!沒畫.length || (畫過.length > 1 && Math.random() < SETTINGS.AI謹慎度)) return 抖(段[抽(畫過)].點, SETTINGS.AI手抖 * 1.3);
+  const i = 沒畫[亂整(Math.min(5, 沒畫.length))]; S.用過段.add(i);
+  return 抖(段[i].點, SETTINGS.AI手抖);
+}
+function 間諜一筆() {
+  const p = 猜機率(); let r = Math.random(), i = 0; while (i < 23 && (r -= p[i]) > 0) i++;
+  const 別人 = S.筆畫.filter(b => b.誰 !== S.間諜 && b.點.length > 2);
+  if (p[i] < 0.25 && 別人.length && Math.random() < 0.6) return 抖(抽(別人).點, 3.2);   // 沒把握:學別人描一下
+  return 抖(抽(主題表[i].段).點, SETTINGS.AI手抖 * 1.4);                                 // 有想法:照猜的畫
+}
+function AI間諜猜題() {
+  if (S.間諜 === 0 || S.剩猜 <= 0 || S.筆畫.length < 5 || S.筆畫.length - S.上次猜 < 4) return;
+  const p = 猜機率(), m = Math.max(...p);
+  if (m > SETTINGS.間諜猜題信心) { S.上次猜 = S.筆畫.length; 猜(p.indexOf(m)); }
+}
+function AI投票(i, 你的票) {
+  let 最高 = -1e9, 選 = -1; const 你可信 = S.玩家[0].清白 ? 1 : 1 - 夾(玩家可疑(0) * 2.5, 0, 1);
+  for (let j = 0; j < 6; j++) {
+    if (j === i || S.玩家[j].清白 || j === S.先手) continue;
+    if (i === S.首領 && j === S.密報) continue;
+    let v = 高斯() * SETTINGS.投票糊塗度 * (i === S.間諜 ? 2 : 1) + 玩家可疑(j);
+    if (j === 你的票) v += SETTINGS.玩家說服力 * 你可信;
+    if (v > 最高) { 最高 = v; 選 = j; }
+  }
+  return 選;
+}
+
+// ===== 遊戲規則 =====
+function 猜(k) {                       // 間諜猜主題(你或 AI 都用這個)
+  if (S.剩猜 <= 0 || S.猜錯.includes(k)) return false;
+  S.剩猜--;
+  if (主題表[k] === S.主題) { S.猜題中 = false; 結束('間諜', '間諜猜中了主題！'); return true; }
+  S.猜錯.push(k);
+  if (S.間諜 === 0) { 音('錯'); S.震 = 0.15; S.閃 = 0.12; 飄('猜錯了！還剩 ' + S.剩猜 + ' 次', '#ffd0c4'); if (!S.剩猜) S.猜題中 = false; }
+  return false;
+}
+function 開始一手() {
+  S.草稿 = null; S.進行筆 = null; S.計時 = 0;
+  if (輪到() === 0) { S.階段 = '你畫'; S.計時 = SETTINGS.作畫秒數; 音('輪到你'); }
+  else { S.階段 = 'AI想'; S.計時 = SETTINGS.AI思考秒數 * 亂(.7, 1.3); }
+}
+function 落筆(點) {
+  S.筆畫.push({ 誰: 輪到(), 點: 點 || [], 輪: S.輪 });
+  if (點 && 點.length) { 音('畫好'); const q = 點[點.length - 1], c = 紙到畫面(q); 噴(c[0], c[1], 角色[輪到()].色, 8); }
+  S.進行筆 = null; S.草稿 = null;
+  AI間諜猜題(); if (S.贏家) return;
+  S.順位++;
+  if (S.順位 >= 6) {
+    S.順位 = 0; S.輪++;
+    if (S.輪 > S.目標輪) { 切場景('vote'); return; }
+    飄('第 ' + S.輪 + ' 輪', '#ffe7a3');
+  }
+  開始一手();
+}
+function 交出你的筆() { if (S.階段 === '你畫' && S.草稿 && S.草稿.length > 1) { 繪圖中 = false; 落筆(S.草稿); } }
+function 投票(k) {
+  if (k < 1 || S.玩家[k].清白) return;
+  S.投票次數++; S.票 = [k]; for (let i = 1; i < 6; i++) S.票.push(AI投票(i, k));
+  const 數 = Array(6).fill(0); S.票.forEach(v => 數[v]++);
+  const m = Math.max(...數), 高 = [0, 1, 2, 3, 4, 5].filter(i => 數[i] === m);
+  S.被投 = 高.length === 1 ? 高[0] : -1; 切場景('result');
+}
+function 看完結果() {
+  if (S.被投 === S.間諜) return 結束('平民', '大家一起抓到間諜了！');
+  if (S.被投 >= 0) S.玩家[S.被投].清白 = true;
+  if (S.投票次數 >= SETTINGS.最多投票次數) return 結束('間諜', '投了 ' + S.投票次數 + ' 次都沒抓到間諜！');
+  S.目標輪 += SETTINGS.投錯加畫輪數; S.看誰 = -1; 切場景('play'); 開始一手(); 飄('再多畫 ' + SETTINGS.投錯加畫輪數 + ' 輪！', '#ffe7a3');
+}
+function 結束(誰, 為什麼) { S.贏家 = 誰; S.原因 = 為什麼; S.看誰 = -1; 切場景('end'); }
+const 你贏了 = () => (S.贏家 === '間諜') === (S.間諜 === 0);
+
+// ===== 音效 =====
+let 音場 = null;
+function 音(名) {
+  try {
+    const AC = (typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext);
+    if (!AC) return;
+    音場 = 音場 || new AC(); if (音場.state === 'suspended') 音場.resume();
+    const 譜 = { 畫好: [[520, 0]], 輪到你: [[660, 0], [880, .1]], 錯: [[200, 0], [150, .12]], 票: [[420, 0]], 翻: [[330, 0], [495, .08]], 贏: [[523, 0], [659, .12], [784, .24], [1047, .36]], 輸: [[392, 0], [330, .16], [262, .32]] }[名] || [];
+    譜.forEach(([f, t]) => { const o = 音場.createOscillator(), g = 音場.createGain(), s = 音場.currentTime + t; o.type = 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(.0001, s); g.gain.linearRampToValueAtTime(.12, s + .015); g.gain.exponentialRampToValueAtTime(.0001, s + .22); o.connect(g); g.connect(音場.destination); o.start(s); o.stop(s + .25); });
+  } catch (e) {}
+}
+
+// ===== 版面 =====（電腦用橫的,手機用直的）
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const 橫 = { W: 800, H: 600, 紙: { x: 205, y: 142, w: 390, h: 312 }, 位: [[62, 520, 80], [98, 366, 108], [98, 196, 108], [400, 83, 86], [702, 196, 108], [702, 366, 108]],
+  牌: { x: 118, y: 488, w: 268, h: 88 }, 鈕: { x: 402, y: 512, w: 384, h: 58 }, 句: [594, 500], 欄: 6, 格: { x: 40, y: 262, w: 720, h: 226 }, 小紙: { x: 300, y: 84, w: 200, h: 160 } };
+const 直 = { W: 480, H: 800, 紙: { x: 20, y: 206, w: 440, h: 352 }, 位: [[52, 640, 82], [48, 112, 78], [144, 112, 78], [240, 112, 78], [336, 112, 78], [432, 112, 78]],
+  牌: { x: 104, y: 592, w: 360, h: 92 }, 鈕: { x: 14, y: 716, w: 452, h: 54 }, 句: [240, 703], 欄: 4, 格: { x: 16, y: 372, w: 448, h: 318 }, 小紙: { x: 110, y: 90, w: 320, h: 256 } };
+直.小紙 = { x: 80, y: 96, w: 320, h: 256 };
+let V = 橫, 倍 = 1;
+function 調版面() {
+  const w = (typeof innerWidth === 'number' && innerWidth) || 800, h = (typeof innerHeight === 'number' && innerHeight) || 620;
+  V = w < 620 && h > w * 0.95 ? 直 : 橫;
+  const s = Math.min((w - 8) / V.W, Math.max((h - 16) / V.H, 0.62), 1.5), dpr = Math.min((typeof devicePixelRatio === 'number' && devicePixelRatio) || 1, 2.5);
+  const 寬 = Math.min(s, (w - 8) / V.W) * V.W;
+  if (cv.style) { cv.style.width = 寬 + 'px'; cv.style.height = 寬 * V.H / V.W + 'px'; }
+  倍 = 寬 / V.W * dpr; cv.width = Math.round(V.W * 倍); cv.height = Math.round(V.H * 倍); 背景圖 = null;
+}
+const 紙到畫面 = p => [V.紙.x + p[0] / 100 * V.紙.w, V.紙.y + p[1] / 80 * V.紙.h];
+const 畫面到紙 = (x, y) => [夾((x - V.紙.x) / V.紙.w * 100, 0, 100), 夾((y - V.紙.y) / V.紙.h * 80, 0, 80)];
+
+// ===== 畫圖工具 =====
+const 字型 = '"PingFang TC","Microsoft JhengHei","Noto Sans TC","Noto Sans CJK TC",sans-serif';
+const 金 = '#f2c14e', 墨 = '#3a2417';
+function 字(t, x, y, 大 = 16, 色 = '#fdf3dc', 齊 = 'center', 粗 = 700, 寬) { ctx.font = 粗 + ' ' + 大 + 'px ' + 字型; ctx.fillStyle = 色; ctx.textAlign = 齊; ctx.textBaseline = 'middle'; 寬 ? ctx.fillText(t, x, y, 寬) : ctx.fillText(t, x, y); }
+function 圓框(x, y, w, h, r, 填, 線, 粗 = 2) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); if (填) { ctx.fillStyle = 填; ctx.fill(); } if (線) { ctx.strokeStyle = 線; ctx.lineWidth = 粗; ctx.stroke(); } }
+function 圓(x, y, rx, ry, 填, 線, 粗) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 6.2832); if (填) { ctx.fillStyle = 填; ctx.fill(); } if (線) { ctx.strokeStyle = 線; ctx.lineWidth = 粗 || 2; ctx.stroke(); } }
+function 形(點, 填, 線, 粗) { ctx.beginPath(); 點.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); if (填) { ctx.closePath(); ctx.fillStyle = 填; ctx.fill(); } if (線) { ctx.strokeStyle = 線; ctx.lineWidth = 粗 || 2; ctx.lineJoin = ctx.lineCap = 'round'; ctx.stroke(); } }
+function 畫線(點, r, 色, 粗) { if (點.length < 2) return; 形(點.map(p => [r.x + p[0] / 100 * r.w, r.y + p[1] / 80 * r.h]), null, 色, 粗); }
+
+// 宮殿背景(只畫一次,存起來)
+let 背景圖 = null;
+function 畫宮殿() {
+  const W = V.W, H = V.H, 地 = V === 橫 ? 300 : 330;
+  const g = ctx.createLinearGradient(0, 0, 0, 地); g.addColorStop(0, '#174652'); g.addColorStop(1, '#2b7277'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, 地);
+  ctx.globalAlpha = .1; for (let y = 60; y < 地; y += 34) for (let x = (y / 34 | 0) % 2 * 20; x < W; x += 40) 形([[x, y - 8], [x + 6, y], [x, y + 8], [x - 6, y]], '#ffe7a3'); ctx.globalAlpha = 1;
+  // 拱窗
+  const 窗 = V === 橫 ? [230, 570] : [96, 384];
+  窗.forEach(x => { ctx.beginPath(); ctx.moveTo(x - 36, 158); ctx.lineTo(x - 36, 92); ctx.arc(x, 92, 36, Math.PI, 0); ctx.lineTo(x + 36, 158); ctx.closePath(); ctx.fillStyle = '#f7d08a'; ctx.fill(); ctx.strokeStyle = 金; ctx.lineWidth = 6; ctx.stroke(); 形([[x, 56], [x, 158]], null, 金, 3); 形([[x - 36, 104], [x + 36, 104]], null, 金, 3); });
+  // 柱子
+  (V === 橫 ? [18, 178, 622, 782] : [0, 192, 288, 480]).forEach(x => { ctx.fillStyle = '#e9dcc0'; ctx.fillRect(x - 13, 40, 26, 地 - 40); ctx.fillStyle = '#cdbb94'; ctx.fillRect(x + 4, 40, 9, 地 - 40); ctx.fillStyle = 金; ctx.fillRect(x - 18, 40, 36, 12); ctx.fillRect(x - 18, 地 - 14, 36, 14); });
+  // 地板和紅地毯
+  ctx.fillStyle = '#c9a877'; ctx.fillRect(0, 地, W, H - 地);
+  for (let r = 0, y = 地; y < H; r++) { const h = 18 + r * 7; for (let i = -9; i < 10; i++) if ((i + r) & 1) { const a = 60 + (y - 地) * .32, b = 60 + (y + h - 地) * .32; 形([[W / 2 + i * a, y], [W / 2 + (i + 1) * a, y], [W / 2 + (i + 1) * b, y + h], [W / 2 + i * b, y + h]], '#a98352'); } y += h; }
+  形([[W * .2, 地], [W * .8, 地], [W * 1.02, H], [-W * .02, H]], '#8e1f2f'); 形([[W * .2, 地], [-W * .02, H]], null, 金, 5); 形([[W * .8, 地], [W * 1.02, H]], null, 金, 5);
+  // 布幔
+  for (let x = 0; x < W; x += 80) { ctx.beginPath(); ctx.moveTo(x, 36); ctx.quadraticCurveTo(x + 40, 84, x + 80, 36); ctx.fillStyle = (x / 80) & 1 ? '#a42638' : '#b93044'; ctx.fill(); ctx.strokeStyle = 金; ctx.lineWidth = 3; ctx.stroke(); }
+}
+function 背景() {
+  if (!背景圖 && document.createElement) {
+    畫宮殿(); try { const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0); 背景圖 = c; } catch (e) {} return;
+  }
+  if (背景圖) ctx.drawImage(背景圖, 0, 0, V.W, V.H);
+}
+
+// 半身像:i=角色 (x,y)=臉中心 s=大小
+function 人像(i, x, y, s, 亮) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s / 100, s / 100); ctx.lineJoin = 'round';
+  const 色 = 角色[i].色, 膚 = ['#f2c79f', '#d9a070', '#f0c096', '#f3cba6', '#f8d5b6', '#e8b98e'][i], 線 = '#2b1a12';
+  if (亮) 圓(0, 2, 52, 52, 'rgba(255,226,140,.55)');
+  if (i === 4) { ctx.beginPath(); ctx.moveTo(-27, -8); ctx.bezierCurveTo(-34, -46, 34, -46, 27, -8); ctx.bezierCurveTo(32, 16, 38, 26, 32, 46); ctx.lineTo(-32, 46); ctx.bezierCurveTo(-38, 26, -32, 16, -27, -8); ctx.fillStyle = '#7a4320'; ctx.fill(); }
+  if (i === 2) { 形([[-44, 42], [-24, 6]], null, '#8a5a2b', 7); 形([[-31, 5], [-15, 14]], null, 金, 5); ctx.beginPath(); ctx.ellipse(28, -4, 8, 22, -.5, 0, 6.3); ctx.fillStyle = '#23262e'; ctx.fill(); }
+  // 身體
+  ctx.beginPath(); ctx.moveTo(-40, 50); ctx.quadraticCurveTo(-38, 22, -12, 20); ctx.lineTo(12, 20); ctx.quadraticCurveTo(38, 22, 40, 50); ctx.closePath(); ctx.fillStyle = i === 1 ? '#8d9aa5' : 色; ctx.fill(); ctx.strokeStyle = 線; ctx.lineWidth = 2; ctx.stroke();
+  if (i === 1) { 形([[-15, 50], [-12, 26], [12, 26], [15, 50]], 色); 圓(-30, 34, 9, 8, '#b9c4cc', 線); 圓(30, 34, 9, 8, '#b9c4cc', 線); }
+  if (i === 3) { 形([[-32, 26], [0, 34], [32, 26], [34, 36], [0, 46], [-34, 36]], '#fff8ea', 線); [-20, -4, 12, 24].forEach(a => 圓(a, 35, 1.8, 2.5, 線)); }
+  if (i === 5) [-14, 0, 14].forEach(a => 圓(a, 24, 9, 6, '#fff8ea', 線, 1.5));
+  if (i === 2) 形([[-12, 21], [10, 50]], null, '#8a5a2b', 6);
+  if (i === 4) { 圓(0, 26, 4, 4, 金, 線, 1.5); 形([[-12, 22], [0, 26], [12, 22]], null, 金, 3); }
+  if (i === 0) { 形([[-12, 21], [0, 32], [12, 21]], '#fff8ea', 線); 圓(26, 42, 3, 3, '#1f69bd'); 圓(18, 45, 3, 3, '#c02a2a'); }
+  // 臉
+  圓(0, -2, 25, 26, 膚, 線); 圓(-15, 7, 5, 3.2, 'rgba(230,90,80,.35)'); 圓(15, 7, 5, 3.2, 'rgba(230,90,80,.35)');
+  圓(-9, -1, 2.6, 3.6, 線); 圓(9, -1, 2.6, 3.6, 線); 圓(-8, -2.4, .9, 1, '#fff'); 圓(10, -2.4, .9, 1, '#fff');
+  if (i !== 3) { ctx.beginPath(); ctx.arc(0, 7, 6, .3, 2.84); ctx.strokeStyle = 線; ctx.lineWidth = 2; ctx.stroke(); }
+  // 頭上和鬍子
+  if (i === 0) { ctx.beginPath(); ctx.moveTo(-25, -8); ctx.quadraticCurveTo(-22, -22, 0, -20); ctx.quadraticCurveTo(22, -22, 25, -8); ctx.quadraticCurveTo(30, -26, 0, -28); ctx.quadraticCurveTo(-30, -26, -25, -8); ctx.fillStyle = '#4a2d1c'; ctx.fill(); ctx.save(); ctx.rotate(-.18); 圓(2, -27, 29, 11, 色, 線); ctx.restore(); 形([[6, -38], [9, -45]], null, 線, 4); }
+  if (i === 1) { ctx.beginPath(); ctx.moveTo(-29, 4); ctx.lineTo(-29, -10); ctx.bezierCurveTo(-28, -42, 28, -42, 29, -10); ctx.lineTo(29, 4); ctx.lineTo(20, 2); ctx.lineTo(18, -12); ctx.lineTo(-18, -12); ctx.lineTo(-20, 2); ctx.closePath(); ctx.fillStyle = '#b9c4cc'; ctx.fill(); ctx.strokeStyle = 線; ctx.lineWidth = 2; ctx.stroke(); 形([[0, -34], [0, -13]], null, '#8d9aa5', 4); ctx.beginPath(); ctx.moveTo(0, -33); ctx.quadraticCurveTo(4, -56, 26, -44); ctx.quadraticCurveTo(14, -42, 0, -33); ctx.fillStyle = 色; ctx.fill(); }
+  if (i === 2) { ctx.beginPath(); ctx.moveTo(-26, -6); ctx.bezierCurveTo(-28, -40, 28, -40, 26, -6); ctx.lineTo(14, -16); ctx.lineTo(6, -9); ctx.lineTo(-4, -17); ctx.lineTo(-14, -9); ctx.closePath(); ctx.fillStyle = '#23262e'; ctx.fill(); 形([[-25, -16], [25, -16]], null, 色, 6); 形([[-15, 8], [-9, 13]], null, '#a34a3a', 2); }
+  if (i === 3) { ctx.beginPath(); ctx.moveTo(-25, 2); ctx.quadraticCurveTo(-24, 34, 0, 36); ctx.quadraticCurveTo(24, 34, 25, 2); ctx.quadraticCurveTo(12, 6, 0, 6); ctx.quadraticCurveTo(-12, 6, -25, 2); ctx.fillStyle = '#efe9df'; ctx.fill(); ctx.strokeStyle = 線; ctx.lineWidth = 1.5; ctx.stroke(); ctx.beginPath(); ctx.arc(0, 11, 5, .2, 2.94); ctx.stroke(); 形([[-24, -16], [-28, -42], [-13, -30], [0, -46], [13, -30], [28, -42], [24, -16]], 金, null); 形([[-24, -16], [-28, -42], [-13, -30], [0, -46], [13, -30], [28, -42], [24, -16], [-24, -16]], null, 線, 2); 圓(0, -23, 3.4, 3.4, '#c02a2a'); 圓(-14, -22, 2.4, 2.4, '#1f69bd'); 圓(14, -22, 2.4, 2.4, '#1f69bd'); }
+  if (i === 4) { ctx.beginPath(); ctx.moveTo(-25, -4); ctx.quadraticCurveTo(-20, -30, 0, -28); ctx.quadraticCurveTo(20, -30, 25, -4); ctx.quadraticCurveTo(14, -18, 0, -19); ctx.quadraticCurveTo(-14, -18, -25, -4); ctx.fillStyle = '#7a4320'; ctx.fill(); 形([[-17, -25], [-14, -36], [-7, -30], [0, -43], [7, -30], [14, -36], [17, -25]], 金); 圓(0, -31, 2.6, 2.6, '#d33c93'); }
+  if (i === 5) { ctx.beginPath(); ctx.moveTo(-26, 2); ctx.quadraticCurveTo(-30, -20, -14, -22); ctx.lineTo(14, -22); ctx.quadraticCurveTo(30, -20, 26, 2); ctx.quadraticCurveTo(20, -14, 0, -16); ctx.quadraticCurveTo(-20, -14, -26, 2); ctx.fillStyle = '#a56a2c'; ctx.fill(); 圓(0, -21, 32, 6, 色, 線); ctx.beginPath(); ctx.moveTo(-19, -23); ctx.quadraticCurveTo(-16, -42, 2, -40); ctx.quadraticCurveTo(18, -40, 19, -23); ctx.closePath(); ctx.fillStyle = 色; ctx.fill(); ctx.strokeStyle = 線; ctx.lineWidth = 2; ctx.stroke(); ctx.beginPath(); ctx.moveTo(12, -27); ctx.quadraticCurveTo(32, -56, 42, -34); ctx.quadraticCurveTo(28, -38, 12, -27); ctx.fillStyle = '#fff8ea'; ctx.fill(); ctx.stroke(); 圓(9, -1, 7, 7, null, 金, 2); 形([[-10, 6], [-4, 4], [0, 6], [4, 4], [10, 6]], null, '#a56a2c', 3); }
+  ctx.restore();
+}
+function 名牌(i, x, y, s, 副) {
+  const w = 副 ? 86 : 58; 圓框(x - w / 2, y, w, 22, 11, 角色[i].色, '#fff8ea', 2); 字(副 ? 角色[i].名 + '・' + 副 : 角色[i].名, x, y + 11.5, 14, '#fff');
+}
+function 座位(選) {
+  V.位.forEach((p, i) => {
+    const 在畫 = 場景.目前 === 'play' && 輪到() === i, 跳 = 在畫 ? Math.sin(時間 * 6) * 3 : 0, 看 = 選 === i;
+    if (看) 圓(p[0], p[1] + 2, p[2] * .56, p[2] * .56, 'rgba(255,255,255,.25)', '#fff', 4);
+    人像(i, p[0], p[1] + 跳, p[2], 在畫);
+    名牌(i, p[0], p[1] + p[2] * .42, p[2], 場景.目前 === 'end' ? S.玩家[i].身分 : '');
+    if (S.玩家[i].清白 && 場景.目前 !== 'end') { 圓(p[0] + p[2] * .36, p[1] - p[2] * .26, 12, 12, '#23823f', '#fff', 2); 形([[p[0] + p[2] * .36 - 5, p[1] - p[2] * .26], [p[0] + p[2] * .36 - 1, p[1] - p[2] * .26 + 5], [p[0] + p[2] * .36 + 6, p[1] - p[2] * .26 - 5]], null, '#fff', 3); }
+    if (在畫) { const k = [p[0] - p[2] * .42, p[1] - p[2] * .3 + 跳]; 形([[k[0] - 9, k[1] - 11], [k[0] + 7, k[1] + 9]], null, '#fff8ea', 8); 形([[k[0] - 9, k[1] - 11], [k[0] + 7, k[1] + 9]], null, 角色[i].色, 5); }
+  });
+}
+function 畫紙(r, 看誰) {
+  ctx.fillStyle = 'rgba(40,20,10,.35)'; ctx.fillRect(r.x + 4, r.y + 5, r.w, r.h); ctx.fillStyle = '#fffaf0'; ctx.fillRect(r.x, r.y, r.w, r.h);
+  const 粗 = r.w / 105;
+  ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
+  S.筆畫.forEach(b => { ctx.globalAlpha = 看誰 >= 0 && b.誰 !== 看誰 ? .13 : 1; 畫線(b.點, r, 角色[b.誰].色, 看誰 === b.誰 ? 粗 * 1.5 : 粗); }); ctx.globalAlpha = 1;
+  if (S.進行筆) 畫線(S.進行筆.點.slice(0, Math.ceil(S.進行筆.點.length * S.進行筆.進度)), r, 角色[輪到()].色, 粗);
+  if (S.草稿) 畫線(S.草稿, r, 角色[0].色, 粗);
+  ctx.restore();
+}
+function 桌子() {
+  const r = V.紙, b = V === 橫 ? 24 : 14;
+  if (V === 橫) { 形([[r.x + 20, r.y + r.h], [r.x + 34, r.y + r.h + 78], [r.x + 52, r.y + r.h + 78], [r.x + 60, r.y + r.h]], '#5a3118'); 形([[r.x + r.w - 20, r.y + r.h], [r.x + r.w - 34, r.y + r.h + 78], [r.x + r.w - 52, r.y + r.h + 78], [r.x + r.w - 60, r.y + r.h]], '#5a3118'); }
+  圓框(r.x - b, r.y - b + 9, r.w + b * 2, r.h + b * 2, 20, '#5a3118'); 圓框(r.x - b, r.y - b, r.w + b * 2, r.h + b * 2, 20, '#8f5426', 金, 4);
+}
+// 你的身分牌
+function 身分牌(r, 大) {
+  const 我 = S.玩家[0].身分, 諜 = 我 === '間諜';
+  圓框(r.x, r.y, r.w, r.h, 12, '#fffaf0', 諜 ? '#4a4a55' : 我 === '首領' ? 金 : '#1f69bd', 4);
+  if (大) {
+    字(諜 ? '🕵️ 你是間諜' : 我 === '首領' ? '👑 你是平民首領' : '🙂 你是平民', r.x + r.w / 2, r.y + 36, 25, 墨);
+    if (諜) { 字('（空白）', r.x + r.w / 2, r.y + 128, 34, '#b8aa93'); 字('偷看大家的線條，假裝你也知道', r.x + r.w / 2, r.y + 206, 17, 墨); 字('猜中主題就贏，總共可以猜 ' + SETTINGS.間諜猜題次數 + ' 次', r.x + r.w / 2, r.y + 234, 17, 墨); }
+    else {
+      字('主題：' + S.主題.名 + '（' + S.主題.類 + '）', r.x + r.w / 2, r.y + 70, 20, '#a42638');
+      S.主題.筆.forEach(b => 畫線(b, { x: r.x + r.w / 2 - 75, y: r.y + 86, w: 150, h: 120 }, 墨, 2.4));
+      字(我 === '首領' ? '密報：' + 角色[S.密報].名 + '不是間諜！' : '畫得太像，間諜會猜到喔', r.x + r.w / 2, r.y + 232, 17, 我 === '首領' ? '#a42638' : 墨);
+    }
+    return;
+  }
+  if (諜) { 字('你是間諜（空白牌）', r.x + 14, r.y + 28, 18, 墨, 'left'); 字('還能猜 ' + S.剩猜 + ' 次，隨時都可以猜', r.x + 14, r.y + 59, 15, '#a42638', 'left'); return; }
+  const w = r.h * 1.1; S.主題.筆.forEach(b => 畫線(b, { x: r.x + r.w - w - 6, y: r.y + 6, w, h: w * .8 }, 墨, 1.6));
+  字('主題：' + S.主題.名, r.x + 14, r.y + (我 === '首領' ? 22 : 30), 19, 墨, 'left');
+  字(我 === '首領' ? '你是首領' : '你是平民', r.x + 14, r.y + (我 === '首領' ? 46 : 59), 15, '#1f69bd', 'left');
+  if (我 === '首領') 字('密報：' + 角色[S.密報].名 + '不是間諜', r.x + 14, r.y + 69, 14, '#a42638', 'left');
+}
+
+// 按鈕:每次畫面重畫時登記,點擊時檢查
+let 按鈕 = [];
+function 鈕(文, x, y, w, h, 做, 主 = true, 開 = true) {
+  ctx.globalAlpha = 開 ? 1 : .45; 圓框(x, y + 4, w, h, 13, 主 ? '#a3700f' : '#0b2229'); 圓框(x, y, w, h, 13, 主 ? 金 : '#1f5661', '#fff8ea', 2); 字(文, x + w / 2, y + h / 2 + 1, 17, 主 ? 墨 : '#fff8ea', 'center', 700, w - 10); ctx.globalAlpha = 1;
+  if (開) 按鈕.push({ x, y, w, h, 做 });
+}
+function 排鈕(...a) { const r = V.鈕, n = a.length, w = (r.w - (n - 1) * 10) / n; a.forEach((b, i) => 鈕(b[0], r.x + i * (w + 10), r.y, w, r.h - 6, b[1], b[2] !== false, b[3] !== false)); }
+function 句子(t, 色 = '#fff8ea') { const r = V.鈕; ctx.font = '700 16px ' + 字型; const w = Math.min(r.w, ((ctx.measureText(t) || {}).width || 100) + 26); 圓框(r.x + r.w / 2 - w / 2, V.句[1] - 14, w, 26, 13, 'rgba(18,40,48,.88)'); 字(t, r.x + r.w / 2, V.句[1], 16, 色, 'center', 700, r.w - 16); }
+function 上列(t, 右 = '') {
+  ctx.fillStyle = '#12303a'; ctx.fillRect(0, 0, V.W, 38); ctx.fillStyle = 金; ctx.fillRect(0, 36, V.W, 3);
+  字('宮殿裡的間諜', 12, 19, 17, 金, 'left'); 字(t, V.W / 2 + (V === 直 ? 20 : 0), 19, 17);
+  if (場景.目前 !== 'end') { 圓框(V.W - 66, 5, 56, 27, 8, '#1f5661', '#fff8ea', 1.5); 字('暫停', V.W - 38, 19, 14); 按鈕.push({ x: V.W - 70, y: 0, w: 70, h: 40, 做: 暫停 }); }
+  if (右) 字(右, V.W - 78, 19, 17, 色時(), 'right');
+}
+const 色時 = () => S.計時 < 10 ? '#ffab9a' : 金;
+function 提示(t) { const y = V.H - 11; ctx.fillStyle = 'rgba(18,40,48,.8)'; ctx.fillRect(0, V.H - 22, V.W, 22); 字(t, V.W / 2, y, 14, '#fdf3dc', 'center', 400, V.W - 12); }
+function 噴(x, y, 色, n) { for (let i = 0; i < n; i++) S.粒子.push({ x, y, vx: 亂(-140, 140), vy: 亂(-190, 20), 命: 亂(.4, .9), 色, 大: 亂(3, 7) }); if (S.粒子.length > 160) S.粒子.splice(0, S.粒子.length - 160); }
+function 飄(t, 色) { S.飄字.push({ t, 色, 命: 1.5 }); if (S.飄字.length > 3) S.飄字.shift(); }
+
+// ===== 場景 =====
+const 場景 = { 目前: 'title' };
+let 時間 = 0, 繪圖中 = false, 暫停前 = 'play';
+function 暫停() { if (['play', 'vote', 'result'].includes(場景.目前)) { 暫停前 = 場景.目前; 繪圖中 = false; 場景.目前 = 'pause'; } }
+function 牌桌(看誰, 選 = -1) { 背景(); if (V === 橫) { 桌子(); 畫紙(V.紙, 看誰); 座位(選); } else { 座位(選); 桌子(); 畫紙(V.紙, 看誰); } }
+const 場景表 = {
+  title: {
+    更新() {}, 按鍵(k) { if (k === 'Enter' || k === ' ') 開始或重玩(); },
+    畫() {
+      背景(); const W = V.W, 橫的 = V === 橫, y0 = 橫的 ? 84 : 120;
+      圓框(W / 2 - 215, y0 - 40, 430, 100, 18, '#8e1f2f', 金, 5); 字('宮殿裡的間諜', W / 2, y0 + 2, 46, '#fff3d0', 'center', 900); 字('大家在同一張紙上畫畫，有一個人在假裝', W / 2, y0 + 39, 17, '#ffe7a3');
+      const y1 = 橫的 ? 212 : 268, 寬 = 橫的 ? 116 : 80; [2, 1, 3, 0, 4, 5].forEach((i, n) => { const x = W / 2 + (n - 2.5) * 寬; 人像(i, x, y1 + Math.sin(時間 * 2 + n) * 3, 橫的 ? 108 : 78); 名牌(i, x, y1 + (橫的 ? 50 : 38)); });
+      const y2 = 橫的 ? 300 : 370, w = 橫的 ? 640 : 456; 圓框(W / 2 - w / 2, y2, w, 橫的 ? 186 : 262, 14, '#fffaf0', 金, 4);
+      const 行 = 橫的 ? ['🙂 平民和 👑 首領知道主題，間諜的牌是空白的。', '✏️ 大家輪流，每次只畫一筆。第一個畫的人一定不是間諜。', '👑 首領有密報：會知道某一個人不是間諜。', '🕵️ 間諜隨時可以偷偷猜主題，猜中就贏，總共 4 次機會。', '🗳️ 畫完 5 輪一起投票！投錯就再畫 2 輪，最多投 3 次。']
+        : ['🙂 平民和 👑 首領知道主題，間諜的牌是空白的。', '✏️ 大家輪流，每次只畫一筆。', '第一個畫的人一定不是間諜。', '👑 首領有密報：會知道某一個人不是間諜。', '🕵️ 間諜隨時可以偷偷猜主題，總共 4 次機會。', '🗳️ 畫完 5 輪一起投票抓間諜！', '投錯就再畫 2 輪，最多投 3 次。'];
+      行.forEach((t, i) => 字(t, W / 2 - w / 2 + 20, y2 + 28 + i * 34, 橫的 ? 17 : 17, 墨, 'left', 400, w - 36));
+      鈕('開始玩', W / 2 - 110, 橫的 ? 508 : 666, 220, 54, 開始或重玩); 提示('點一下畫面或按 Enter 就開始');
+    }
+  },
+  card: {
+    進入() { S.翻牌 = 0; 音('翻'); }, 更新(dt) { S.翻牌 = Math.min(1, S.翻牌 + dt * 2.4); }, 按鍵(k) { if (k === 'Enter' || k === ' ') 拿好牌(); },
+    畫() {
+      背景(); 桌子(); const W = V.W, y = V === 橫 ? 130 : 230, c = Math.abs(Math.cos(S.翻牌 * Math.PI)) || .01;
+      圓框(W / 2 - 190, y - 76, 380, 44, 22, '#12303a', 金, 3); 字('拿到你的牌了，別讓別人看到！', W / 2, y - 54, 22, '#fff', 'center', 900);
+      ctx.save(); ctx.translate(W / 2, 0); ctx.scale(Math.max(c, .02), 1); ctx.translate(-W / 2, 0); const r = { x: W / 2 - 170, y, w: 340, h: 262 };
+      if (S.翻牌 < .5) { 圓框(r.x, r.y, r.w, r.h, 14, '#8e1f2f', 金, 5); 字('?', W / 2, y + 131, 90, 金); } else 身分牌(r, true); ctx.restore();
+      字(S.先手 === 0 ? '第一個畫的人：你' : '第一個畫的人：' + 角色[S.先手].名, W / 2, y + 286, 17, '#fff');
+      鈕('看好了，開始！', W / 2 - 110, V === 橫 ? 508 : 640, 220, 54, 拿好牌); 提示('Enter 或點一下畫面繼續');
+    }
+  },
+  play: {
+    更新(dt) {
+      if (S.猜題中) return;
+      S.計時 -= dt;
+      if (S.階段 === 'AI想' && S.計時 <= 0) { S.進行筆 = { 點: 輪到() === S.間諜 ? 間諜一筆() : 平民一筆(), 進度: 0 }; S.階段 = 'AI畫'; }
+      else if (S.階段 === 'AI畫') { S.進行筆.進度 += dt / SETTINGS.AI畫畫秒數; if (S.進行筆.進度 >= 1) 落筆(S.進行筆.點); }
+      else if (S.階段 === '你畫' && S.計時 <= 0) { 繪圖中 = false; const 有 = S.草稿 && S.草稿.length > 1; if (!有) 飄('時間到，這次沒畫到', '#ffd0c4'); 落筆(有 ? S.草稿 : null); }
+    },
+    按鍵(k) {
+      if (S.猜題中) return 猜題按鍵(k);
+      if (k === 'Escape' || k === 'p') return 暫停();
+      if (k === 'Enter') 交出你的筆(); if (k === 'z') { S.草稿 = null; 繪圖中 = false; } if (k === 'g') 開猜題();
+    },
+    畫() {
+      const 我 = S.階段 === '你畫'; 牌桌(S.看誰, S.看誰);
+      if (我) { ctx.globalAlpha = .6 + Math.sin(時間 * 5) * .3; ctx.strokeStyle = 角色[0].色; ctx.lineWidth = 5; ctx.strokeRect(V.紙.x, V.紙.y, V.紙.w, V.紙.h); ctx.globalAlpha = 1; }
+      身分牌(V.牌); 上列('第 ' + S.輪 + ' / ' + S.目標輪 + ' 輪', 我 ? Math.ceil(S.計時) + ' 秒' : '');
+      句子(我 ? (S.草稿 ? '滿意就按「畫好了」' : '輪到你！在紙上畫一筆') : 角色[輪到()].名 + (S.階段 === 'AI想' ? '在想要畫什麼…' : '正在畫…'), 我 ? '#ffe7a3' : undefined);
+      const a = [['畫好了', 交出你的筆, true, 我 && !!S.草稿 && S.草稿.length > 1], ['重畫這筆', () => { S.草稿 = null; }, false, 我 && !!S.草稿]];
+      if (S.間諜 === 0) a.push(['猜主題（剩 ' + S.剩猜 + '）', 開猜題, false, S.剩猜 > 0]); 排鈕(...a);
+      提示('在紙上拖曳畫畫・點人物看他畫了哪幾筆' + (用過鍵盤 ? '・Enter 畫好了・Z 重畫' + (S.間諜 === 0 ? '・G 猜題' : '') : ''));
+      if (S.猜題中) 畫猜題();
+    }
+  },
+  vote: {
+    進入() { S.選人 = -1; S.看誰 = -1; S.猜題中 = false; 音('輪到你'); 飄('投票時間！', '#ffe7a3'); }, 更新() {},
+    按鍵(k) {
+      if (S.猜題中) return 猜題按鍵(k);
+      if (k === 'Escape' || k === 'p') return 暫停(); if (k === 'g') return 開猜題();
+      const d = { ArrowRight: 1, ArrowDown: 1, d: 1, s: 1, ArrowLeft: -1, ArrowUp: -1, a: -1, w: -1 }[k];
+      if (d) { let i = Math.max(S.選人, 0); do i = (i + d + 6) % 6; while (i === 0 || S.玩家[i].清白); S.選人 = i; }
+      if ((k === 'Enter' || k === ' ') && S.選人 > 0) 投票(S.選人);
+    },
+    畫() {
+      牌桌(S.選人, S.選人); 身分牌(V.牌); 上列('第 ' + (S.投票次數 + 1) + ' / ' + SETTINGS.最多投票次數 + ' 次投票');
+      句子(S.選人 > 0 ? '只亮出' + 角色[S.選人].名 + '畫的線，他可疑嗎？' : '點人物看他的線條，再決定投誰', '#ffe7a3');
+      const a = [[S.選人 > 0 ? '就是' + 角色[S.選人].名 + '！投票' : '先選一個人', () => 投票(S.選人), true, S.選人 > 0]];
+      if (S.間諜 === 0) a.push(['猜主題（剩 ' + S.剩猜 + '）', 開猜題, false, S.剩猜 > 0]); 排鈕(...a);
+      提示('點人物選擇' + (用過鍵盤 ? '・方向鍵換人・Enter 投票' : '・綠色勾勾的人已經證明不是間諜')); if (S.猜題中) 畫猜題();
+    }
+  },
+  result: {
+    進入() { S.計時 = 0; S.亮票 = 0; S.已宣布 = false; },
+    更新(dt) {
+      S.計時 += dt; const n = Math.min(6, Math.floor(S.計時 / .55)); if (n > S.亮票) { S.亮票 = n; 音('票'); }
+      if (!S.已宣布 && S.計時 > 4) { S.已宣布 = true; S.震 = .15; S.閃 = .1; 音(S.被投 === S.間諜 ? '贏' : '錯'); if (S.被投 >= 0) { const p = V.位[S.被投]; 噴(p[0], p[1], S.被投 === S.間諜 ? 金 : '#b9c4cc', 12); } }
+    },
+    按鍵(k) { if (k === 'Escape' || k === 'p') return 暫停(); if ((k === 'Enter' || k === ' ') && S.已宣布) 看完結果(); },
+    畫() {
+      牌桌(S.已宣布 ? S.被投 : -1, S.已宣布 ? S.被投 : -1); 上列('開票'); 身分牌(V.牌);
+      const 數 = Array(6).fill(0); for (let i = 0; i < S.亮票; i++) { const t = S.票[i], p = V.位[t], k = 數[t]++, 間 = V === 直 ? 15 : 19; 圓(p[0] - p[2] * .5 + 6 + k * 間, Math.max(52, p[1] - p[2] * .52), 9, 9, 角色[i].色, '#fff', 2.5); }
+      const 名 = S.被投 >= 0 ? 角色[S.被投].名 : '';
+      句子(!S.已宣布 ? '大家的票是……（點點的顏色是誰投的）' : S.被投 < 0 ? '平手！沒有抓到人' : S.被投 === S.間諜 ? 名 + '就是間諜！' : 名 + '不是間諜！', '#ffe7a3');
+      排鈕(['繼續', 看完結果, true, S.已宣布]); 提示('Enter 或點按鈕繼續');
+    }
+  },
+  end: {
+    進入() { S.猜題中 = false; 音(你贏了() ? '贏' : '輸'); S.震 = .15; if (你贏了()) for (let i = 0; i < 9; i++) 噴(亂(40, V.W - 40), 亂(60, 200), 抽(角色).色, 10); },
+    更新() {}, 按鍵(k) { if (k === 'Enter' || k === ' ') 開始或重玩(); },
+    畫() {
+      牌桌(S.看誰, S.看誰); 上列(你贏了() ? '你贏了！' : '你輸了');
+      const r = V.牌; 圓框(r.x, r.y, r.w, r.h, 12, '#fffaf0', 金, 4); const w = r.h * 1.1; S.主題.筆.forEach(b => 畫線(b, { x: r.x + r.w - w - 6, y: r.y + 6, w, h: w * .8 }, 墨, 1.6));
+      字('答案：' + S.主題.名, r.x + 14, r.y + 22, 19, 墨, 'left'); 字('間諜：' + 角色[S.間諜].名, r.x + 14, r.y + 47, 16, '#a42638', 'left'); 字('間諜猜錯 ' + S.猜錯.length + ' 次', r.x + 14, r.y + 70, 14, 墨, 'left');
+      句子(S.原因, '#ffe7a3'); 排鈕(['再玩一次', 開始或重玩]); 提示('點人物可以看他畫了哪幾筆・Enter 再玩一次');
+    }
+  },
+  pause: {
+    更新() {}, 按鍵(k) { if (['Escape', 'p', 'Enter', ' '].includes(k)) 場景.目前 = 暫停前; },
+    畫() { 背景(); const y = V.H / 2 - 100; 圓框(V.W / 2 - 170, y, 340, 200, 18, '#fffaf0', 金, 5); 字('暫停中', V.W / 2, y + 56, 34, 墨, 'center', 900); 鈕('繼續玩', V.W / 2 - 100, y + 106, 200, 54, () => { 場景.目前 = 暫停前; }); 提示('Esc 或點一下畫面繼續'); }
+  }
+};
+function 切場景(名) { 場景.目前 = 名; 場景表[名].進入?.(); }
+function 開始或重玩() { 重設(); 切場景('card'); }
+function 拿好牌() { if (S.翻牌 < .6) return; 切場景('play'); 開始一手(); 飄('第 1 輪', '#ffe7a3'); }
+
+// ===== 間諜猜題視窗 =====
+function 開猜題() { if (S.間諜 === 0 && S.剩猜 > 0 && ['play', 'vote'].includes(場景.目前)) { S.猜題中 = true; S.選主題 = -1; 繪圖中 = false; } }
+function 送出猜題() { if (S.選主題 >= 0) { const k = S.選主題; S.選主題 = -1; 猜(k); } }
+function 猜題按鍵(k) {
+  if (k === 'Escape' || k === 'g') { S.猜題中 = false; return; }
+  if (k === 'Enter' || k === ' ') return 送出猜題();
+  const d = { ArrowRight: 1, d: 1, ArrowLeft: -1, a: -1, ArrowDown: V.欄, s: V.欄, ArrowUp: -V.欄, w: -V.欄 }[k]; if (!d) return;
+  S.選主題 = S.選主題 < 0 ? 0 : (S.選主題 + d + 24) % 24;
+}
+function 畫猜題() {
+  按鈕 = []; ctx.fillStyle = 'rgba(12,30,37,.93)'; ctx.fillRect(0, 0, V.W, V.H);
+  字('你覺得大家在畫什麼？（還能猜 ' + S.剩猜 + ' 次）', V.W / 2, V === 橫 ? 48 : 56, 22, '#ffe7a3', 'center', 900); 畫紙(V.小紙, -1);
+  const g = V.格, 列 = 24 / V.欄, w = g.w / V.欄, h = g.h / 列, 類色 = { 動物: '#2b7277', 食物: '#a35a12', 東西: '#5b4596', 動作: '#96304a' };
+  主題表.forEach((t, i) => { const x = g.x + i % V.欄 * w + 4, y = g.y + Math.floor(i / V.欄) * h + 4, 錯 = S.猜錯.includes(i), 選 = S.選主題 === i;
+    ctx.globalAlpha = 錯 ? .3 : 1; 圓框(x, y, w - 8, h - 8, 9, 選 ? 金 : 類色[t.類], 選 ? '#fff' : null, 3); 字(錯 ? t.名 + ' ✕' : t.名, x + w / 2 - 4, y + h / 2 - 3, 18, 選 ? 墨 : '#fff'); ctx.globalAlpha = 1;
+    if (!錯) 按鈕.push({ x, y, w: w - 8, h: h - 8, 做: () => { S.選主題 = i; } }); });
+  排鈕全([S.選主題 >= 0 ? '猜「' + 主題表[S.選主題].名 + '」！' : '先選一個', 送出猜題, true, S.選主題 >= 0 && !S.猜錯.includes(S.選主題)], ['先不猜', () => { S.猜題中 = false; }, false]);
+}
+function 排鈕全(...a) { const w = Math.min(V.W - 28, 500), x = V.W / 2 - w / 2; a.forEach((b, i) => 鈕(b[0], x + i * (w / 2 + 5), V.鈕.y, w / 2 - 5, 52, b[1], b[2], b[3] !== false)); }
+
+// ===== 輸入 =====
+let 用過鍵盤 = false; const keys = {}, 輸入 = { x: 0, y: 0 };
+function 取得焦點() { try { window.focus(); cv.focus({ preventScroll: true }); } catch (e) {} }
+function 鍵名(e) {
+  const c = e.code || '';
+  if (c.indexOf('Key') === 0) return c.slice(3).toLowerCase();
+  if (c === 'Space') return ' '; if (c === 'NumpadEnter') return 'Enter';
+  if (c.indexOf('Arrow') === 0 || c === 'Escape' || c === 'Enter') return c;
+  const k = e.key || ''; return k.length === 1 ? k.toLowerCase() : k;
+}
+const 遊戲鍵 = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's', 'z', 'g', 'p', ' ', 'Escape', 'Enter'];
+window.addEventListener('keydown', e => {
+  const k = 鍵名(e); if (遊戲鍵.indexOf(k) < 0 || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault(); if (e.repeat) return; 用過鍵盤 = true; keys[k] = true; 場景表[場景.目前].按鍵?.(k);
+});
+window.addEventListener('keyup', e => { keys[鍵名(e)] = false; });
+function 位置(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * V.W, (e.clientY - r.top) / r.height * V.H]; }
+cv.addEventListener('pointerdown', e => {
+  取得焦點(); const [x, y] = 位置(e), 在 = r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+  if (場景.目前 === 'title') return 開始或重玩(); if (場景.目前 === 'card') return 拿好牌(); if (場景.目前 === 'pause') { 場景.目前 = 暫停前; return; }
+  const b = 按鈕.find(在); if (b) return b.做();
+  if (S.猜題中) return;
+  if (場景.目前 === 'play' && S.階段 === '你畫' && 在(V.紙)) { S.看誰 = -1; 繪圖中 = true; S.草稿 = [畫面到紙(x, y)]; try { cv.setPointerCapture(e.pointerId); } catch (_) {} return; }
+  const i = V.位.findIndex(p => Math.hypot(x - p[0], y - p[1]) < p[2] * .56);
+  if (場景.目前 === 'vote') { if (i > 0 && !S.玩家[i].清白) S.選人 = i; }
+  else if (場景.目前 !== 'result') S.看誰 = i === S.看誰 ? -1 : i;
+});
+cv.addEventListener('pointermove', e => {
+  if (!繪圖中 || !S.草稿) return; const q = 畫面到紙(...位置(e)), l = S.草稿[S.草稿.length - 1];
+  if (Math.hypot(q[0] - l[0], q[1] - l[1]) > .8 && S.草稿.length < 900) S.草稿.push(q);
+});
+const 停筆 = () => { 繪圖中 = false; if (S.草稿 && S.草稿.length < 2) S.草稿 = null; };
+cv.addEventListener('pointerup', 停筆); cv.addEventListener('pointercancel', 停筆);
+window.addEventListener('pointerdown', 取得焦點); window.addEventListener('resize', 調版面);
+
+// ===== 主迴圈 =====
+function 更新一幀(dt) {
+  時間 += dt; S.震 = Math.max(0, S.震 - dt); S.閃 = Math.max(0, S.閃 - dt);
+  if (場景.目前 !== 'pause') {
+    S.粒子.forEach(p => { p.命 -= dt; p.vy += 420 * dt; p.x += p.vx * dt; p.y += p.vy * dt; }); S.粒子 = S.粒子.filter(p => p.命 > 0);
+    S.飄字.forEach(f => { f.命 -= dt; }); S.飄字 = S.飄字.filter(f => f.命 > 0);
+  }
+  場景表[場景.目前].更新(dt);
+}
+function 畫面() {
+  按鈕 = []; ctx.setTransform(倍, 0, 0, 倍, 0, 0);
+  if (S.震 > 0 && 背景圖) ctx.translate(亂(-4, 4), 亂(-4, 4));
+  場景表[場景.目前].畫();
+  if (場景.目前 === 'title' || 場景.目前 === 'pause') return;
+  S.粒子.forEach(p => { ctx.globalAlpha = Math.min(1, p.命 * 3); ctx.fillStyle = p.色; ctx.fillRect(p.x, p.y, p.大, p.大); });
+  S.飄字.forEach((f, i) => { ctx.globalAlpha = Math.min(1, f.命 * 2); const y = V.紙.y + 56 - (1.5 - f.命) * 26 + i * 44; ctx.font = '900 28px ' + 字型; const w = ((ctx.measureText(f.t) || {}).width || 100) + 40; 圓框(V.W / 2 - w / 2, y - 23, w, 46, 23, 'rgba(18,48,58,.92)', 金, 3); 字(f.t, V.W / 2, y + 1, 28, f.色, 'center', 900); });
+  ctx.globalAlpha = 1; if (S.閃 > 0) { ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(0, 0, V.W, V.H); }
+}
+let 上次 = 0;
+function 迴圈(now) { const dt = 夾((now - 上次) / 1000, 0, 0.05); 上次 = now; 更新一幀(dt); 畫面(); requestAnimationFrame(迴圈); }
+重設(); 調版面(); 取得焦點(); requestAnimationFrame(迴圈);
+if (typeof globalThis !== 'undefined') globalThis.__GAME = { SETTINGS, S, 場景, 主題表, 角色, 更新一幀, 畫面, keys, 輸入, 開始或重玩, 拿好牌, 切場景, 落筆, 投票, 看完結果, 猜, 猜機率, 玩家可疑, 平民一筆, 輪到, 抖, 可疑度, 版面: () => V, 鈕們: () => 按鈕 };
+</script>
+</body>
+</html>
